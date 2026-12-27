@@ -339,13 +339,13 @@ export default {
             <label v-for="(label, el) in ACC_LABELS" :key="el" class="kv__row">
               <span><i class="kv__dot" :style="{ background: result?.geometry.acc?.[el] || '#fff' }"></i>{{ label }}<i v-if="AUTO_ACC.includes(el) && !c.acc_manual?.[el]" class="acc-auto" title="Подобрано под цвет профиля">авто</i></span>
               <select :value="c.acc?.[el] || ''" @change="setAcc(el, $event.target.value)">
-                <option v-for="a in accList(el)" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
+                <option v-for="a in accList(el)" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}</option>
               </select></label>
             <label v-if="showHandleOut" class="kv__row" title="Дверь, снаружи и изнутри разный цвет: ручка снаружи — под наружный цвет. Это два гарнитура целиком, их разбирают и собирают на месте">
               <span><i class="kv__dot" :style="{ background: result?.geometry.acc?.handle_out || result?.geometry.acc?.handle || '#fff' }"></i>Ручки снаружи<i v-if="!c.acc_manual?.handle_out && c.acc?.handle_out" class="acc-auto" title="Подобрано под наружный цвет">авто</i></span>
               <select :value="c.acc?.handle_out || ''" @change="setAcc('handle_out', $event.target.value)">
                 <option value="">как изнутри</option>
-                <option v-for="a in accList('handle')" :key="a.id" :value="a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) : '' }}</option>
+                <option v-for="a in accList('handle')" :key="a.id" :value="a.id">{{ a.name }}</option>
               </select></label>
           </div>
         
@@ -480,7 +480,7 @@ export default {
                   <option value="">по умолчанию</option><option v-for="s in catalog.slopes" :key="s.id" :value="s.id">{{ s.name }}</option></select></label>
               <label v-if="accList('slope').length" class="kv__row"><span><i class="kv__dot" :style="{ background: result?.geometry.acc?.slope || '#fff' }"></i>Цвет</span>
                 <select :value="c.acc?.slope || ''" @change="setAcc('slope', $event.target.value)">
-                  <option v-for="a in accList('slope')" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}{{ +a.price_add > 0 ? ' +' + Math.round(a.price_add) + '/м²' : '' }}</option></select></label>
+                  <option v-for="a in accList('slope')" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}</option></select></label>
               <div class="kv__row"><span>Стороны</span>
                 <span class="slope-sides">
                   <label v-for="sd in SLOPE_SIDES" :key="sd.k" class="slope-side" :class="{ 'is-on': slopeSides.includes(sd.k) }">
@@ -1477,7 +1477,6 @@ export default {
                   <button v-for="o in catalog.glass_options" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': effGlassOpts.includes(o.id) }" @click="toggleGlassOpt(o)" :title="o.name + (o.descr ? '\\n' + o.descr : '')">
                     <span class="opt-card__icon" v-html="glassOptIcon(o)"></span>
                     <span class="opt-card__body"><b>{{ o.name }}</b><small v-if="o.descr" class="opt-card__d">{{ o.descr }}</small></span>
-                    <span class="opt-card__price">{{ +o.price_m2 > 0 ? '+' + money(o.price_m2) + '/м²' : '' }}{{ +o.price_pcs > 0 ? '+' + money(o.price_pcs) + '/шт' : '' }}</span>
                   </button>
                 </div>
                 <div v-if="catalog.glass_bars?.length" class="bars-box">
@@ -1737,7 +1736,6 @@ export default {
               <button v-for="o in catalog.glass_options" :key="o.id" type="button" class="opt-card" :class="{ 'is-on': (c.glass_opts || []).includes(o.id) }" @click="toggleGlassOpt(o, true)" :title="o.descr">
                 <span class="opt-card__icon" v-html="glassOptIcon(o)"></span>
                 <span class="opt-card__body"><b>{{ o.name }}</b><small>{{ o.descr }}</small></span>
-                <span class="opt-card__price">{{ +o.price_m2 > 0 ? '+' + money(o.price_m2) + '/м²' : '' }}{{ +o.price_pcs > 0 ? '+' + money(o.price_pcs) + '/шт' : '' }}</span>
               </button>
             </div>
           </div>
@@ -7930,9 +7928,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     function slideChoices(){return [{value:'',label:'По комплекту'},...slideHandles.value.map(k=>kitTile(k,'handle'))];}
     function pickSlide(v){if(!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&String(selNode.value?.sash||'').startsWith('slide')&&pickable(slideChoices(),v))setSlideHandle('id',+v);}
     function choicePhoto(t,id,fallback){const src=catalogPhotoUrl({t,id},photoIndex.value);return src?{...fallback,src,caption:'Фото из справочника'}:fallback;}
-    function handleColorChoices(){return [{value:'',label:'Как у изделия'},...accList('handle').map(a=>({value:a.id,label:a.name,preview:choicePhoto('acc_colors',a.id,{hex:a.hex,svg:slotIcon('handle'),caption:a.hex?'Цвет':'Схема'}),price:!dealer&&can('cost')&&+a.price_add>0?'+'+money(a.price_add):''}))];}
+    function handleColorChoices(){return [{value:'',label:'Как у изделия'},...accList('handle').map(a=>({value:a.id,label:a.name,preview:choicePhoto('acc_colors',a.id,{hex:a.hex,svg:slotIcon('handle'),caption:a.hex?'Цвет':'Схема'})}))];}
     function pickHandleColor(v){if(!orderLocked.value&&!hardwareDisabledAll.value&&pickable(handleColorChoices(),v))setAll('acc_handle',+v||undefined,activeSash);}
-    function optionChoices(grp){return grp.list.map(o=>({value:o.id,label:o.name,detail:o.descr,preview:choicePhoto('hw_options',o.id,{svg:hwOptIcon(o),caption:'Схема'}),price:!dealer&&can('cost')&&+o.price>0?'+'+money(o.price)+(o.per==='lock'?' / приж.':o.per==='hinge'?' / петля':''):''}));}
+    function optionChoices(grp){return grp.list.map(o=>({value:o.id,label:o.name,detail:o.descr,preview:choicePhoto('hw_options',o.id,{svg:hwOptIcon(o),caption:'Схема'})}));}
     function optionValue(grp){const list=grp.list.filter(o=>effOpts.value.includes(o.id)).map(o=>o.id);return grp.choice==='one'?(list[0]??''):list;}
     function pickOption(grp,v){const o=grp.list.find(x=>String(x.id)===String(v));if(o&&!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1)toggleOpt(o,grp);}
     function paramChoices(p){

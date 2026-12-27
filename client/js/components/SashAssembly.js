@@ -171,7 +171,7 @@ export default {
               <small class="asm-pop__lbl">Модель ручки</small>
               <div class="asm-pop__cells">
                 <button v-for="m in models.list" :key="m.id" type="button" class="asm-cell" :class="{ 'is-on': models.on === m.id }"
-                        :title="(m.descr || m.name) + (+m.price > 0 ? ' · +' + Math.round(m.price) : '')" @click="act('hmodel', { id: m.id })"><span v-if="m.icon">{{ m.icon }}</span>{{ m.name.replace(/^Ручка\s+/, '') }}</button>
+                        :title="m.descr || m.name" @click="act('hmodel', { id: m.id })"><span v-if="m.icon">{{ m.icon }}</span>{{ m.name.replace(/^Ручка\s+/, '') }}</button>
               </div>
             </template>
             <template v-if="(popRow.slot === 'handle' || popRow.slot === 'cover') && handleColors.length">
@@ -179,7 +179,7 @@ export default {
               <div class="asm-pop__cells">
                 <button type="button" class="asm-cell" :class="{ 'is-on': !nowNode.acc_handle }" @click="act('handle', { id: null })" title="Как у изделия">как у изделия</button>
                 <button v-for="h in handleColors" :key="h.id" type="button" class="asm-cell" :class="{ 'is-on': nowNode.acc_handle === h.id }"
-                        :title="h.name + (+h.price_add > 0 ? ' · +' + Math.round(h.price_add) : '')" @click="act('handle', { id: h.id })"><i class="asm-sw" :style="{ background: h.hex || '#fff' }"></i>{{ h.name }}</button>
+                        :title="h.name" @click="act('handle', { id: h.id })"><i class="asm-sw" :style="{ background: h.hex || '#fff' }"></i>{{ h.name }}</button>
               </div>
             </template>
             <template v-if="(popRow.slot === 'cover' || popRow.slot === 'handle') && coverVals.length">

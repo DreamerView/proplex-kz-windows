@@ -297,11 +297,11 @@ export default {
         <template v-else-if="hwPart === 'opts'">
           <p class="muted small">Что можно выбрать для створки: петли, прижимы, ручку, замок, сердцевину, доп. функции. Описание — простыми словами, его видит менеджер и клиент.
             «Выбор»: одно — одна опция в группе (как переключатель), несколько — галочки. «Для»: window — все окна, door — двери или виды открывания через запятую (turn, tilt_turn, tilt).
-            Цена — за створку, за каждый прижим или за каждую петлю. «По умолч.» — что стоит, пока не выбрали другое.</p>
+            Цена — полная цена товара: на створку, на каждый прижим или на каждую петлю. Выбранные петли, замок и цилиндр ставятся в спецификацию вместо обычных. «По умолч.» — что стоит, пока не выбрали другое.</p>
           <editable-table table="hw_options" :cols="hwOptCols" group-by="grp" :defaults="{ choice: 'many', applies: 'window', per: 'sash', place: 'any', icon: '•', sort: 100 }" @changed="loadLookups('hw_options')"/>
           <h3 class="card__title" style="margin-top: 12px">Состав опций — какие товары ставятся</h3>
           <p class="muted small">Прочая фурнитура (защёлки, ограничители, микропроветривание, детские замки, подъёмники…): у опции — товары из номенклатуры и сколько:
-            на створку, на каждую цапфу или на каждую петлю. Цена опции тогда = сумма товаров (поле «Цена» опции — надбавка сверху, обычно 0).
+            на створку, на каждую цапфу или на каждую петлю. Цена опции тогда = сумма товаров (поле «Цена» опции складывается с ними, обычно 0).
             Свою фурнитуру: добавьте товар в каталог «Прочая фурнитура», создайте опцию (где ставится, для каких створок, размеры) и привяжите товар здесь.</p>
           <editable-table table="hw_option_items" :cols="hwOptItemCols" group-by="option_id" :group-labels="hwOptLabels" :defaults="{ option_id: lookups.hw_options[0]?.id, qty: 1, per: 'sash', sort: 100 }" @changed="loadHwOptItems"/>
         </template>
@@ -982,7 +982,7 @@ export default {
       { f: 'choice', label: 'Выбор', type: 'select', options: [{ v: 'one', t: 'одно' }, { v: 'many', t: 'несколько' }], w: 100 },
       { f: 'applies', label: 'Для', type: 'text', w: 120 },
       { f: 'per', label: 'Цена за', type: 'select', options: [{ v: 'sash', t: 'створку' }, { v: 'lock', t: 'прижим' }, { v: 'hinge', t: 'петлю' }], w: 100 },
-      { f: 'price', label: 'Надбавка', type: 'num', w: 80, hint: 'Цена опции сверх товаров её состава (если товары не привязаны — полная цена опции)' },
+      { f: 'price', label: 'Цена', type: 'num', w: 80, hint: 'Полная цена товара — она и стоит в спецификации. Если в «Составе» есть товары, складывается с их ценами (обычно 0)' },
       { f: '_items', label: 'Состав', type: 'render', w: 150, render: (o) => {
         const ids = (hwOptItems.value || []).filter((x) => x.option_id === o.id);
         return ids.length ? ids.map((x) => lookups.hw_articles.find((a) => a.id === x.article_id)?.sku || '?').join(', ') : '<span class="muted">—</span>';

@@ -476,7 +476,7 @@ final class ProductionController
             foreach ($res['bom'] as $b) {
                 if (!in_array($b['group'], ['Соединения и крепёж', 'Фурнитура: крепёж и аксессуары', 'Комплектующие и расходники', 'Фурнитура', 'Уплотнитель', 'Москитные сетки'], true)) continue;
                 if (($b['count'] ?? 'item') === 'none') continue;
-                // Заменённые опцией петли, замок, цилиндр не закупаются (см. PurchaseController) — цех их не ждёт
+                // swap — только в расчётах, зафиксированных версией 310 (см. PurchaseController)
                 if (!empty($b['swap']) && ($b['qty'] = max(0.0, round((float)$b['qty'] - (float)$b['swap'], 3))) <= 0) continue;
                 $k = $b['group'] . '|' . $b['sku'] . '|' . $b['name'];
                 $kit[$k] ??= ['group' => $b['group'], 'sku' => $b['sku'], 'name' => $b['name'], 'unit' => $b['unit'], 'qty' => 0.0, 'po' => []];

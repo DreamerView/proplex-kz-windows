@@ -1279,6 +1279,29 @@ final class Engine
         return $picked;
     }
 
+    /**
+     * Убрать из спецификации обычные петли, замок или цилиндр этой створки: вместо них выбрана опция $o.
+     * → false: группа ничего не заменяет, или обычная деталь отдельной строкой не посчитана.
+     */
+    private function replaceBase(array $o): bool
+    {
+        $group = self::OPTION_REPLACES[$o['grp']] ?? '';
+        if (empty($this->baseParts[$group])) return false;
+        foreach ($this->baseParts[$group] as [$k, $q]) {
+            $this->bom[$k]['qty'] -= $q;
+            $this->bom[$k]['net'] -= $q;
+            if ($this->bom[$k]['qty'] < 1e-6) unset($this->bom[$k]);
+        }
+        unset($this->baseParts[$group]);
+        // Состав створки (схема, задание цеха): что ставится вместо обычной детали
+        foreach ($this->hwKit['items'] ?? [] as $i => $it) {
+            $g = !empty($this->hwKit['door']) ? (self::DOOR_GROUPS[$it['slot'] ?? ''] ?? '')
+                : (in_array($it['slot'] ?? '', ['hinge_top', 'hinge_bottom'], true) && !preg_match('/ножницы/iu', (string)$it['name']) ? 'hinge' : '');
+            if ($g === $group) $this->hwKit['items'][$i]['name'] = $o['name'] . ' (вместо: ' . $it['name'] . ')';
+        }
+        return true;
+    }
+
     private function sashOptions(array $node, string $kind, array $sash, int $n, bool $passive): array
     {
         $all = $this->catalog->hwOptions();
@@ -1329,7 +1352,11 @@ final class Engine
             if ($custom && $passive) continue;
             // Замок и цилиндр — только на активной створке двери
             if ($passive && $kind === 'door' && in_array(self::OPTION_REPLACES[$o['grp']] ?? '', ['drive', 'cylinder'], true)) continue;
-            if (((float)$o['price'] > 0 || ($custom && !$this->catalog->hwOptionItems((int)$o['id']))) && $qty > 0) {
+            // Выбраны другие петли, замок или цилиндр — в спецификации один товар, выбранный, по своей цене из прайса;
+            // обычной детали набора нет (если она внутри строки «Комплект», убрать её оттуда нельзя)
+            $goods = $this->catalog->hwOptionItems((int)$o['id']);
+            $swap = $qty > 0 && ((float)$o['price'] > 0 || $goods || !(int)$o['is_default']) && $this->replaceBase($o);
+            if (((float)$o['price'] > 0 || ($swap && !$goods) || ($custom && !$goods)) && $qty > 0) {
                 $pending=($this->sys['material']??'')==='alu' && $custom && (float)$o['price']===0.0;
                 $this->line('hwo_' . $o['id'], 'Фурнитура', '', $o['name'], 'шт', $pending?1000:(float)$o['price'], $qty, $qty, 45);
                 if ($pending) {
@@ -1337,12 +1364,6 @@ final class Engine
 
                 }
                 $this->to('hwo_' . $o['id'], 'hw_options', (int)$o['id'], 'price');
-            }
-            // Выбраны другие петли, замок или цилиндр — обычные из набора не закупаем. На цену изделия это не влияет
-            $swap = self::OPTION_REPLACES[$o['grp']] ?? null;
-            if ($swap && $qty > 0 && ((float)$o['price'] > 0 || $this->catalog->hwOptionItems((int)$o['id']))) {
-                foreach ($this->baseParts[$swap] ?? [] as [$k, $q]) $this->bom[$k]['swap'] = ($this->bom[$k]['swap'] ?? 0) + $q;
-                unset($this->baseParts[$swap]);
             }
             foreach ($this->catalog->hwOptionItems((int)$o['id']) as $oi) {
                 $a = $this->catalog->hwArticle((int)$oi['article_id']);

@@ -1,26 +1,33 @@
-import {planBars} from '../client/js/cutPlan.js';
 // node tests/alhause67.mjs (PHP 8.3), or pass a JSON result from the PHP fixture.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import {execFileSync} from 'node:child_process';
-import {whipPurchase} from '../client/js/whipPurchase.js';
-import {materialList,stepFor,orderQty} from '../client/js/materialList.js';
-const read=p=>fs.readFileSync(p,'utf8');
-const [base,variant]=JSON.parse(process.argv[2]?read(process.argv[2]):execFileSync('php',['tests/alhause67.php'],{maxBuffer:60e6}));
-const order=JSON.parse(read('tests/alhause67.json'));
-const src=read('client/js/views/ConstructorView.js');
-const calculate=new Function('scopeSrc','scopeNow','catalog','computed','stepFor','orderQty','planBars','stale','busy',src.slice(src.indexOf('    const cutsScoped = computed('),src.indexOf('    /** Себестоимость выбранного объёма'))+'return {cuts:cutsScoped.value,bom:bomScoped.value};');
-const run=items=>calculate({value:items},{value:'all'},{value:{settings:{remnant_min:500}}},fn=>({value:fn()}),stepFor,orderQty,planBars,{value:false},{value:false});
-const items=variant.items.map((r,i)=>({r,q:order[i].quantity}));
-const {cuts,bom}=run(items);
-const pur=whipPurchase(bom,cuts),list=materialList(items,pur);
+import {fixture,checkPlan} from './alhauseFixture.mjs';
+const {base,variant,order,items,cuts}=fixture(67);
+checkPlan(items,cuts,32080);
 
 assert.equal(order.length,170);
 assert.equal(items.reduce((s,x)=>s+x.q,0),794);
 assert.equal(items.reduce((s,x)=>s+x.q*x.r.geometry.width*x.r.geometry.height,0),6626740000);
 assert.equal(items.reduce((s,x)=>s+x.q*x.r.count.glass,0),3856);
 assert.equal(items.reduce((s,x)=>s+x.q*(x.r.geometry.facade_splices?.length||0),0),106);
-for(const c of cuts)assert.equal(c.over,0,c.sku);
 for(const [sku,n] of Object.entries({'XJ-75K01':908,'ZJYF-4501':99,'XJ-75K04':154,'MQ-MK5050-30':43,'XJ-75K08-1.4':66}))assert.equal(cuts.find(c=>c.sku===sku).whips,n,sku);
-assert.equal(base.items.find(x=>x.geometry.meeting_cut?.length===2452).geometry.meeting_cut.yield,2);
+
+// Дверь №169. Для K24 с алюминиевым порогом вычет K05 применяется только сверху.
+const i=order.findIndex(x=>x.num===169);
+assert.equal(order[i].extras.threshold,'alu');
+const h=order[i].height - 64 + 28 - 20 + 8;
+assert.equal(h,2452);
+for (const [result,sash,length,stock,yieldCount] of [
+  [base,'XJ-75K24',h-22.6,6000,2],
+  [variant,'XJ-75K04',h,4800,1],
+]) {
+  const item=result.items[i];
+  assert.ok(item.cuts.some(c=>c.sku===sash));
+  const stile=item.cuts.find(c=>c.sku==='XJ-75K08-1.4');
+  assert.equal(stile.whip,stock);
+  assert.deepEqual(stile.list.map(p=>p.len),[length]);
+  const pair=length*2+5+2*20; // один пропил между деталями и две торцовки
+  assert.deepEqual(item.geometry.meeting_cut,{length,stock,yield:yieldCount,pair});
+  assert.equal(pair<=stock,yieldCount===2);
+}
+assert.ok(base.items[i].warnings.some(w=>w.includes('K05') && w.includes('22,6')));
 console.log('AL HAUSE #67 · 794 units · 3856 fills · preliminary splice positions',cuts.map(x=>[x.sku,x.whips]));

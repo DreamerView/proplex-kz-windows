@@ -1,21 +1,23 @@
-import {planBars} from '../client/js/cutPlan.js';
 // node tests/alhause92.mjs (PHP 8.3), or pass a JSON result from the PHP fixture.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import {execFileSync} from 'node:child_process';
-import {whipPurchase} from '../client/js/whipPurchase.js';
-import {materialList,stepFor,orderQty} from '../client/js/materialList.js';
-const read=p=>fs.readFileSync(p,'utf8');
-const [base,variant]=JSON.parse(process.argv[2]?read(process.argv[2]):execFileSync('php',['tests/alhause92.php'],{maxBuffer:5e6}));
-const order=JSON.parse(read('tests/alhause92.json'));
-const src=read('client/js/views/ConstructorView.js');
-const calculate=new Function('scopeSrc','scopeNow','catalog','computed','stepFor','orderQty','planBars','stale','busy',src.slice(src.indexOf('    const cutsScoped = computed('),src.indexOf('    /** Себестоимость выбранного объёма'))+'return {cuts:cutsScoped.value,bom:bomScoped.value};');
-const run=items=>calculate({value:items},{value:'all'},{value:{settings:{remnant_min:500}}},fn=>({value:fn()}),stepFor,orderQty,planBars,{value:false},{value:false});
-const items=variant.items.map((r,i)=>({r,q:order[i].quantity}));
-const {cuts,bom}=run(items);
-const pur=whipPurchase(bom,cuts),list=materialList(items,pur);
+import {fixture,checkPlan,run} from './alhauseFixture.mjs';
+const {base,variant,order,items,cuts,bom,list}=fixture(92);
+checkPlan(items,cuts,1495);
+
 const expected={'MQ-MK50120':65,'MQ-MK5080':24,'MQ-MK5050-30':5,'MQ-MK50-KG':73,'MQ-MK50-YB-1':73,'XJ-75K01':19,'XJ-75K09':3,'XJ-65K27':23,'XJ-75K08-1.4':5,'XJ-75K04':18,'XJ-75K03':9};
-assert.equal(cuts.length,11);
+assert.equal(order.length,13);
+assert.equal(items.reduce((sum,x)=>sum+x.q,0),40);
+// Термовставка идёт отдельной строкой комплектации. Проверяем её закупку вместе с 11 профилями.
+const termo=cuts.find(c=>c.sku==='AH-FAC-TERMO');
+assert.equal(termo.role,'kit');
+const press=cuts.find(c=>c.sku==='MQ-MK50-YB-1');
+assert.equal(press.role,'fac_press');
+const parts=c=>c.list.map(p=>[p.productNo,p.len,p.angle]);
+assert.equal(termo.list.length,236);
+assert.deepEqual(parts(termo),parts(press));
+assert.equal(bom.filter(x=>x.sku===termo.sku).length,1);
+expected[termo.sku]=73;
+assert.equal(cuts.length,Object.keys(expected).length);
 for(const [sku,n] of Object.entries(expected)){
   const c=cuts.find(x=>x.sku===sku);
   assert.equal(c.whips,n,sku);
@@ -39,4 +41,15 @@ assert.equal(variant.items[0].geometry.facade_bars.length,10);
 const other=structuredClone(items[9]);
 other.r.cuts.find(x=>x.sku==='XJ-75K01').stock_key+='-other';
 assert.equal(run([items[8],other]).cuts.filter(c=>c.sku==='XJ-75K01').length,2);
-console.log('AL HAUSE #92: 40 units, 144 fills, 11 profile lines. 24 transom bars vs 25 shipped.');
+
+// В старой записи об отгрузке указано 25 хлыстов. Здесь проверяем потребность по карте.
+// Нижняя граница с учётом торцовки и пропилов между деталями. Реальная укладка проверена в checkPlan.
+const rail=cuts.find(c=>c.sku==='MQ-MK5080');
+const net=rail.list.reduce((sum,p)=>sum+p.len,0);
+assert.equal(net,136658);
+assert.equal(rail.list.length,171);
+assert.deepEqual([rail.trim,rail.trim_end,rail.kerf],[20,20,5]);
+const minBars=Math.ceil((net+rail.list.length*rail.kerf)/(rail.whip-rail.trim-rail.trim_end+rail.kerf));
+assert.equal(minBars,24);
+assert.equal(rail.whips,minBars);
+console.log('AL HAUSE #92 · 40 units · 144 fills · 11 profiles + thermal strip · 24 transom bars');

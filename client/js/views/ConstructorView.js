@@ -107,7 +107,9 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
+  data(){return {kitVisible:false}},
   components: { AluNodes, FacadeWorkshop, JobBlank,
+    KitMotion:defineAsyncComponent(()=>import('../components/KitMotion.js')),
     SteelCheck:{
       props:['art','checked','locked'],emits:['toggle'],
       computed:{preview(){return expanderPreview(this.art,this.checked);}},
@@ -1531,6 +1533,14 @@ export default {
           <button type="button" class="qc-fill-every" aria-label="Все заполнения" v-if="!orderLocked && !c.item" :aria-pressed="!!batch" @click="allFills" title="Выбрать заполнения всех ячеек изделия"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M8 2v12M2 8h12M4 6l2-2M10 6l2-2M4 12l2-2M10 12l2-2"/></svg></button>
                 <button type="button" v-if="stripOn" :disabled="orderLocked||saving||adding" class="qc-copy" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(prodIdx)"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M5 13H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1"/></svg></button>
             <button v-if="!c.item" type="button" :disabled="orderLocked||saving||adding" aria-label="Зеркало" title="Отразить изделие по горизонтали" @click="mirrorAll()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2V6M12 10V14M12 18V22M8 4L2 19H8ZM16 4L22 19H16Z"/></svg></button>
+          </div>
+          <div class="qc-piece-actions" v-if="!emptyOrder && c.item!=='mosq'">
+            <button type="button" :aria-pressed="kitVisible" aria-label="WinProplex Kit — анимация узлов" @click="kitVisible=!kitVisible">
+              <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2L14 8 3 14Z" fill="currentColor"/></svg>
+              {{ kitVisible ? 'Закрыть анимацию' : 'Анимация узлов' }}
+            </button>
+            <kit-motion v-if="kitVisible" :sys="curSys" :geo="geo" :cell="selCell" :c="c" :cuts="result?.cuts" :facade="isFacadeSystem" :door="isDoorSystem"
+              :pending="!!(stale||busy||error||!result)" @close="kitVisible=false"/>
           </div>
         <div class="stage__bar qc-view-settings" @focusin="toolFocus" @focusout="focusHint=null" @keydown.esc="focusHint=null" :class="{ 'show-tools': moreTools }" :style="rowHold.sbar ? { minHeight: rowHold.sbar + 'px' } : null">
           <teleport to="body"><div v-if="focusHint" class="qc-tool-tip" role="tooltip" :style="focusHint.style">{{focusHint.label}}</div></teleport>

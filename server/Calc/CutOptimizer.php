@@ -6,10 +6,10 @@ namespace App\Calc;
 /**
  * Оптимизация раскроя хлыстов (одномерный раскрой).
  *
- * Запускаются два эвристических алгоритма, берётся лучший результат:
+ * Для профиля сравниваем подбор комбинаций с двумя базовыми алгоритмами.
  *  FFD — «первый подходящий по убыванию»: отрезок кладётся в первый хлыст, где хватает места;
  *  BFD — «наилучший подходящий по убыванию»: в хлыст, где после укладки останется меньше всего.
- * Лучший = меньше хлыстов; при равенстве — больше деловых остатков (длиннее самый большой остаток).
+ * Сначала меньше хлыстов, затем больше суммарная длина деловых остатков и длина самого большого остатка.
  * Учитываются ширина пропила и обрезка торцов хлыста. Остаток ≥ remnantMin считается деловым.
  */
 final class CutOptimizer
@@ -66,7 +66,7 @@ final class CutOptimizer
      * @param list<array{len: float}> $pieces отрезки (можно с label, angle, mark, pp)
      * @return array{bars: list<array>, oversize: list<array>, algo: string, whips: int, paired: bool}
      */
-    public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false, ?float $trimEnd = null): array
+    public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false, ?float $trimEnd = null, bool $patterns = true): array
     {
         $two = $one = [];
         $forcedPair = false;
@@ -77,7 +77,7 @@ final class CutOptimizer
             if ($pp === null ? $paired : (int)$pp === 2) $two[] = $p; else $one[] = $p;
         }
         if (!$two) {
-            $r = self::run($one, $whip, $kerf, $trim, $remnantMin, $trimEnd);
+            $r = self::run($one, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns);
             foreach ($r['bars'] as &$b) $b['count'] = 1;
             unset($b);
             return $r + ['whips' => count($r['bars']), 'paired' => false];
@@ -92,28 +92,34 @@ final class CutOptimizer
                 $b = $list[$i + 1];
                 // Одна длина может относиться к разным деталям, например к левой и правой стороне.
                 if (isset($b['label']) && $b['label'] !== ($a['label'] ?? '')) $a['mateLabel'] = $b['label'];
-                $pairs[] = $a + ['pair' => 2, 'mark' => ($a['mark'] ?? '') === ($b['mark'] ?? '') ? ($a['mark'] ?? '') : trim(($a['mark'] ?? '') . ' + ' . ($b['mark'] ?? ''), ' +')];
+                $mark = ($a['mark'] ?? '') === ($b['mark'] ?? '') ? ($a['mark'] ?? '') : trim(($a['mark'] ?? '') . ' + ' . ($b['mark'] ?? ''), ' +');
+                // У старых заданий оставляем прежние ключи групп на планшете.
+                if ($patterns || !array_key_exists('mark', $a)) $a['mark'] = $mark;
+                $pairs[] = $a + ['pair' => 2];
             }
             if (count($list) % 2) $singles[] = $list[count($list) - 1];
         }
-        $r1 = self::run($pairs, $whip, $kerf, $trim, $remnantMin, $trimEnd);
-        $r2 = self::run($singles, $whip, $kerf, $trim, $remnantMin, $trimEnd);
+        $r1 = self::run($pairs, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns);
+        $r2 = self::run($singles, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns);
         $bars = [];
         foreach ($r1['bars'] as $b) $bars[] = $b + ['count' => 2];
         foreach ($r2['bars'] as $b) $bars[] = $b + ['count' => 1];
         // Сравниваем реальные карты, включая оба торца и пропилы. При равенстве сохраняем скорость парной резки.
         $whips = 2 * count($r1['bars']) + count($r2['bars']);
+        $baseline = $whips + 2 * $r1['pattern_saved'] + $r2['pattern_saved'];
         if (!$forcedPair && $pairs && !$r1['oversize'] && !$r2['oversize']) {
-            $single = self::run(array_merge($two, $one), $whip, $kerf, $trim, $remnantMin, $trimEnd);
+            $single = self::run(array_merge($two, $one), $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns);
+            $baseline = min($baseline, count($single['bars']) + $single['pattern_saved']);
             if (!$single['oversize'] && count($single['bars']) < $whips) {
                 foreach ($single['bars'] as &$bar) $bar['count'] = 1;
                 unset($bar);
+                $single['pattern_saved'] = $baseline - count($single['bars']);
                 return $single + ['whips' => count($single['bars']), 'paired' => false,
                     'saved_whips' => $whips - count($single['bars'])];
             }
         }
         return ['bars' => $bars, 'oversize' => array_merge($r1['oversize'], $r2['oversize']), 'algo' => $r1['algo'] ?: $r2['algo'],
-            'whips' => $whips, 'paired' => (bool)$pairs];
+            'whips' => $whips, 'pattern_saved' => $baseline - $whips, 'paired' => (bool)$pairs];
     }
 
     /** Все отрезки изделия: исходный список (list) или из карты хлыстов (старые расчёты). */
@@ -163,9 +169,9 @@ final class CutOptimizer
     }
 
     /** $trim — кант в начале хлыста, $trimEnd — в конце (null — как в начале). */
-    public static function run(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, ?float $trimEnd = null): array
+    public static function run(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, ?float $trimEnd = null, bool $patterns = false): array
     {
-        if (!$pieces) return ['bars' => [], 'oversize' => [], 'algo' => ''];
+        if (!$pieces) return ['bars' => [], 'oversize' => [], 'algo' => '', 'pattern_saved' => 0];
         $usable = $whip - $trim - ($trimEnd ?? $trim);
         $oversize = array_values(array_filter($pieces, fn($p) => $p['len'] > $usable));
         $fit = array_values(array_filter($pieces, fn($p) => $p['len'] <= $usable));
@@ -174,21 +180,106 @@ final class CutOptimizer
         $best = null;
         foreach (['FFD' => false, 'BFD' => true] as $name => $bestFit) {
             $bars = self::pack($fit, $usable, $kerf, $bestFit);
-            $score = [count($bars), -max(array_merge([0], array_column($bars, 'free')))];
+            $score = self::score($bars, $patterns ? $remnantMin : 0);
             if ($best === null || $score < $best['score']) {
                 $best = ['bars' => $bars, 'score' => $score, 'algo' => $name];
+            }
+        }
+        $baseline = count($best['bars']);
+        if ($patterns && $baseline > 1 && $fit[0]['len'] != end($fit)['len']) {
+            foreach ([4, 8] as $breadth) {
+                $bars = self::patterns($fit, $usable, $kerf, $breadth, count($best['bars']));
+                if ($bars === null) continue;
+                $score = self::score($bars, $remnantMin);
+                if ($score < $best['score']) $best = ['bars' => $bars, 'score' => $score, 'algo' => 'PATTERN'];
             }
         }
         $bars = $best['bars'];
         // Хлысты с большим остатком — в конец: удобнее резать сначала плотные.
         usort($bars, fn($a, $b) => $a['free'] <=> $b['free']);
         foreach ($bars as &$bar) {
-            $bar['free'] = round(max(0, $bar['free']));
+            $bar['free'] = round(max(0, $bar['free']) + ($patterns ? 1e-6 : 0));
             $bar['used'] = round(array_sum(array_column($bar['pieces'], 'len')), 1);
             $bar['remnant'] = $remnantMin > 0 && $bar['free'] >= $remnantMin;
         }
         unset($bar);
-        return ['bars' => $bars, 'oversize' => $oversize, 'algo' => $best['algo']];
+        return ['bars' => $bars, 'oversize' => $oversize, 'algo' => $best['algo'], 'pattern_saved' => $baseline - count($bars)];
+    }
+
+    /** Та же ограниченная подборка, что в client/js/cutPlan.js. В каждом шаблоне
+     * закрепляем самую длинную деталь. Ищем до 8 дополнений (не более 128 шагов)
+     * и повторяем набор, пока хватает деталей. Для множества разных размеров
+     * остаются FFD и BFD. Одинаковые длины берём по порядку вместе с их метками.
+     */
+    private static function patterns(array $fit, float $usable, float $kerf, int $breadth, int $limit): ?array
+    {
+        $sizes = $qty = $next = $bars = [];
+        foreach ($fit as $i => $piece) {
+            $size = $piece['len'] + $kerf;
+            if (!$sizes || end($sizes) !== $size) {
+                if (count($sizes) === 128) return null;
+                $sizes[] = $size;
+                $qty[] = 0;
+                $next[] = $i;
+            }
+            $qty[count($qty) - 1]++;
+        }
+        if (count($sizes) < 2) return null;
+        foreach ($sizes as $first => $size) while ($qty[$first]) {
+            $steps = 128;
+            $gap = INF;
+            $best = [];
+            $qty[$first]--;
+            // Считаем длины с пропилом. После последней детали он может уйти в торцовку.
+            self::search($sizes, $qty, $first, $usable + $kerf - $size, $breadth, $steps, [$first], $best, $gap);
+            $qty[$first]++;
+            foreach ($best as $i) $qty[$i]--;
+            // При исчерпании лимита добираем мелкие детали без перебора.
+            for ($i = $first; $i < count($sizes); $i++) while ($qty[$i] && $sizes[$i] <= $gap + 1e-6) {
+                $gap -= $sizes[$i];
+                $qty[$i]--;
+                $best[] = $i;
+            }
+            $counts = array_count_values($best);
+            $copies = PHP_INT_MAX;
+            foreach ($counts as $i => $n) $copies = min($copies, 1 + intdiv($qty[$i], $n));
+            if (count($bars) + $copies > $limit) return null;
+            foreach ($counts as $i => $n) $qty[$i] -= ($copies - 1) * $n;
+            for ($k = 0; $k < $copies; $k++) {
+                $pieces = [];
+                foreach ($best as $i) $pieces[] = $fit[$next[$i]++];
+                $bars[] = ['pieces' => $pieces, 'free' => $gap - $kerf];
+            }
+        }
+        return $bars;
+    }
+
+    private static function search(array $sizes, array &$qty, int $start, float $room, int $breadth,
+        int &$steps, array $path, array &$best, float &$gap): void
+    {
+        if ($room < $gap - 1e-6) { $gap = $room; $best = $path; }
+        if (!$steps || count($path) >= 9 || $gap <= 1e-6) return;
+        $tried = 0;
+        for ($i = $start; $i < count($sizes); $i++) {
+            if (!$qty[$i] || $sizes[$i] > $room + 1e-6) continue;
+            if (++$tried > $breadth) break;
+            $steps--;
+            $qty[$i]--;
+            self::search($sizes, $qty, $i, $room - $sizes[$i], $breadth, $steps, [...$path, $i], $best, $gap);
+            $qty[$i]++;
+            if (!$steps || $gap <= 1e-6) return;
+        }
+    }
+
+    private static function score(array $bars, float $remnantMin): array
+    {
+        $reusable = $largest = 0;
+        foreach ($bars as $bar) {
+            $free = round(max(0, $bar['free']) + 1e-6);
+            if ($remnantMin > 0 && $free >= $remnantMin) $reusable += $free;
+            $largest = max($largest, $bar['free']);
+        }
+        return [count($bars), -$reusable, -$largest];
     }
 
     /**

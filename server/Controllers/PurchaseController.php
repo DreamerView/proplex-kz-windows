@@ -340,6 +340,7 @@ final class PurchaseController
             }
         }
 
+        $patterns = CuttingController::patternsForOrders($orderIds);
         // Профиль: хлысты по групповому раскрою
         foreach ($lines as &$l) {
             if (!empty($l['per_order'])) { $l['qty'] += array_sum($l['per_order']); unset($l['per_order']); }
@@ -358,7 +359,7 @@ final class PurchaseController
                 // Припуски пилы: у алюминия — свои
                 [$kerf, $trim, $trimEnd] = CutOptimizer::saw($set, CutOptimizer::isAlu($a['system_id'] ?? null));
                 if (str_starts_with((string)($a['role'] ?? ''), 'reinf_')) $kerf = (float)($set['saw_kerf_reinf'] ?? $kerf);
-                $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null), $trimEnd);
+                $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null), $trimEnd, $patterns);
                 $n = $cut['whips'];
                 $l['whips'] = $n;
                 $l['whip_len'] = $whip;
@@ -422,7 +423,7 @@ final class PurchaseController
         $outPrice = (float)($set['lam_out_price_m'] ?? 0);
         $lamination = [];
         foreach ($lamGroups as $g) {
-            $r = CutOptimizer::plan($g['pieces'], $g['whip'], (float)$set['saw_kerf'], (float)$set['bar_trim']);
+            $r = CutOptimizer::plan($g['pieces'], $g['whip'], (float)$set['saw_kerf'], (float)$set['bar_trim'], patterns: $patterns);
             $whipM = $r['whips'] * $g['whip'] / 1000;
             // Цена за м одной стороны — у профиля своя (× надбавка плёнки), иначе — цена подрядчика / плёнки
             $side = fn($col) => !$col ? 0 : ($g['lam_price'] > 0 ? round($g['lam_price'] * (1 + (float)($col['lam_pct'] ?? 0) / 100), 2) : ($outPrice ?: (float)$col['price_per_m']));

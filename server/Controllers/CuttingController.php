@@ -47,6 +47,21 @@ final class CuttingController
         return ['data' => $data];
     }
 
+    // Отметки на планшетах привязаны к номерам хлыстов. Для старых заданий
+    // сохраняем алгоритм и порядок карт даже после сохранения настроек пилы.
+    public static function patternsForOrders(array $ids): bool
+    {
+        if (!$ids) return false;
+        $in = implode(',', array_map('intval', $ids));
+        $rows = Database::pdo()->query('SELECT j.cut_opt FROM ' . Database::table('jobs') . ' j WHERE j.id IN (SELECT job_id FROM '
+            . Database::table('job_orders') . " WHERE order_id IN ($in))");
+        foreach ($rows as $row) {
+            $opt = json_decode((string)$row['cut_opt'], true);
+            if (($opt['patterns'] ?? false) !== true) return false;
+        }
+        return true;
+    }
+
     /** Параметры пилы по настройкам цеха (whip 0 — длина хлыста по справочнику). */
     public static function defaults(array $set): array
     {
@@ -172,6 +187,7 @@ final class CuttingController
         }
 
         $out = [];
+        $patterns = self::patternsForOrders($ids);
         $remnants = [];
         $sum = ['bars' => 0, 'whip_m' => 0.0, 'used_m' => 0.0, 'remnant_m' => 0.0, 'waste_m' => 0.0, 'pieces' => 0];
         $stockRem = !empty($opt['use_remnants']) ? StockController::freeRemnants() : [];
@@ -225,7 +241,7 @@ final class CuttingController
             // включено — роли из настройки cut_pairs парами, а свой выбор изделия (pp у отрезка) сильнее
             $pairsOn = (bool)($opt['pairs'] ?? true);
             $toCut = $pairsOn ? $g['pieces'] : array_map(fn($p) => array_diff_key($p, ['pp' => 0]), $g['pieces']);
-            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $minTail, $pairsOn && CutOptimizer::pairedRole($set, $g['pair_role'] ?? $g['role'], $g['sid'] ?? null), $trimEnd);
+            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $minTail, $pairsOn && CutOptimizer::pairedRole($set, $g['pair_role'] ?? $g['role'], $g['sid'] ?? null), $trimEnd, $patterns);
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
                 if (!$b['remnant']) continue;

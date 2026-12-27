@@ -17,4 +17,6 @@ check($merge->invoke(null,$old,null,$c)===$old+['cart_cells'=>$c]);
 check($merge->invoke(null,$old+['cart_cells'=>$c],['trim'=>8],null)===['trim'=>8,'cart_cells'=>$c]);
 check($merge->invoke(null,$old+['cart_cells'=>$c],[],null)===['cart_cells'=>$c]);
 check($merge->invoke(null,$old,['kerf'=>2.2],$c)===['kerf'=>2.2,'cart_cells'=>$c]);
+check($merge->invoke(null,['patterns'=>true]+$old,[],null)===['patterns'=>true]);
+check($merge->invoke(null,['patterns'=>true],['trim'=>8],$c)===['trim'=>8,'patterns'=>true,'cart_cells'=>$c]);
 echo "Cart configuration validation and merge OK\n";

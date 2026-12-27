@@ -2676,7 +2676,7 @@ export default {
                 <span>{{cut.pieces}} × {{cut.shortLen}} мм · {{num(cut.pieces*cut.shortLen/1000,3)}} м без пропила</span>
                 <button v-if="cut.one && cut.whips>1 && !orderLocked" type="button" class="btn btn--sm" @click="setCutPair(cut,1)">По 1 · достаточно одного хлыста</button>
               </span>
-              <span class="cutv__chips"><span v-if="cut.saved_whips" class="is-ok">Авто · экономия {{ cut.saved_whips }} хл.</span><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм</span>
+              <span class="cutv__chips"><span v-if="cut.pattern_saved" class="is-ok" title="По сравнению с обычной укладкой от длинных отрезков к коротким">Раскрой · экономия {{ cut.pattern_saved }} хл.</span><span v-else-if="cut.saved_whips" class="is-ok">Авто · экономия {{ cut.saved_whips }} хл.</span><span>{{ cut.pieces }} отр.</span><span>{{ cut.whips }} × {{ cut.whip }} мм</span>
                 <span v-if="cut.pvc_min_key">На склад от {{cut.remnant_min}} мм</span>
                 <span v-if="cut.rem" class="is-rem" title="Деловой остаток — уходит на склад и идёт в следующие заказы">остаток {{ num(cut.rem / 1000, 2) }} м</span>
                 <span :class="cut.waste > 20 ? 'is-bad' : cut.waste > 10 ? 'is-mid' : 'is-ok'" title="Отход — обрезки короче делового остатка и пропилы">отход {{ cut.waste }}%</span></span>
@@ -5174,7 +5174,7 @@ export default {
         // Припуски пилы — у отрезков сервера свои (алюминий — свои настройки), у старых расчётов — общие
         const pk = planBars(cu.list, +cu.whip, cu.kerf != null ? +cu.kerf : String(cu.role || '').startsWith('reinf_') ? +(set.saw_kerf_reinf ?? kerf) : kerf,
           cu.trim != null ? +cu.trim : tA, cu.trim_end != null ? +cu.trim_end : tB, cu.remnant_min ?? remMin);
-        return { ...cu, bars: pk.bars, whips: pk.whips, pieces: cu.list.length, paired: !!pk.paired, saved_whips:pk.saved_whips || 0, over: pk.over };
+        return { ...cu, bars: pk.bars, whips: pk.whips, pieces: cu.list.length, paired: !!pk.paired, saved_whips:pk.saved_whips || 0, pattern_saved:pk.over ? 0 : pk.pattern_saved, over: pk.over };
       });
     });
     /** Спецификация на выбранный объём. При отходе по раскрою профиль пересчитывается по общему раскрою (хлысты минус деловые остатки). */

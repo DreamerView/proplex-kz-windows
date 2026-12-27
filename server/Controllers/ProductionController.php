@@ -136,8 +136,9 @@ final class ProductionController
         $due = self::dateIn($in['due_date'] ?? null, 'due_date');
 
         $pdo->beginTransaction();
-        $pdo->prepare('INSERT INTO ' . self::t('jobs') . ' (number, title, due_date, notes) VALUES (?, ?, ?, ?)')
-            ->execute([$number, mb_substr(trim((string)($in['title'] ?? '')), 0, 160) ?: null, $due ?: null, trim((string)($in['notes'] ?? '')) ?: null]);
+        $pdo->prepare('INSERT INTO ' . self::t('jobs') . ' (number, title, due_date, notes, cut_opt) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$number, mb_substr(trim((string)($in['title'] ?? '')), 0, 160) ?: null, $due ?: null, trim((string)($in['notes'] ?? '')) ?: null,
+                json_encode(['patterns' => true])]);
         $jobId = (int)$pdo->lastInsertId();
         $ins = $pdo->prepare('INSERT INTO ' . self::t('job_orders') . ' (job_id, order_id) VALUES (?, ?)');
         foreach ($ids as $id) $ins->execute([$jobId, $id]);
@@ -160,7 +161,7 @@ final class ProductionController
         $own = json_decode((string)($job['cut_opt'] ?? ''), true);
         // Cart capacity lives in the existing JSON column, separately from cutting parameters.
         $job['cart_cells'] = is_array($own['cart_cells'] ?? null) ? $own['cart_cells'] : null;
-        if (is_array($own)) unset($own['cart_cells']);
+        if (is_array($own)) unset($own['cart_cells'], $own['patterns']);
         $job['cut_opt'] = is_array($own) && $own ? $own : null;
         $units = self::units($job['id']);
         $progress = [];
@@ -257,6 +258,7 @@ final class ProductionController
     private static function mergeJobOptions(array $prev, ?array $cut, ?array $cart): array
     {
         $stored = $cut ?? $prev;
+        if (isset($prev['patterns'])) $stored['patterns'] = $prev['patterns'];
         if ($cart !== null) $stored['cart_cells'] = $cart;
         elseif (isset($prev['cart_cells'])) $stored['cart_cells'] = $prev['cart_cells'];
         return $stored;

@@ -7181,7 +7181,7 @@ final class Engine
             $out[] = ['article_id' => (int)$a['id'], 'sku' => $a['sku'], 'name' => $a['name'] . ($entry['var'] !== '' ? ' · ' . $entry['var'] : ''), 'role' => (string)($a['role'] ?? ''), 'thickness_mm' => $a['thickness_mm'] ?? null, 'whip' => $whip, 'pieces' => count($pieces),
                 'remnant_min' => $minTail, 'pvc_min_key' => $pvcKey !== null && isset($this->set[$pvcKey]) ? $pvcKey : null,
                 'lam_var' => $entry['var'] !== '' ? $entry['var'] : null,
-                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'saved_whips' => $r['saved_whips'] ?? 0, 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
+                'bars' => $r['bars'], 'whips' => $r['whips'], 'paired' => $r['paired'], 'saved_whips' => $r['saved_whips'] ?? 0, 'pattern_saved' => $r['oversize'] ? 0 : ($r['pattern_saved'] ?? 0), 'pair_def' => $def, 'pair_own' => $pp, 'list' => $pieces,
                 'kerf' => $cutKerf, 'trim' => $trim, 'trim_end' => $trimEnd]
                 // алюминий: габарит сечения и масса метра — в подпись под сечением на чертеже
                 + $this->ahStock($a, $whip)

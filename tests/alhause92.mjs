@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import {fixture,checkPlan,run} from './alhauseFixture.mjs';
 const {base,variant,order,items,cuts,bom,list}=fixture(92);
 checkPlan(items,cuts,1495);
+const whips=cuts.reduce((sum,c)=>sum+c.whips,0);
+assert.equal(whips,386);
+assert.equal(whips+cuts.reduce((sum,c)=>sum+c.pattern_saved,0),390);
+const loss=cuts.reduce((sum,c)=>sum+c.whips*c.whip-c.list.reduce((s,p)=>s+p.len,0)
+  -c.bars.reduce((s,b)=>s+(b.remnant?b.free*b.count*b.rep:0),0),0);
+assert.equal(Math.round(loss),72988);
 
-const expected={'MQ-MK50120':65,'MQ-MK5080':24,'MQ-MK5050-30':5,'MQ-MK50-KG':73,'MQ-MK50-YB-1':73,'XJ-75K01':19,'XJ-75K09':3,'XJ-65K27':23,'XJ-75K08-1.4':5,'XJ-75K04':18,'XJ-75K03':9};
+const expected={'MQ-MK50120':65,'MQ-MK5080':24,'MQ-MK5050-30':5,'MQ-MK50-KG':72,'MQ-MK50-YB-1':72,'XJ-75K01':18,'XJ-75K09':3,'XJ-65K27':23,'XJ-75K08-1.4':5,'XJ-75K04':18,'XJ-75K03':9};
 assert.equal(order.length,13);
 assert.equal(items.reduce((sum,x)=>sum+x.q,0),40);
 // Термовставка идёт отдельной строкой комплектации. Проверяем её закупку вместе с 11 профилями.
@@ -16,7 +22,7 @@ const parts=c=>c.list.map(p=>[p.productNo,p.len,p.angle]);
 assert.equal(termo.list.length,236);
 assert.deepEqual(parts(termo),parts(press));
 assert.equal(bom.filter(x=>x.sku===termo.sku).length,1);
-expected[termo.sku]=73;
+expected[termo.sku]=72;
 assert.equal(cuts.length,Object.keys(expected).length);
 for(const [sku,n] of Object.entries(expected)){
   const c=cuts.find(x=>x.sku===sku);

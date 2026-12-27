@@ -10,6 +10,7 @@ import { BACKDROPS, windowBackdrop, outdoorSky, leafCookie, oakMaps, vaseWithBra
 import { curtainMaps } from '../interiorDecor.js';
 import { keeperLook } from '../hwkit/parts.js';
 import { coverHex } from '../hwkit/colors.js';
+import { isTiltTurnHinge, windowHingeShape } from '../windowHinge.js';
 import { isDoorHinge, doorHingeShape, DOOR_HINGE } from '../doorHinge.js';
 import { openingBands, atFloor } from '../roomOpening.js';
 /**
@@ -871,8 +872,9 @@ export default {
         const doorOut = c.type.startsWith('door_out');
         // Накладные дверные петли ПВХ: ось поворота — ось стакана петли над лицом створки
         const dHinge = !c.no_hw && vh.some((h) => isDoorHinge(g, c, h));
-        const zP = dHinge ? (doorOut ? -1 : 1) * (sashFront + DOOR_HINGE.R) : doorOut || c.awning ? -D / 2 - 2 : D / 2 + 9;            // ось петель по глубине
-        const Ay = Y(c.awning?s.y:vy1), Bx = X(hingeLeft ? vx0 : vx1);
+        const windowAxis = vh.some(h => isTiltTurnHinge(c,h));
+        const zP = windowAxis ? sashFront + 9.5 : dHinge ? (doorOut ? -1 : 1) * (sashFront + DOOR_HINGE.R) : doorOut || c.awning ? -D / 2 - 2 : D / 2 + 9;            // ось петель по глубине
+        const Ay = Y(c.awning?s.y:vy1), Bx = X(hingeLeft ? vx0 - (windowAxis ? 8 : 0) : vx1 + (windowAxis ? 8 : 0));
         const tilt = new T.Group(), turn = new T.Group(), content = new T.Group();
         tilt.position.set(0, Ay, zP);
         turn.position.set(Bx, 0, 0);
@@ -1126,7 +1128,27 @@ export default {
         }
         }
         const vx0 = s.x - (k.l ? LIP : 0), vx1 = s.x + s.w + (k.r ? LIP : 0), vy1 = s.y + s.h + (k.b ? LIP : 0);
+        if ((c.hw_codes || []).includes('hidden_hinge')) continue;
         for (const hn of s.hinges || []) {
+          if (isTiltTurnHinge(c, hn)) {
+            const vy0 = s.y - (k.t ? LIP : 0);
+            const sh = windowHingeShape({x:vx0, y:vy0, w:vx1-vx0, h:vy1-vy0}, hn);
+            const color = coverHex(c, g.acc);
+            const mat = /^#[0-9a-f]{6}$/i.test(color || '') ? metalMat(color) : hingeMat;
+            const moving = sashObj(c).content;
+            const add = (target, geo, part, z) => {
+              const m = new T.Mesh(keep(geo), mat);
+              m.position.set(X(part.x + part.w/2), Y(part.y + part.h/2), z);
+              m.castShadow = m.receiveShadow = true;
+              target.add(m);
+            };
+            const plateDepth = sashFront - D/2 + 5;
+            add(root, new RBG(sh.plate.w, sh.plate.h, plateDepth, 3, 2), sh.plate, D/2 + plateDepth/2);
+            add(sh.top ? root : moving, new RBG(sh.tab.w, sh.tab.h, 6, 2, 2), sh.tab, sashFront + 3);
+            for (const part of sh.sections) add(part.moving ? moving : root,
+              new T.CylinderGeometry(sh.r, sh.r, part.h, 28), part, sashFront + 9.5);
+            continue;
+          }
           if (isDoorHinge(g, c, hn)) {
             // Накладная дверная петля: планка и нижний стакан — на раме, верхний стакан с флажком — на створке
             const sh = doorHingeShape({ x: vx0, y: s.y, w: vx1 - vx0, h: s.h }, hn), sg = c.type.startsWith('door_out') ? -1 : 1;

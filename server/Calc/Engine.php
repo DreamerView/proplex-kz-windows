@@ -3717,6 +3717,10 @@ final class Engine
         $has = fn(string $code, string $v) => isset($byCode[$code]) && isset(HwKit::vals((string)$byCode[$code]['vals'])[$v]);
         $want = (string)($chosen['axis'] ?? '');
         foreach (['axis', 'prof', 'backset'] as $k) if (isset($chosen[$k]) && !$has($k, (string)$chosen[$k])) unset($chosen[$k]);
+        // У оконного комплекта с фиксированной осью (AGB) поля axis в таблице может не быть.
+        // Совместимость с профилем и зацепами уже проверена в hardware().
+        $fixedAxis = (string)($hw['required_axis'] ?? '');
+        if ($fixedAxis !== '') $chosen['axis'] = $fixedAxis;
         // Дверные ответные планки — универсальные 9/13: дверному набору ось не нужна
         if ($want !== '' && !isset($chosen['axis']) && ($hw['kind'] ?? '') !== 'door') {
             $this->warnOnce("Набор фурнитуры «{$hw['name']}» не различает ось паза $want мм — детали подобраны по набору");
@@ -3729,7 +3733,7 @@ final class Engine
         if ($backset > 0 && !isset($chosen['backset']) && $has('backset', (string)$backset)) $chosen['backset'] = (string)$backset;
         // Цвет накладок («@hinge_cover»): свой цвет ручки створки → накладки петель изделия → цвет ручки изделия
         $vals = HwKit::resolve($defs, array_map('strval', $chosen), $codes, $this->sashHandleColor($node)['name'] ?? $this->acc['hinge_cover']['name'] ?? $this->acc['handle']['name'] ?? null);
-        if (!empty($hw['required_axis'])) $vals['axis'] = (string)$hw['required_axis'];
+        if ($fixedAxis !== '') $vals['axis'] = $fixedAxis;
         $vals['hand'] = str_ends_with($type, '_l') ? 'L' : (str_ends_with($type, '_r') ? 'R' : '');
         // Дверь: открывание внутрь / наружу — для условий «dir=in» / «dir=out»
         if (str_starts_with($type, 'door')) $vals['dir'] = str_starts_with($type, 'door_out') ? 'out' : 'in';

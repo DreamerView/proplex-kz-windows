@@ -1,4 +1,5 @@
 // Presentation geometry in local millimetres. Never used for fabrication.
+import {windowHingeShape} from './windowHinge.js';
 import {scene,realParts} from './facadeWorkshop.js';
 import {profileSpec,walls} from './facadeSections.js';
 import {jointDetail,jointScene} from './facadeJoints.js';
@@ -51,7 +52,9 @@ export function snapshot({geo,sys,c,cuts,cell,facade,door}){
  const joint=p.joint.length?jointDetail(rail?.sku,c.extras.gf50_joint):null;
  const frame=one([...new Set((cuts||[]).filter(x=>x.role==='frame').map(x=>x.sku).filter(Boolean))]);
  const skus=[...new Set([post?.sku,rail?.sku,press,cap,frame,...(cuts||[]).map(x=>x.sku)].map(x=>sectionFor(x)?.sku).filter(Boolean))];
+ const windows=rows.filter(r=>/^tilt_turn_[lr]$/.test(r.type)),leaf=windows.length===1?windows[0]:null;
  return {cap,press,seal,skus,glassOnly:c.item==='glass',w:+c.width,h:+c.height,sys:sys?.name||'',frame,post,rail,joint,facade,door,pvc:sys?.material==='pvc',
+   hingeRight:leaf?.type==='tilt_turn_r',hideHinges:!!(leaf?.no_hw||leaf?.hw_codes?.includes('hidden_hinge')),noWindowHw:!!leaf?.no_hw,
    formula:one(forms),mm:one(depths)||0,depths:depths.join(' / '),count:gs.length,scope:cell?'Ячейка':'Изделие',selected:cell?.path,
    bars:geo?.facade_bars?.length||0,glassW:gs.length===1?+gs[0].w:0,glassH:gs.length===1?+gs[0].h:0};
 }
@@ -179,19 +182,42 @@ export function geometry(id,s,t,manual){
     if(sill)b('metal',x+A,0,z,width-2*A,depth(item),20);
    }
    frame(outer,-k-gap,0,W,H,!win);
-   for(let z of win?[.13,.87]:[.1,.5,.9])b('hinge',-16,-16,H*z-50,32,28,100);
+   let pivot=0;
+   if(win&&!s.hideHinges){
+    for(const y of [0,h]){
+     const sh=windowHingeShape({x:0,y:0,w,h},{x:0,y});
+     pivot=sh.ax;
+     for(const a of [sh.plate,sh.tab])b('hinge',a.x,-7,base+h-a.y-a.h,a.w,8,a.h,{spin:a===sh.tab?-angle:0});
+     for(const a of sh.sections){
+      const rings=[Array.from({length:20},(_,i)=>[sh.r*Math.cos(i*Math.PI/10),sh.r*Math.sin(i*Math.PI/10)])];
+      b('hinge',sh.ax,-10,base+h-a.y-a.h,2*sh.r,2*sh.r,a.h,{rings,vertical:true,spin:a.moving?-angle:0});
+     }
+    }
+   }else if(!win)for(let z of [.1,.5,.9])b('hinge',-16,-16,H*z-50,32,28,100);
    const n=boxes.length;
    frame(leaf,0,base,w,h,false);
    unit(l,Math.max(2,(depth(leaf)-mm)/2),base+l,w-2*l,h-2*l,1);
    if(!win&&h>2*l+200)b(key,l,0,base+h*.31,w-2*l,depth(leaf),82);
-   b('dark',w-l*.7,-14,H/2-68,38,14,136);
-   b('bolt',w-l*.7+8,-60,H/2,22,52,22);
-   b('bolt',w-l*.7-100,-69,H/2,132,22,22);
+   if(!win||!s.noWindowHw){
+    b('dark',w-l*.7,-14,H/2-68,38,14,136);
+    b('bolt',w-l*.7+8,-60,H/2,22,52,22);
+    b('bolt',w-l*.7-100,-69,H/2,132,22,22);
+   }
    for(let q of boxes.slice(n))q.spin=-angle;
+   // Вращение в kitRender идёт вокруг начала координат. Совмещаем его с осью петли.
+   if(win)for(const q of boxes){
+    q.x-=pivot;
+    if(!s.hideHinges)q.y+=10;
+    if(s.hingeRight){
+     q.x=-q.x-(q.vertical?0:q.w);
+     if(q.vertical)q.rings=remap(q.rings,(x,y)=>[-x,y]);
+     if(q.spin)q.spin=-q.spin;
+    }
+   }
   }else{
    model='условная схема';b(key,0,0,0,W,7,H);b('glass',0,-1-e*10,0,W,1,H);
   }
-  yaw=32;pitch=15;
+  yaw=win&&s.hingeRight?-32:32;pitch=15;
  }else if(id==='threshold'){
   yaw=-62;pitch=17;
   tube('metal',-120,0,0,120,85,16);for(let j=0;j<7;j++)b('metal',-120,j*4,16,120,2,1);

@@ -1,4 +1,5 @@
 import {glazingBars} from '../glazingBars.js';
+import { isTiltTurnHinge, windowHingeShape } from '../windowHinge.js';
 import { isDoorHinge, doorHingeShape, DOOR_HINGE } from '../doorHinge.js';
 import { coverHex } from '../hwkit/colors.js';
 import {jointProfile,adapterProfile,jointFaces} from '../connectorSections.js';
@@ -745,7 +746,8 @@ export default {
         // Накладные дверные петли ПВХ объёмом: планка и нижний стакан оси — на раме (стоят на месте), верхний стакан
         // с флажком — на створке (открываются с ней). Ось петель — ось поворота створки. Цвет — накладок створки
         const dh = c.no_hw || (c.hw_codes || []).includes('hidden_hinge') ? [] : (s.hinges || []).filter((h) => isDoorHinge(g.value, c, h));
-        if (dh.length) {
+        const wh = (s.hinges || []).filter(h => isTiltTurnHinge(c,h));
+        if (dh.length || wh.length) {
           const cov = coverHex(c, g.value.acc), hcol = /^#[0-9a-f]{6}$/i.test(cov || '') ? cov : '#f4f5f7';
           const sg = doorOut ? -1 : 1;                     // лицо с петлями смотрит в комнату (+) или на улицу (−)
           const zFace = doorOut ? -T : 0.5, hr = DOOR_HINGE.R * K, zAx = zFace + sg * hr;
@@ -757,7 +759,7 @@ export default {
             { cls: 'f-front dh3d', style: { left: x + 'px', top: y + 'px', width: w + 'px', height: hh + 'px', borderRadius: radius, background: sheen, transform: `translateZ(${zA + sg * t}px)` } },
           ];
           // Стакан оси — призма вокруг вертикальной оси, торцы — круги
-          const barrel = (cx, y, len, zc) => {
+          const barrel = (cx, y, len, zc, hr = DOOR_HINGE.R * K) => {
             const N = 14, fw = 2 * hr * Math.tan(Math.PI / N) + 0.6, list = [];
             for (let n = 0; n < N; n++) {
               const th = -180 + (n + 0.5) * (360 / N), lit = Math.cos(((th + 35 + (doorOut ? 180 : 0)) * Math.PI) / 180);
@@ -780,7 +782,21 @@ export default {
             // Брусок планки задан в координатах изделия (x, y) — стакан уже сдвинут на створку
             item.keepers.push(...fixed);
           }
-          item.turn.transformOrigin = (hingeLeft ? '0' : '100%') + ' 50% ' + zAx + 'px';
+          if (dh.length) item.turn.transformOrigin = (hingeLeft ? '0' : '100%') + ' 50% ' + zAx + 'px';
+          for (const h of wh) {
+            const sh = windowHingeShape(s,h), axis = (sh.ax-s.x)*K, depth = zFace+9.5*K;
+            const title = sh.top ? 'Верхняя петля окна' : 'Нижняя петля окна';
+            const add = (moving, faces) => {
+              if (moving) item.edges.push(...faces);
+              else item.keepers.push(...faces.map(q=>({...q,title,style:{...q.style,
+                transform:'translate3d('+S.x+'px,'+S.y+'px,'+z0+'px) '+q.style.transform}})));
+            };
+            const block = (p, moving, z, t) => add(moving, slab((p.x-s.x)*K,(p.y-s.y)*K,p.w*K,p.h*K,z,t,'2px'));
+            block(sh.plate,false,-P,P+5*K);
+            block(sh.tab,!sh.top,zFace,6*K);
+            for (const part of sh.sections) add(part.moving,barrel(axis,(part.y-s.y)*K,part.h*K,depth,sh.r*K));
+            item.turn.transformOrigin = axis+'px 50% '+depth+'px';
+          }
         }
         // Стенки вокруг стекла в толще створки: от заднего стекла до лица — у кромки стекла нет просвета
         for (const p of (c.parts || []).filter((q) => q.glass.kind !== 'panel')) {

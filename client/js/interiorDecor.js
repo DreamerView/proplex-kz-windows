@@ -106,6 +106,7 @@ function fillBuckets(ctx, pal, paths, alpha = 1) {
 // ---------- Вид за окном: четыре фона ----------
 /** Фоны за окном (порядок — как в переключателе «Живого вида»). */
 export const BACKDROPS = [
+  { id: 'garden', name: 'Солнечный двор' },
   { id: 'birch', name: 'Берёзы' }, { id: 'city', name: 'Город' }, { id: 'mountains', name: 'Горы' }, { id: 'yard', name: 'Двор' },
 ];
 // Картинка 2048×1280 с полем BP под размытие. Масштаб — «как глаз видит из комнаты»: картинка ≈ 55° по ширине,
@@ -618,7 +619,38 @@ function yardScene(S) {
 }
 
 /** Вид за окном — CanvasTexture 2048×1280 (sRGB), чуть «вне фокуса»; kind — id из BACKDROPS. */
-export function windowBackdrop(T, kind = 'birch', { seed = 11 } = {}) {
+export function windowBackdrop(T, kind = 'birch', { seed = 11, redraw = () => {} } = {}) {
+  if (kind === 'garden' && typeof Image !== 'undefined') {
+    // До загрузки текстуры оставляем светлое небо. Полноразмерная картинка нужна только живому виду.
+    const cv = canvas(1536, 960), ctx = cv.getContext('2d');
+    const sky = ctx.createLinearGradient(0,0,0,960);
+    sky.addColorStop(0,'#8ac5fb'); sky.addColorStop(.57,'#ecf6ff'); sky.addColorStop(1,'#7f9b65');
+    ctx.fillStyle = sky; ctx.fillRect(0,0,1536,960);
+    const texture = new T.CanvasTexture(cv);
+    texture.colorSpace = T.SRGBColorSpace;
+    texture.wrapS = T.MirroredRepeatWrapping;
+    texture.wrapT = T.ClampToEdgeWrapping;
+    texture.anisotropy = 4;
+    // Кадр захватывает ветви слева даже у узкой створки. Одинаковый масштаб по осям сохраняет пропорции.
+    texture.repeat.set(1.36,1.36);
+    texture.offset.set(-0.31,-0.24);
+    const image = new Image();
+    let alive = true;
+    image.onload = () => {
+      if (!alive) return;
+      ctx.drawImage(image,0,64,1536,960,0,0,1536,960);
+      texture.needsUpdate = true;
+      redraw(2);
+    };
+    image.onerror = () => {
+      if (!alive) return;
+      const fallback = windowBackdrop(T, 'birch', {seed});
+      ctx.drawImage(fallback.texture.image,0,0,1536,960);
+      fallback.dispose(); texture.needsUpdate = true; redraw(2);
+    };
+    image.src = new URL('../img/sunny-court.webp',import.meta.url).href;
+    return {texture,aspect:BW/BH,dispose(){alive=false;image.onload=image.onerror=null;texture.dispose()}};
+  }
   const S = stage(seed * 9973 + 17);
   ({ city: cityScene, mountains: mountainScene, yard: yardScene }[kind] || birchScene)(S);
   return finishBackdrop(T, S);

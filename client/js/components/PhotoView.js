@@ -99,7 +99,7 @@ export default {
     <div class="photo3d" ref="wrap">
       <div v-if="loading" class="photo3d__msg">Готовим живой вид…</div>
       <div v-if="error" class="photo3d__msg photo3d__msg--err">{{ error }}</div>
-      <svg v-if="dims" class="photo3d__dims" aria-hidden="true">
+      <svg v-if="dims && showMeasures" class="photo3d__dims" aria-hidden="true">
         <path :d="dims.lines" fill="none" stroke="#3b3b3b" stroke-width="1.2"/>
         <path :d="dims.heads" fill="#3b3b3b"/>
         <text v-if="dims.wOn" :x="dims.wx" :y="dims.wy" text-anchor="middle">{{ dims.tw }}</text>
@@ -110,6 +110,7 @@ export default {
       <div class="photo3d__mode" role="group" aria-label="Вид">
         <button type="button" class="is-active" aria-pressed="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.6"/><circle cx="5.4" cy="6.2" r="1.2"/><path d="M2.2 12.2l3.5-3.4 2.6 2.3 2.2-2 3.3 3"/></svg>{{ interior ? 'В интерьере' : 'Живой вид' }}</button>
         <button type="button" aria-pressed="false" title="Вернуться к чертежу" @click="$emit('drawing')"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/></svg>Чертёж</button>
+        <button v-if="flat && !error" type="button" :class="{'is-active':showMeasures}" :aria-pressed="showMeasures" @click="showMeasures=!showMeasures" title="Показать или скрыть размеры">Размеры</button>
         <span v-if="flat && !error" class="photo3d__bg">
           <button type="button" class="photo3d__bg-btn" aria-haspopup="menu" :aria-expanded="bgMenu" :title="'Вид за окном: ' + bgName" :aria-label="'Вид за окном: ' + bgName" @click="bgMenu = !bgMenu"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14.5v-3M8 1.8l3.4 4.6H9.7l2.8 3.9H3.5l2.8-3.9H4.6z"/></svg><span class="photo3d__bg-name">{{ bgName }}</span></button>
           <div v-if="bgMenu" class="photo3d__bg-menu" role="menu" aria-label="Вид за окном">
@@ -145,13 +146,15 @@ export default {
     // пересборка (размер, цвет, створки) его не перерисовывает; освобождается при закрытии
     let decor = null;
     const getDecor = () => (decor ||= {
-      view: windowBackdrop(T, scenery.value), sky: outdoorSky(T, scenery.value),
+      view: windowBackdrop(T, scenery.value, {redraw:invalidate}), sky: outdoorSky(T, scenery.value),
       cookie: leafCookie(T, { seed: 5 }), oak: oakMaps(T), vase: vaseWithBranch(T, { seed: 3 }),
     });
     // Вид за окном (берёзы / город / горы / двор) — выбор запоминается; смена перерисовывает только картинку за окном
     // и небо с улицы (старые текстуры освобождаются), сцена не пересобирается
     const readBg = () => { try { return localStorage.getItem('pv.bg'); } catch { return null; } };
-    const scenery = ref(BACKDROPS.some((b) => b.id === readBg()) ? readBg() : 'birch');
+    const previousBg = readBg();
+    const scenery = ref(BACKDROPS.some((b) => b.id === previousBg) ? previousBg : 'garden');
+    const showMeasures = ref(scenery.value !== 'garden');
     const bgMenu = ref(false);
     // Фасад с улицы: дом, квартира, магазин, зимний сад («Авто» — алюминию магазин, ПВХ — дом); выбор запоминается
     const readFac = () => { try { return localStorage.getItem('pv.fac'); } catch { return null; } };
@@ -173,9 +176,10 @@ export default {
       try { localStorage.setItem('pv.bg', id); } catch { /* приватный режим — без запоминания */ }
       if (!decor || !room || disposed) return;            // ещё не открыт / эркер — возьмётся при сборке
       const oldView = decor.view, oldSky = decor.sky;
-      decor.view = windowBackdrop(T, id);
+      decor.view = windowBackdrop(T, id, {redraw:invalidate});
       decor.sky = outdoorSky(T, id);
       room.backdrop.material.map = decor.view.texture;
+      if (side.value === 'in') renderer.toneMappingExposure = id === 'garden' ? 1.02 : 1.1;
       room.bgOut = decor.sky.texture;
       if (side.value === 'out') scene.background = room.bgOut;
       oldView.dispose(); oldSky.dispose();
@@ -431,7 +435,7 @@ export default {
      */
     function homeDist(k) {
       const dist = room.fit(camera.aspect), t = controls.target;
-      if (!vh) return dist;
+      if (!vh || !showMeasures.value) return dist;
       const p0 = camera.position.clone(), q0 = camera.quaternion.clone(), need = 30;
       let d = dist;
       for (let i = 0; i < 3; i++) {
@@ -456,7 +460,10 @@ export default {
           settle();
           controls.target.set(0, ty, 0);
           const d = homeDist(k);
-          camera.position.set(k * d * 0.08, ty + d * 0.035, k * d);
+          if (scenery.value === 'garden' && k > 0 && !showMeasures.value) {
+            controls.target.set(0,0,0);
+            camera.position.set(0,0,d);
+          } else camera.position.set(k * d * 0.08, ty + d * 0.035, k * d);
           Object.assign(controls, { minDistance: dist * 0.45, maxDistance: dist * 1.6, enablePan: false });
           prevTheta = null;
           controls.update();
@@ -535,7 +542,7 @@ export default {
       const inside = s === 'in';
       room.backdrop.visible = inside;          // с улицы плоскость берёз закрыла бы вид
       scene.background = inside ? room.bgIn : room.bgOut;
-      renderer.toneMappingExposure = inside ? 1.1 : 0.95;
+      renderer.toneMappingExposure = inside ? (scenery.value === 'garden' ? 1.02 : 1.1) : 0.95;
       room.hemi.color.set(inside ? '#ffefdc' : '#eef3fb');
       room.hemi.groundColor.set(inside ? '#d6bf9c' : '#b7aa96');
       room.hemi.intensity = inside ? 1.7 : 1.05;
@@ -2172,6 +2179,9 @@ export default {
       dimsDue = true;
       invalidate(2);
     }
+    watch(showMeasures, () => {
+      if (room && camera && controls && !disposed && !loading.value && !touched.value) { frame(true); invalidate(2); }
+    });
     watch(() => props.geometry, rebuild);
     // «Изнутри / Снаружи»: у плоского изделия — облёт камеры на ту сторону (камера уже там — кнопка лишь догнала её);
     // у эркера / угла — пересборка (как раньше)
@@ -2203,6 +2213,6 @@ export default {
       renderer?.domElement?.remove();
       renderer = scene = camera = controls = built = room = null;
     });
-    return { wrap, loading, error, touched, interior, dims, hint, flat, scenery, bgMenu, bgName, setBg, backdrops: BACKDROPS, facade, facMenu, facName, setFac, facades: FACADES };
+    return { wrap, loading, error, touched, interior, dims, showMeasures, hint, flat, scenery, bgMenu, bgName, setBg, backdrops: BACKDROPS, facade, facMenu, facName, setFac, facades: FACADES };
   },
 };

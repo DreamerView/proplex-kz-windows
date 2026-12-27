@@ -1,3 +1,4 @@
+import {ribbonGroups} from '../commandRibbon.js';
 import {metrics,rankOptions} from '../aluNodes.js';
 import AluNodes from '../components/AluNodes.js';
 import FacadeWorkshop from '../components/FacadeWorkshop.js';
@@ -123,8 +124,68 @@ export default {
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
-    <div v-else class="ctor" :class="{ 'qc-fresh':emptyOrder, 'ctor--top': barTop, 'ctor--focus':fullView }">
-      <!-- Левая панель: параметры изделия (компактно, редкие параметры — свёрнуты) -->
+    <div v-else class="ctor" :class="{ 'wp-command':cmdMode,'wp-properties':cmdMode&&cmdSide,'qc-fresh':emptyOrder, 'ctor--top': barTop, 'ctor--focus':fullView }">
+            <section class="wp-strip no-print" v-if="cmdMode">
+        <div class="wp-tabs">
+          <nav aria-label="Группы команд">
+            <button type="button" v-for="group in cmdGroups" :key="group.id" :aria-pressed="cmdGroup.id===group.id"
+              @click="cmdTab=group.id;pop='';cmdHint=''">{{group.title}}</button>
+          </nav>
+          <div class="wp-modes" v-if="!c.item">
+            <button type="button" :aria-pressed="!free3d&&!photo" @click="photo=false;if(free3d)exit3d()">Чертёж</button>
+            <button type="button" :aria-pressed="free3d" @click="photo=false;if(!free3d)enter3d()">3D</button>
+            <button type="button" :aria-pressed="photo" @click="if(free3d)exit3d();photo=true"><i v-html="quickIcons.live"></i>Живой</button>
+            <button type="button" :aria-pressed="kitVisible" @click="kitVisible=!kitVisible">Kit</button>
+          </div>
+          <button type="button" class="wp-edit" :aria-expanded="cmdSide" @click="cmdSide=!cmdSide"><i v-html="quickIcons.settings"></i>Свойства</button>
+          <button type="button" title="На весь экран" aria-label="На весь экран" @click="fullView=true"><i v-html="quickIcons.full"></i></button>
+        </div>
+        <div class="wp-band">
+          <div class="wp-buttons" role="group" :aria-label="cmdGroup.title" :key="cmdGroup.id">
+            <template v-if="cmdGroup.id==='build'">
+              <button v-if="vis.tpl" type="button" :disabled="orderLocked" @click="showTemplates(isAluSystem)"><i v-html="quickIcons.grid"></i>Шаблоны</button>
+              <button v-if="c.item" type="button" @click="showPanel('size')"><i v-html="quickIcons.ruler"></i>Размеры</button>
+            </template>
+            <button type="button" v-for="q in cmdGroup.items" :key="q.name" :aria-label="q.name" :title="q.tip"
+              :aria-disabled="!!q.reason" :aria-pressed="q.on" @click.stop="runCommand(q)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg>{{q.label}}
+            </button>
+            <template v-if="cmdGroup.id==='build'">
+              <button v-if="!c.item" type="button" :disabled="orderLocked||saving||adding" @click="mirrorAll()"><i v-html="quickIcons.mirror"></i>Зеркало</button>
+              <button v-if="stripOn" type="button" :disabled="orderLocked||saving||adding" @click="dupProd(prodIdx)"><i v-html="quickIcons.copy"></i>Копия</button>
+            </template>
+            <template v-if="cmdGroup.id==='glass'">
+              <button v-if="!orderLocked" type="button" :aria-pressed="!!batch" @click="allFills"><i v-html="quickIcons.grid"></i>Все поля</button>
+              <button type="button" :disabled="drawOff||cutting||!c.root.split||orderLocked" :aria-pressed="areaStart!==false" @click="togglePaneArea"><svg viewBox="0 0 24 24"><path d="M3 3H21V21H3Z" stroke-dasharray="3 3"/><path d="M5 11H13V19H5Z"/></svg>Область</button>
+              <button v-for="axis in ['v','h']" :key="axis" type="button" :disabled="drawOff||cutting||!c.root.split||orderLocked||areaStart!==false" @click="applyGlassTool(axis)"><svg viewBox="0 0 24 24" :style="axis==='h'?{transform:'rotate(90deg)'}:null"><path d="M3 3V21M21 3V21M3 12H21M7 8L3 12L7 16M17 8L21 12L17 16"/></svg>{{axis==='v'?'По ширине':'По высоте'}}</button>
+            </template>
+            <template v-if="cmdGroup.id==='extras'">
+              <button type="button" v-for="p in ['color','extras']" :key="p" :aria-pressed="pop===p" @click.stop="pop=pop===p?'':p"><i v-html="CHIP_ICONS[p]"></i>{{p==='color'?'Цвет':'Опции'}}</button>
+              <button type="button" v-if="!dealer || catalog.dealer?.install" @click="openMount"><i v-html="CHIP_ICONS.mount"></i>Монтаж</button>
+            </template>
+            <template v-if="cmdGroup.id==='docs'">
+              <button type="button" v-for="tb in specTabs" :key="tb.k" @click="pop='';tab=tb.k"><i v-html="SPEC_ICONS[tb.k]"></i>{{tb.s||tb.t}}</button>
+              <button type="button" :disabled="!result" :title="kpTitle" @click="openKp"><i v-html="quickIcons.doc"></i>КП</button>
+            </template>
+          </div>
+          <div class="wp-history">
+            <button type="button" :disabled="!canUndo||orderLocked" @click="undo" title="Отменить · Ctrl+Z" aria-label="Отменить"><i v-html="quickIcons.undo"></i></button>
+            <button type="button" :disabled="!canRedo||orderLocked" @click="redo" title="Повторить · Ctrl+Y" aria-label="Повторить"><i style="transform:scaleX(-1)" v-html="quickIcons.undo"></i></button>
+          </div>
+          <div class="wp-dim" @keydown.enter.prevent="$event.target.blur()">
+            <template v-for="(key,i) in ['width','height']" :key="key">
+              <label>{{i?'Высота':'Ширина'}}{{!c.item&&c.size_mode==='opening'?' проёма':''}}, мм
+                <input type="number" inputmode="numeric" :disabled="orderLocked" @focus="$event.target.select()"
+                  :value="c.item ? c[key] : c.size_mode==='opening' ? c.opening[i?'h':'w'] : c[key]"
+                  @change="cmdResize(key,$event.target)">
+              </label>
+            </template>
+            <button type="button" @click="showPanel('size')" title="Подробные размеры и проём" aria-label="Подробные размеры"><i v-html="quickIcons.ruler"></i></button>
+          </div>
+        </div>
+        <button type="button" class="wp-notice" v-if="cmdHint||sizeNote||toolNote" role="status" @click="cmdHint='';sizeNote='';toolNote=''">{{cmdHint||sizeNote||toolNote}} ×</button>
+      </section>
+      <div id="wp-checkout" v-show="cmdMode" class="no-print"></div>
  
       <teleport to="body"><dialog ref="newDialog" class="fg-modal new-product" @keydown.stop>
               <form @submit.prevent="blankSubmit">
@@ -151,6 +212,7 @@ export default {
       </section>
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
       <teleport to="#topbar-slot" v-if="topReady">
+        <button v-if="wideTop && !fullView" type="button" class="wp-switch" @click="switchRibbon" :aria-pressed="ribbonOn" :title="ribbonOn?'Вернуться к обычному виду':'Попробовать ленту команд'">{{ribbonOn?'Обычный вид':'Лента'}}</button>
         <div v-if="!emptyOrder" class="tpl-bar quick-nav">
           <div v-if="hasAlu" class="quick-material" role="group" aria-label="Материал изделия">
             <button v-for="m in materials" :aria-label="m.name" :key="m.id" type="button" :aria-pressed="!c.item && isAluSystem === m.alu"
@@ -197,6 +259,7 @@ export default {
 
 
         </div>
+        <teleport defer to="#wp-checkout" :disabled="!cmdMode">
         <div v-if="!emptyOrder" class="qc-price">
           <button v-if="!emptyOrder" class="qc-amount" type="button" popovertarget="quickPrice" :disabled="!result" title="Цена изделия, монтаж, наценка и разбивка">
             <b>{{result?.no_price?.length ? '⚠ ' : ''}}{{busy || stale ? 'Пересчёт…' : result ? money(sumAll) : '—'}} ⌄</b>
@@ -204,10 +267,10 @@ export default {
             <small v-else>Цена · {{qtyNow}} шт</small>
           </button>
         </div>
-      </teleport>
+      </teleport></teleport>
       <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
       <!-- На компьютере вся строка изделия — на полке заголовка страницы (две полосы), карточки под заголовком нет -->
-      <teleport to="#topbar-slot" :disabled="!barTop">
+      <teleport to="#topbar-slot" :disabled="!barTop || cmdMode">
       <header v-if="!emptyOrder" class="ctor-bar quick-fields" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
           <button type="button" v-if="isFacadeSystem || c.item || !barTop" class="tool fg-open qc-size" @click="showPanel('size')" :title="(isFacadeSystem ? 'Построить фасад' : 'Изменить размеры') + ' · ' + c.width + '×' + c.height + ' мм'">{{ isFacadeSystem ? 'Фасад' : c.size_mode==='opening' && !c.item ? 'Проём' : 'Размеры' }} ✎</button>
@@ -986,7 +1049,8 @@ export default {
         <div class="stage__body" :class="{ 'has-strip': stripOn }">
         <!-- Быстрый расчёт: изделия расчёта карточками слева от чертежа; щелчок — открыть, «+» — окно, сетка или стеклопакет -->
         <nav v-if="stripOn" class="prod-strip no-print" aria-label="Изделия расчёта">
-          <div class="prod-strip__list" ref="stripList">
+          <div class="wp-list-title" v-if="cmdMode">Изделия <b>{{strip.length}}</b></div>
+            <div class="prod-strip__list" ref="stripList">
             <div v-for="(p, i) in strip" :key="p.uid" class="prod-card" :class="{ 'is-on': p.on, 'is-wait': p.wait, 'is-err': !!p.err }" role="button" tabindex="0"
                  :aria-current="p.on ? 'true' : null" :title="p.title" @click="switchProd(i)" @keydown.enter.self.prevent="switchProd(i)" @keydown.space.self.prevent="switchProd(i)">
               <span class="prod-card__pic">
@@ -998,7 +1062,8 @@ export default {
                      @click.stop @dblclick.stop @keydown.enter.prevent="endNm(true)" @keydown.esc.prevent="endNm(false)" @blur="endNm(true)">
               <span v-else class="prod-card__nm" :class="{ 'is-auto': !p.named }" title="Щелчок по названию открытого изделия (или двойной — любого) — переименовать"
                     @click="p.on && ($event.stopPropagation(), startNm(i))" @dblclick.stop="startNm(i)">{{ p.name }}</span>
-              <span class="prod-step" @click.stop @dblclick.stop @keydown.stop>
+              <span class="wp-product-data" v-if="cmdMode">{{p.size}}<b>{{p.amount}}</b></span>
+                <span class="prod-step" @click.stop @dblclick.stop @keydown.stop>
                 <button type="button" :disabled="p.readonly || p.qty <= 1" @click="changeCardQty(i,p.qty-1)" :aria-label="'Уменьшить количество · ' + p.name">−</button>
                 <input type="number" min="1" max="1000" inputmode="numeric" :aria-label="'Количество · ' + p.name" :value="p.qty" :disabled="p.readonly"
                        @focus="$event.target.select()" @keydown.enter.prevent="$event.target.blur()" @change="changeCardQty(i,$event.target.value); $event.target.value = strip[i]?.qty || 1">
@@ -1517,7 +1582,8 @@ export default {
 
       <!-- Правая панель: итог сверху, ячейка, сохранение -->
       <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips }">
-          <nav v-if="!c.item" class="qc-views qc-view-dock" @focusin="toolFocus" @focusout="focusHint=null" aria-label="Вид изделия">
+          <button v-if="cmdMode" type="button" class="wp-collapse" @click="cmdSide=false">Свернуть свойства  ×</button>
+        <nav v-if="!c.item" class="qc-views qc-view-dock" @focusin="toolFocus" @focusout="focusHint=null" aria-label="Вид изделия">
           <div class="seg seg--xs" title="Сторона просмотра">
             <button type="button" :class="{ 'is-active': view === 'in' }" @click="photo ? (view = 'in') : turn('in')" aria-label="Изнутри" title="Изнутри"><span class="q-icon" v-html="quickIcons.inside"></span><span>Изнутри</span></button>
             <button type="button" :class="{ 'is-active': view === 'out' }" @click="photo ? (view = 'out') : turn('out')" aria-label="Снаружи" title="Снаружи"><span class="q-icon" v-html="quickIcons.outside"></span><span>Снаружи</span></button>
@@ -1634,7 +1700,7 @@ export default {
             <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal" :style="cutting?{pointerEvents:'none'}:null">{{toolBusy?'Проверяю…':toolNote||(cutting?'Сверху — рез ↕ · сбоку — рез ↔':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
           </div>
           </teleport>
-        <section v-if="!c.item" class="qc-tools" @mouseleave="peekTool=null" @focusout="focusTool=null">
+        <section v-if="!cmdMode && !c.item" class="qc-tools" @mouseleave="peekTool=null" @focusout="focusTool=null">
             <div class="qc-toolhead"><b>Инструменты</b><small>{{isFacadeSystem?'AL · Фасад':isAluSystem?'AL · Алюминий':'ПВХ'}}</small></div>
           <div role="toolbar" aria-label="Работа с изделием" @keydown="stepTool">
             <button v-for="(q,i) in workTools" :key="i" type="button" :tabindex="toolIndex===i?0:-1"
@@ -2136,7 +2202,8 @@ export default {
               </div>
             </dialog>
           </teleport>
-          <footer class="qc-commit">
+          <teleport defer to="#wp-checkout" :disabled="!cmdMode">
+        <footer class="qc-commit">
           <button v-if="saveConflict && !multiSave && !orderLocked" type="button" class="btn btn--sm" :disabled="saving" @click="saveAsNew">Сохранить отдельной копией</button>
           <p v-if="saveStep" class="save-step" role="status">{{ saveStep }}</p>
           <!-- После обновления страницы открылся несохранённый вариант — тихой строкой у «Сохранить», а не плашкой над ценой -->
@@ -2147,6 +2214,7 @@ export default {
           </div>
           <p v-if="saveMsg" class="alert" :class="saveOk ? 'alert--ok' : 'alert--error'">{{ saveMsg }}</p>
             <div class="qc-commit-actions" @focusin="toolFocus" @focusout="focusHint=null">
+              <button v-if="cmdMode && specTabs.some(s=>s.k==='cuts')" type="button" class="btn btn--sm btn--ghost wp-cuts" @click="pop='';tab='cuts'">Раскрой</button>
             <button v-if="!dealer" type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle">КП</button>
               <button type="button" v-if="result && specTabs.length" class="btn btn--sm btn--ghost qc-list-spec" aria-label="Спецификация" :class="{'is-active':!!tab,'is-warn':!!result.no_price?.length}"
@@ -2158,7 +2226,7 @@ export default {
             <button class="btn btn--sm" @click="save()" :disabled="!result || saving || (orderLocked && !multiSave)"
                     :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? (dealer ? 'Заказ уже отправлен' : 'Заказ закрыт замком — снимите замок в заказе') : null">Сохранить</button>
             </div>
-          </footer>
+          </footer></teleport>
       </aside>
 
       <!-- Уплотнитель: протянутый в профиль или отдельная резина — под прижим (притвор) и под стеклопакет -->
@@ -9023,6 +9091,8 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const sum = on ? (result.value ? sumAll.value : null) : resSum(p);
       return {
         readonly: saving.value || adding.value || p.wait || (on ? orderLocked.value : !!p.locked),
+        size: con ? con.width+' × '+con.height+' мм' : '',
+        amount: p.err ? 'Проверить' : (on ? busy.value||stale.value : p.wait||p.pending||(p.res&&!resFresh(p))) ? 'Пересчёт…' : sum==null?'—':money(sum),
         uid: p.uid, on, wait: p.wait, err: p.err, named: !!nm, name, qty,
         geo: g || (kind && con ? { item: kind, width: con.width, height: con.height, cells: [] } : null),
         tpl: !g && !kind && con?.root ? { w: con.width, h: con.height, root: () => con.root } : null,
@@ -9719,7 +9789,56 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           'Структура фурнитуры':' · состав комплекта: заменить, убрать, добавить деталь'
         }[q.name]||''))}));
     });
-    return { hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+        // Прямая ссылка действует для этой вкладки. Запоминаем только явный выбор пользователя.
+    const layoutKey=scoped('ctor.commandBar');
+    const storedLayout=()=>{try{return localStorage.getItem(layoutKey)==='ribbon'}catch{return false}};
+    const ribbonOn=ref(route.query.layout==='ribbon'||(route.query.layout!=='classic'&&storedLayout()));
+    const cmdMode=computed(()=>ribbonOn.value && barTop.value && !fullView.value && !emptyOrder.value);
+    const cmdSide=ref(false),cmdTab=ref('build'),cmdHint=ref('');
+    const cmdGroups=computed(()=>ribbonGroups(c.value?.item?[]:workTools.value,c.value?.item,dealer));
+    const cmdGroup=computed(()=>cmdGroups.value.find(g=>g.id===cmdTab.value)||cmdGroups.value[0]);
+    function switchRibbon(){
+      pop.value=''; cmdHint.value='';
+      ribbonOn.value=!ribbonOn.value;
+      try{localStorage.setItem(layoutKey,ribbonOn.value?'ribbon':'classic')}catch{}
+      if(route.query.layout){
+        const query={...route.query};delete query.layout;
+        router.replace({path:route.path,query,hash:route.hash});
+      }
+    }
+    function cmdResize(key,el){
+      const item=c.value,v=+el.value;
+      const opening=!item.item&&item.size_mode==='opening',axis=key==='width'?'w':'h';
+      cmdHint.value='';sizeNote.value='';
+      if(!orderLocked.value){
+        if(item.item){
+          if(Number.isInteger(v)&&v>=150&&v<=6000)item[key]=v;
+          else sizeNote.value='Допустимый размер от 150 до 6000 мм';
+        }else if(opening){
+          const max=mqDesign.value?21000:7000;
+          if(Number.isInteger(v)&&v>=400&&v<=max)item.opening[axis]=v;
+          else sizeNote.value='Допустимый размер проёма от 400 до '+max+' мм';
+        }else{
+          sizeText[key]=el.value;
+          commitSize(key);
+        }
+      }
+      el.value=opening?item.opening[axis]:item[key];
+    }
+    async function runCommand(q){
+      cmdHint.value=q.reason||'';
+      if(q.reason)return;
+      if(q.name==='Заполнение'&&workFill.value&&!cmdSide.value){
+        cmdSide.value=true;await nextTick();
+      }
+      q.run();
+    }
+    watch([selected,prodIdx,()=>c.value?.item,cmdMode],()=>{cmdHint.value='';});
+    watch(()=>cmdMode.value&&c.value?[!!selMullion.value,!!selJoint.value,!!selInner.value,!!selBlock.value]:[],flags=>{
+      if(cmdMode.value&&flags.some(Boolean))cmdSide.value=true;
+    });
+
+    return { wideTop,cmdMode,ribbonOn,cmdGroup,cmdGroups,cmdSide,cmdHint,cmdTab,cmdResize,runCommand,switchRibbon,hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

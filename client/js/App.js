@@ -91,7 +91,7 @@ export default {
   name: 'App',
   template: `
     <div class="shell" :class="{ 'shell--bare': bare, 'shell--rail': rail }">
-      <aside v-if="!bare" class="sidebar" :class="{ 'is-open': menuOpen, 'is-peek': rail && peek }" @pointerenter="sideEnter" @pointerleave="sideLeave">
+      <aside v-if="!bare" class="sidebar" :class="{ 'is-open': menuOpen, 'is-peek': rail && (peek || (menuOpen && $route.meta.ctor)) }" @pointerenter="sideEnter" @pointerleave="sideLeave">
         <router-link to="/" class="brand" @click="navClick" :title="brandName" :aria-label="brandName">
           <img v-if="auth.brand.logo" :src="auth.brand.logo" class="brand-image" alt="">
           <span v-else class="brand__mark">{{brandName.slice(0,1).toUpperCase()}}</span>
@@ -142,6 +142,18 @@ export default {
         <header v-if="!bare" class="topbar">
           <button class="icon-btn burger" @click="menuOpen = !menuOpen" aria-label="Меню">☰</button>
           <h1 class="topbar__title">{{ title }}</h1>
+        <template v-if="$route.meta.ctor">
+          <button v-if="menuOpen" type="button" class="wp-shade" aria-label="Закрыть меню" @click="navClick" hidden></button>
+          <nav class="wp-links" aria-label="Быстрые переходы" hidden>
+            <b>{{brandName}}</b>
+            <template v-for="group in nav" :key="group.group">
+              <template v-for="item in group.items" :key="item.label">
+                <router-link v-for="link in item.tabs.filter(t=>['/calc','/orders','/clients','/stock','/dealer','/cutting'].includes(t.to))"
+                  :key="link.to" :to="link.to" :class="{'is-current':link.match($route.path)}" @click="navClick">{{link.to==='/calc'?'Расчёт':link.label}}</router-link>
+              </template>
+            </template>
+          </nav>
+        </template>
           <!-- Части раздела — вкладками (у раздела из одной страницы их нет) -->
           <nav v-if="section && section.tabs.length > 1" class="subnav" ref="subnav">
             <router-link v-for="x in section.tabs" :key="x.to" :to="x.to" class="subnav__tab" :class="{ 'is-active': x.match($route.path) }">{{ x.label }}<b v-if="x.to === '/orders' && inbox.length" class="subnav__badge" :title="inboxTitle">{{ inbox.length }}</b></router-link>

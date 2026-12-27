@@ -63,27 +63,33 @@ export default {
   name: 'BasesView',
   components: { AluSources, ProfileSection, SettingsForm, FacadeWorkshop },
   template: `
-    <div class="bases">
+    <div class="bases wb-bases" :class="{'wb-dense':dense}">
       <aside class="card bases__tree">
+        <div class="wb-search"><input type="search" v-model="needle" placeholder="Бренд, система, код…" aria-label="Поиск системы или фурнитуры" @keydown.enter.prevent="openMatch" @keydown.esc="needle=''">
+          <div><button type="button" @click="unfold(true)">Развернуть</button><button type="button" @click="unfold(false)">Свернуть</button>
+          <button type="button" :aria-pressed="dense" @click="switchDensity" title="Плотность строк">{{dense?'Компактно':'Обычно'}}</button></div>
+        </div>
         <label class="btn btn--xs bases__import" title="Файл базы (.pwbase.json), выгруженный из Proplex Windows: профильная или фурнитурная база бренда">⬆ Загрузить базу из файла
           <input type="file" accept=".json" hidden @change="pickBaseFile"></label>
         <div class="bases__hd"><b>Профильные базы</b><button class="btn btn--ghost btn--xs" title="Новый профильный бренд" @click="addBrand('profile')">＋ бренд</button></div>
-        <div v-for="b in tree.profile" :key="'p' + b.id" class="bt-brand">
+        <div v-for="b in found.profile" :key="'p' + b.id" class="bt-brand">
+          <div class="wb-branch"><button type="button" :aria-label="'Ветка '+b.name" :aria-expanded="!!open[b.id] || !!needle" @click="needle='';open[b.id]=!open[b.id]">{{ open[b.id] || needle ? '▾' : '▸' }}</button>
           <button class="bt-brand__name" :class="{ 'is-active': sel.brand === b.id }" @click="pickBrand(b)">
-            <span>{{ open[b.id] ? '▾' : '▸' }}</span> {{ b.name }} <small class="muted">{{ b.systems.length }}</small></button>
-          <template v-if="open[b.id]">
+            {{ b.name }} <small class="muted">{{ b.systems.length }}</small></button></div>
+          <template v-if="open[b.id] || needle">
             <button v-for="s in b.systems" :key="s.id" class="bt-sys" :class="{ 'is-active': sel.sys === s.id, 'is-off': !+s.active }" @click="pickSys(s.id)">
-              {{ s.kind === 'door' ? '🚪' : s.kind === 'facade' ? '▦' : '▢' }} {{ shortName(s.name, b.name) }}<span v-if="s.data_status === 'est'" class="bt-est" title="Данные не подтверждены">?</span></button>
+              {{ s.kind === 'door' ? '▯' : s.kind === 'facade' ? '▦' : '▢' }} {{ shortName(s.name, b.name) }}<span v-if="s.data_status === 'est'" class="bt-est" title="Данные не подтверждены">?</span></button>
           </template>
         </div>
-        <div v-if="tree.no_brand?.systems.length" class="bt-brand"><span class="muted small">Без бренда</span>
-          <button v-for="s in tree.no_brand.systems" :key="s.id" class="bt-sys" :class="{ 'is-active': sel.sys === s.id }" @click="pickSys(s.id)">{{ s.name }}</button></div>
+        <div v-if="found.no_brand?.systems.length" class="bt-brand"><span class="muted small">Без бренда</span>
+          <button v-for="s in found.no_brand.systems" :key="s.id" class="bt-sys" :class="{ 'is-active': sel.sys === s.id }" @click="pickSys(s.id)">{{ s.name }}</button></div>
 
         <div class="bases__hd bases__hd--hw"><b>Фурнитурные базы</b><button class="btn btn--ghost btn--xs" title="Новый фурнитурный бренд" @click="addBrand('hardware')">＋ бренд</button></div>
-        <div v-for="b in tree.hardware" :key="'h' + b.id" class="bt-brand">
-          <button class="bt-brand__name" :class="{ 'is-active': sel.hw === b.id }" @click="pickHw(b.id)">🔩 {{ b.name }} <small class="muted">{{ b.sets.length }} наб.</small></button>
+        <div v-for="b in found.hardware" :key="'h' + b.id" class="bt-brand">
+          <button class="bt-brand__name" :class="{ 'is-active': sel.hw === b.id }" @click="pickHw(b.id)">◇ {{ b.name }} <small class="muted">{{ b.sets.length }} наб.</small></button>
         </div>
-        <div v-if="tree.no_brand?.sets.length" class="bt-brand"><button class="bt-brand__name" :class="{ 'is-active': sel.hw === 0 }" @click="pickHw(0)">🔩 Без бренда <small class="muted">{{ tree.no_brand.sets.length }}</small></button></div>
+        <div v-if="found.no_brand?.sets.length" class="bt-brand"><button class="bt-brand__name" :class="{ 'is-active': sel.hw === 0 }" @click="pickHw(0)">◇ Без бренда <small class="muted">{{ found.no_brand.sets.length }}</small></button></div>
+        <p v-if="needle && !found.profile.length && !found.hardware.length && !found.no_brand.systems.length && !found.no_brand.sets.length" role="status">Ничего не найдено</p>
       </aside>
 
       <!-- Общие правила всех систем: одно значение на программу (ПВХ / алюминий); пустое поле системы берёт его -->
@@ -279,13 +285,15 @@ export default {
                 <span class="bases__pnote">Пустое поле — общее значение (серым)<template v-if="inherited.length"> · у этой системы общих: {{ inherited.length }}</template></span>
                 <router-link to="/history">История правок</router-link>
               </div>
+            <div v-if="dense && !term" class="wb-switch"><button type="button" v-for="name in ['Все',...paramSections]" :key="name" :aria-pressed="(section || 'Все')===name" @click="section=name==='Все'?'':name">{{name}}</button></div>
               <div class="bases__pwrap">
               <div class="bases__pform">
-              <div v-for="g in groups" :key="g.t" class="bases__pgrp">
-                <h4 class="cx-h">{{ g.t }}</h4>
+              <div v-for="g in shownGroups" :key="g.t" class="bases__pgrp">
+                <h4 class="cx-h" :title="g.hint">{{ g.t }}</h4>
                 <p v-if="g.hint" class="bases__phint">{{ g.hint }}</p>
                     <p v-if="limitField && g.t==='Створки'" class="review-note">Пределы системы. Правки сохраняются автоматически. Сверьте значения с паспортом профиля.</p>
                 <div class="bases__params">
+                  <div class="wb-pair" v-if="dense"><span>Параметр</span><span>Значение</span></div>
                   <label v-for="[f, l, st, tip, bar] in g.f.filter((x) => !x[5] || base.system.kind === 'door')" :key="f" :class="{ 'is-hl': hl === f, 'limit-focus': limitField===f || (limitField==='all' && f.startsWith('max_sash_')) }" :title="tip || null">{{ l }}<input type="number" :step="st || 1" :value="f in live ? live[f] : base.system[f]"
                     :placeholder="bar ? (ruleStep[bar] ? ruleStep[bar] + ' (общ.)' : 'общее') : sharedPh(f)"
                     @focus="hl = f" @blur="hl = ''; flushParams()" @input="editParam(f, $event.target.value)" @keydown.enter="flushParams()"></label>
@@ -390,6 +398,19 @@ export default {
     const base = ref(null);
     const tab = ref('params');
     const term = ref('');
+    const needle=ref(''), dense=ref(true), section=ref('');
+    try{dense.value=localStorage.getItem('bases.compact')!=='no'}catch{}
+    function switchDensity(){dense.value=!dense.value;try{localStorage.setItem('bases.compact',dense.value?'yes':'no')}catch{}}
+    const found=computed(()=>{
+      const words=needle.value.toLowerCase().trim().split(/\s+/);
+      const fits=(brand,s={})=>{const text=[brand,s.name,s.code,s.depth_mm,s.kind==='door'?'дверь':s.kind==='facade'?'фасад':'',s.material==='alu'?'алюминий':s.material==='pvc'?'пвх':''].join(' ').toLowerCase();return words.every(w=>text.includes(w))};
+      const profile=tree.value.profile.map(b=>({...b,systems:b.systems.filter(s=>fits(b.name,s))})).filter(b=>b.systems.length||fits(b.name));
+      const hardware=tree.value.hardware.filter(b=>fits(b.name)||(b.sets||[]).some(h=>fits(b.name,h)));
+      const bare=tree.value.no_brand||{};
+      return {profile,hardware,no_brand:{systems:(bare.systems||[]).filter(s=>fits('без бренда',s)),sets:(bare.sets||[]).filter(s=>fits('без бренда',s))}};
+    });
+    function unfold(on){if(!on)needle.value='';for(const b of tree.value.profile)open[b.id]=on}
+    function openMatch(){const r=found.value,s=r.profile.find(b=>b.systems.length)?.systems[0]||r.no_brand.systems[0];if(s)pickSys(s.id);else if(r.hardware.length)pickHw(r.hardware[0].id)}
     const aluminum = computed(() => base.value?.system?.material === 'alu');
     const facade = computed(()=>aluminum.value&&base.value?.system?.kind==='facade');
     const facadeParts = computed(()=>(base.value?.profiles||[]).flatMap(g=>g.items.filter(a=>+a.active).map(a=>({sku:a.sku,role:g.role,dims:a.dims}))));
@@ -408,7 +429,9 @@ export default {
       return visible.filter(g =>
         words.every(word => [g.t, g.hint, ...g.f.flat()].join(' ').toLowerCase().replaceAll('ё','е').includes(word)));
     });
-    watch(() => base.value?.system?.id, () => { term.value = ''; });
+    watch(() => base.value?.system?.id, () => { term.value = ''; section.value=''; });
+    const paramSections=computed(()=>groups.value.map(g=>g.t));
+    const shownGroups=computed(()=>!dense.value||term.value||!paramSections.value.includes(section.value)?groups.value:groups.value.filter(g=>g.t===section.value));
     watch([systemTabs,tab],()=>{if(base.value&&!systemTabs.value[tab.value])tab.value='params'});
     const error = ref(''), msg = ref('');
     const dirty = reactive({});
@@ -807,7 +830,7 @@ export default {
       for (const f of Object.keys(SHARED)) if ((o[f] === null || o[f] === '' || o[f] === undefined) && sharedVal(f)?.v != null) o[f] = sharedVal(f).v;
       return o;
     });
-    return { facade, facadeParts, limitField, groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    return { needle,dense,switchDensity,section,found,unfold,openMatch,paramSections,shownGroups,facade, facadeParts, limitField, groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money, wiz, wizSteps, wizBad };
   },
 };

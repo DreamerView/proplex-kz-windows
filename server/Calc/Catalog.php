@@ -672,7 +672,7 @@ final class Catalog
             'hardware' => (function () use ($pick) {
                 $country = [];
                 try { foreach ($this->rows('brands', '1 = 1') as $b) $country[(int)$b['id']] = (string)($b['country'] ?? ''); } catch (\Throwable) {}
-                return $pick(array_map(fn($h) => $this->withAxis($h) + ['country' => $country[(int)($h['brand_id'] ?? 0)] ?? ''], \App\Licence::filterHardware($this->rows('hardware'))), ['id', 'name', 'kind', 'country', 'required_axis']);
+                return $pick(array_map(fn($h) => $this->withAxis($h) + ['country' => $country[(int)($h['brand_id'] ?? 0)] ?? ''], \App\Licence::filterHardware($this->rows('hardware'))), ['id', 'name', 'kind', 'country', 'required_axis', 'max_sash_kg']);
             })(),
             'colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => empty($c['mass']))), ['id', 'name', 'code', 'hex', 'texture', 'price_per_m']),
             'mass_colors' => $pick(array_values(array_filter($this->rows('colors'), fn($c) => !empty($c['mass']))), ['id', 'name', 'code', 'hex', 'mass_pct']),

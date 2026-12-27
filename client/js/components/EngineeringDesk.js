@@ -1,0 +1,94 @@
+import {ref,computed,watch} from 'vue';
+import {thermal,bending,leafStatus,scalar} from '../engineering.js';
+export default {
+  name:'EngineeringDesk',props:{result:Object,disabled:Boolean},
+  setup(p){
+    const model=computed(()=>p.result.engineering);
+    const tab=ref('heat'),source=ref(null),entries=ref({});
+    const fmt=(n,d=2)=>n==null||!Number.isFinite(+n)?'—':(+n).toLocaleString('ru',{maximumFractionDigits:d});
+    const heat=computed(()=>thermal(model.value,entries.value));
+    const wind=computed(()=>model.value.wind);
+    const loads=computed(()=>model.value.beams.map(b=>{
+      const value=entries.value['j'+b.no]??b.j,j=scalar(value);
+      return {...b,value,j,test:bending({...b,j},entries.value.pressure??wind.value.pressure,wind.value.divisor)};
+    }));
+    const reset=()=>entries.value={};
+    watch(model,reset);
+    function print(){
+      if(p.disabled||!source.value)return;
+      const frame=document.createElement('iframe');frame.style.cssText='position:fixed;width:1px;height:1px;bottom:0;left:0;border:none';
+      document.body.appendChild(frame);
+      const doc=frame.contentDocument,copy=source.value.cloneNode(true);
+      doc.title='Паспорт изделия · '+p.result.system.name;
+      const fields=source.value.querySelectorAll('input');
+      copy.querySelectorAll('input').forEach((el,i)=>el.replaceWith(fields[i].value||fields[i].placeholder||'—'));
+      copy.querySelectorAll('button,nav').forEach(e=>e.remove());
+      copy.querySelectorAll('section').forEach(e=>e.style.display='block');
+      const css=doc.createElement('style');
+      css.textContent='@page{size:A4 landscape;margin:12mm}body{font:11px Arial;color:#1e354e}h3{border-bottom:2px solid #2e6992;padding:6px 0}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bfccda;text-align:left;padding:5px}tr,header,label{break-inside:avoid}section{margin:14px 0}label,b,span{margin-right:12px}small{display:block;margin:6px 0}p{margin:6px 0}';
+      doc.head.appendChild(css);doc.body.appendChild(copy);
+      frame.contentWindow.onafterprint=()=>frame.remove();
+      try{frame.contentWindow.print()}finally{setTimeout(()=>frame.remove(),120000)}
+    }
+    return {model,tab,source,heat,wind,entries,loads,reset,print,fmt,leafStatus,
+      names:{steel:'Вкладыш ПВХ',catalog:'Каталог',analog:'Аналог',box:'Оценка сечения'}};
+  },
+  template:`
+    <article ref="source" v-if="model" class="wb-eng">
+      <header class="wb-title"><div><strong>{{result.system.name}} · {{result.geometry.width}} × {{result.geometry.height}} мм</strong>
+        <small>На одно изделие · {{model.fills.length}} заполн. · {{model.leaves.length}} створ. · масса ≈ {{fmt(result.totals.weight_kg)}} кг</small></div>
+        <button type="button" class="btn btn--sm" :disabled="disabled" @click="print">Печать всех разделов</button>
+      </header>
+      <nav class="wb-switch"><button v-for="(t,k) in {heat:'Теплопередача',wind:'Ветер и прогиб',leaf:'Створки',issues:'Замечания'}" :key="k" type="button" :aria-pressed="tab===k" @click="tab=k">{{t}}</button></nav>
+      <div v-if="disabled" role="status">Дождитесь актуального расчёта.</div>
+      <div v-else>
+        <p class="wb-foot">Предварительная оценка. Ввод здесь меняет только этот отчёт до закрытия или пересчёта изделия. <button type="button" class="link-btn" @click="reset">Сбросить сценарий</button></p>
+        <section v-show="tab==='heat'">
+          <h3>Теплопередача · площадь {{fmt(heat.area,3)}} м²</h3>
+          <p v-if="model.complex">Для фасада или составного блока нужен расчёт по отдельным узлам. Общий R₀ здесь не выводится.</p>
+          <template v-else>
+            <div class="wb-tools">
+              <label>R профиля, м²·К/Вт <input inputmode="decimal" :value="entries.profile??(model.profile_r||'')" placeholder="нет данных" @input="entries.profile=$event.target.value"></label>
+              <label>Общий Ψ, Вт/(м·К) <input inputmode="decimal" v-model="entries.psi" placeholder="по паспорту"></label>
+              <span>Профиль {{fmt(heat.frame,3)}} м² · {{fmt(heat.profile,3)}} Вт/К</span>
+            </div>
+            <div class="wb-scroll"><table><thead><tr><th>Заполнение</th><th>Свет, м²</th><th>R, м²·К/Вт</th><th>Край, м</th><th>Ψ, Вт/(м·К)</th><th>Площадь, Вт/К</th><th>Край, Вт/К</th></tr></thead>
+              <tbody><tr v-for="(f,i) in heat.rows" :key="i"><td>{{i+1}} · {{f.label}}</td><td>{{fmt(f.area,3)}}</td>
+                <td><input :aria-label="'R заполнения '+(i+1)" inputmode="decimal" :value="entries['r'+i]??(f.r||'')" placeholder="нет данных" @input="entries['r'+i]=$event.target.value"></td>
+                <td>{{fmt(f.edge,3)}}</td><td><input :aria-label="'Ψ края '+(i+1)" inputmode="decimal" :value="entries['p'+i]" :placeholder="entries.psi||'нет данных'" @input="$event.target.value===''?delete entries['p'+i]:entries['p'+i]=$event.target.value"></td>
+                <td>{{fmt(f.h,3)}}</td><td>{{fmt(f.line,3)}}</td></tr></tbody>
+            </table></div>
+            <p>R₀ без края {{fmt(heat.plain,3)}} м²·К/Вт · добавка по краю {{fmt(heat.edge,3)}} Вт/К</p>
+            <div v-if="heat.sum" class="wb-total">
+              <b>R₀ {{fmt(heat.r0,3)}} м²·К/Вт</b> <b>U {{fmt(heat.uw,3)}} Вт/(м²·К)</b> <b>H {{fmt(heat.sum,3)}} Вт/К</b>
+              <span v-if="result.totals.ro_required>0">Цель {{fmt(result.totals.ro_required,3)}} · {{heat.r0>=result.totals.ro_required?'не ниже':'ниже цели'}}</span>
+            </div>
+            <p v-else class="wb-alert">{{heat.base?'Укажите Ψ для каждого края или общее значение из паспорта узла.':'Проверьте площади и положительные R профиля и каждого заполнения.'}}</p>
+            <small>H = Aп / Rп + Σ(Aз / Rз + L × Ψ). R₀ = A / H. Для каждого сочетания профиля, заполнения и рамки нужен свой Ψ. Значение в строке важнее общего. Ноль исключает вклад края.</small>
+          </template>
+        </section>
+        <section v-show="tab==='wind'">
+          <h3>Ветер и прогиб</h3>
+          <div class="wb-tools"><label>Давление, Па <input inputmode="decimal" :value="entries.pressure??(wind.pressure||'')" placeholder="по проекту" @input="entries.pressure=$event.target.value"></label>
+          <span v-if="wind.divisor">База {{fmt(wind.pressure)}} Па · {{wind.source}} · предел L/{{wind.divisor}}</span></div>
+          <div class="wb-scroll" v-if="loads.length"><table><thead><tr><th>Элемент</th><th>Источник J</th><th>Пролёт, мм</th><th>Полоса, мм</th><th>J / нужно, см⁴</th><th>Прогиб / предел, мм</th><th>От предела</th></tr></thead>
+          <tbody><tr v-for="b in loads" :key="b.no"><td>№{{b.no}} · {{b.dir==='v'?'верт.':'гор.'}} {{b.sku}}</td><td>{{entries['j'+b.no]!=null?'Вручную · ':''}}{{b.source==='steel'?names.steel:b.j?names[b.source]:'Нет данных'}}</td><td>{{fmt(b.len)}}</td><td>{{fmt(b.strip)}}</td><td><input inputmode="decimal" :aria-label="'J элемента '+b.no" :value="b.value" placeholder="из паспорта" @input="entries['j'+b.no]=$event.target.value"> / {{fmt(b.test?.need,3)}}</td><td>{{fmt(b.test?.deflection)}} / {{fmt(b.test?.limit)}}</td>
+          <td :class="{'wb-alert':b.test?.ratio>1}">{{b.test?fmt(b.test.ratio*100,1)+' %'+(b.test.ratio>1?' · выше':''):b.j>0?'Укажите давление':'Укажите J'}}</td></tr></tbody></table></div>
+          <p v-if="!loads.length">Нет элементов для оценки. Нужны пролёт от 500 мм, грузовая полоса и профиль или стальной вкладыш.</p>
+          <p v-if="result.geometry.mullions?.length>loads.length" class="wb-alert">Вне оценки {{result.geometry.mullions.length-loads.length}} элементов. Проверьте длину, опоры, сечение и усиление.</p>
+          <small>Две шарнирные опоры, равномерная нагрузка. Для алюминия E = 70 000 МПа, для ПВХ учитывается только стальной вкладыш с E = 210 000 МПа. J можно уточнить по паспорту в см⁴. Сверьте ось, опоры и расчётное давление по проекту. Вес стекла на ригеле, крепёж и прочность этим расчётом не проверяются.</small>
+        </section>
+        <section v-show="tab==='leaf'">
+          <h3>Створки и допустимая масса</h3>
+          <div v-if="model.leaves.length" class="wb-scroll"><table><thead><tr><th>№</th><th>Габарит, мм</th><th>Предел Ш × В</th><th>Масса, кг</th><th>Система, кг</th><th>Фурнитура, кг</th><th>Сравнение</th></tr></thead>
+          <tbody><tr v-for="(r,i) in model.leaves" :key="i"><td>{{r.n}}</td><td>{{r.w}} × {{r.h}}</td><td>{{r.max_w||'—'}} × {{r.max_h||'—'}}</td><td>≈ {{fmt(r.kg)}}</td><td>{{r.system_kg||'—'}}</td><td>{{r.hardware_kg||'—'}}</td>
+          <td :class="{'wb-alert':leafStatus(r)!=='В пределах таблицы'}">{{leafStatus(r)}}</td></tr></tbody></table></div>
+          <p v-else>Нет расчётных створок.</p><small>Сравнение по габаритам и массе. Сверьте диаграмму применения, пропорции, петли и комплект. Прочерк означает отсутствие предела в таблице.</small>
+        </section>
+        <section v-show="tab==='issues'"><h3>Замечания основного расчёта</h3>
+          <ol><li v-for="(w,i) in result.warnings" :key="i">{{w}}</li></ol>
+          <p v-if="!result.warnings?.length">Предупреждений программы нет.</p><small>Проверка по проекту и паспортам обязательна до выпуска.</small>
+        </section>
+      </div>
+    </article>`
+};

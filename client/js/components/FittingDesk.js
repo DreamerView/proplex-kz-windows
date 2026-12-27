@@ -1,0 +1,69 @@
+import {computed,ref,nextTick} from 'vue';
+export default {
+  name:'FittingDesk',
+  props:{product:Boolean,rows:Array,current:[Number,String],cells:Array,checks:Array,system:String,scope:String,axis:[String,Number],locked:Boolean,pending:Boolean,opening:String},
+  emits:['choose'],
+  setup(p,{emit}){
+    const query=ref(''),fits=ref(false),focus=ref(''),dlg=ref(null),opened=ref(false);
+    const cell=computed(()=>p.cells?.find(c=>String(c.path)===focus.value)||p.cells?.[0]);
+    const info=computed(()=>{
+      const c=cell.value,k=c?.hw_kit,s=c?.sash,g=k?.grip;
+      if(!s||p.pending)return {};
+      const rule=p.checks?.find(r=>r.n===s.n);
+      const str=p.opening||c.type||'';
+      const side=str.endsWith('_l')?'Левые':str.endsWith('_r')?'Правые':'';
+      const w=k?.w||s.w-2*(s.fz||0),h=k?.h||s.h-2*(s.fz||0);
+      const mode=str.replace(/_[lr]$/,'');
+      return {side,mode,kind:c.awning?'Верхнеподвесная':({turn:'Поворотная',tilt_turn:'Поворотно-откидная',tilt:'Откидная',door:'Дверь',door_in:'Дверь внутрь',door_out:'Дверь наружу',slide:'Раздвижная'})[mode]||'Створка',
+        w:w>0?w:null,h:h>0?h:null,kg:rule?.kg||k?.kg,handle:g?Number(g.center)+Number(g.offset):null};
+    });
+    const visible=computed(()=>p.rows.map(r=>{
+      const kg=info.value.kg, reason=r.reason||(!p.product&&r.limit>0&&kg>r.limit?'Масса выше предела '+r.limit+' кг':'');
+      return {...r,reason,disabled:!!r.disabled||!!reason};
+    }).filter(r=>(!fits.value||!r.disabled)&&[r.label,r.sku,r.reason,r.detail].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())));
+    function show(){opened.value=true;query.value='';fits.value=false;focus.value=String(p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
+    function choose(row){if(!p.pending&&!row.disabled&&!p.locked)emit('choose',row.value)}
+    return {dlg,opened,info,cell,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
+  },
+  template:`
+    <div class="wb-fit-trigger">
+      <button type="button" class="btn btn--sm" @click="show">Подбор фурнитуры <span>↗</span></button>
+      <Teleport to="body"><dialog ref="dlg" class="wb-fit" aria-label="Подбор фурнитуры" @close="opened=false" @keydown.stop @click.stop @click.self="dlg.close()">
+        <section v-if="opened" class="wb-fit-inner">
+          <div class="wb-title"><div><strong>Подбор фурнитуры</strong><small>{{system}} · {{scope}}</small></div><button type="button" class="btn btn--sm" @click="dlg.close()">Готово</button></div>
+          <div class="wb-metrics">
+            <label v-if="cells?.length>1">Контур<select v-model="focus"><option v-for="c in cells" :key="c.path" :value="String(c.path)">Створка №{{c.sash.n}}</option></select></label>
+            <div v-else>Контур<b>{{cell?'Створка №'+cell.sash.n:'Изделие'}}</b></div>
+            <div>По фальцу, мм<b>{{fmt(info.w)}} × {{fmt(info.h)}}</b></div>
+            <div>Масса, кг<b>≈ {{fmt(info.kg)}}</b></div>
+            <div>Ручка от фальца, мм<b>{{fmt(info.handle)}}</b></div>
+          </div>
+          <div class="wb-split">
+            <div class="wb-setlist">
+              <div class="wb-tools"><input type="search" v-model="query" placeholder="Название, паз, артикул…" aria-label="Искать комплект">
+                <label><input type="checkbox" v-model="fits"> Скрыть недоступные</label></div>
+              <div class="wb-rowhead">Схема　 Комплектация · {{visible.length}}</div>
+              <button type="button" class="wb-kit" v-for="r in visible" :key="r.value" :disabled="locked||pending||r.disabled" :aria-pressed="String(current)===String(r.value)" @click="choose(r)">
+                <svg viewBox="0 0 38 46" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
+                  <rect x="2" y="2" width="34" height="42"/><rect x="5" y="5" width="28" height="36"/>
+                  <path v-if="info.side" :d="info.side==='Левые'?'M5 5L33 23 5 41':'M33 5L5 23 33 41'"/>
+                  <path v-if="info.mode?.includes('tilt')" d="M5 41L19 5 33 41"/>
+                </svg>
+                <span><b>{{r.label}}</b><small>{{[r.detail,r.limit>0&&!r.detail?.includes('до '+r.limit+' кг')?'до '+r.limit+' кг':''].filter(Boolean).join(' · ')}}</small><em v-if="r.reason">{{r.reason}}</em></span>
+              </button>
+              <p v-if="!visible.length">Совпадений нет</p>
+            </div>
+            <div class="wb-properties">
+              <div class="wb-pair"><span>Параметр</span><span>Значение</span></div>
+              <div class="wb-pair"><span>Открывание</span><b>{{info.kind || '—'}}</b></div>
+              <div class="wb-pair" v-if="info.side"><span>Петли</span><b>{{info.side}}</b></div>
+              <div class="wb-pair" v-if="axis"><span>Паз</span><b>{{axis}} мм</b></div>
+              <div class="wb-pair" v-if="cell?.hw_kit&&!pending"><span>Деталей</span><b>{{cell.hw_kit.items?.length}}</b></div>
+              <slot/>
+            </div>
+          </div>
+          <div class="wb-foot" role="status">{{pending?'Идёт пересчёт…':locked?'Только просмотр':'Выбор применяется сразу. Ограничения по каталогу проверяются при пересчёте.'}}</div>
+        </section>
+      </dialog></Teleport>
+    </div>`
+};

@@ -121,7 +121,9 @@ export default {
         <small>{{art.metal.qty===2?'2 × ':''}}{{art.metal.name}}{{checked && !art.metal.priced?' · нет цены':''}}</small>
       </label>`
     },
-    QuickGrip, GripSummary, ExtraSeal, GripPanel:defineAsyncComponent(()=>import('../components/GripPanel.js')), TransomPanel:defineAsyncComponent(()=>import('../components/TransomPanel.js')), Manuals:defineAsyncComponent(()=>import('../components/Manuals.js')), DoraCatalog:defineAsyncComponent(()=>import('../components/DoraCatalog.js')), PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, MaterialCard, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, HardwareChoice, CutBar, Ico },
+    QuickGrip, GripSummary, ExtraSeal, GripPanel:defineAsyncComponent(()=>import('../components/GripPanel.js')), TransomPanel:defineAsyncComponent(()=>import('../components/TransomPanel.js')), Manuals:defineAsyncComponent(()=>import('../components/Manuals.js')), DoraCatalog:defineAsyncComponent(()=>import('../components/DoraCatalog.js')), PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, MaterialCard, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, HardwareChoice,
+      FittingDesk:defineAsyncComponent(()=>import('../components/FittingDesk.js')),
+      EngineeringDesk:defineAsyncComponent(()=>import('../components/EngineeringDesk.js')), CutBar, Ico },
   template: `
     <p v-if="loadError" class="alert alert--error">{{ loadError }}</p>
     <div v-else-if="!c" class="muted">Загрузка справочников…</div>
@@ -541,6 +543,11 @@ export default {
         <dialog ref="hardwareOptions" class="hw-options" aria-label="Настройки фурнитуры" @click.self="$refs.hardwareOptions.close()" @keydown.stop>
           <section>
             <header><b>Настройки фурнитуры</b><button type="button" class="btn btn--ghost" @click="$refs.hardwareOptions.close()">Готово</button></header>
+          <FittingDesk v-if="!dealer && !aluKits && result" :rows="productSets" :cells="result.geometry.cells.filter(x=>x.sash && !isDoor(x.type))"
+            :current="noHwAll?0:c.hardware_id" :checks="result.engineering?.leaves" :system="curSys?.name" scope="Базовый комплект изделия · контур для просмотра" product
+            :axis="c.hw_params?.axis||curSys?.hw_axis" :locked="orderLocked" :pending="!!(busy||stale||error)" @choose="selectProductSet">
+            <div class="wb-foot">Индивидуальный комплект створки имеет приоритет. Для изменения выберите створку на чертеже → Фурнитура.</div>
+          </FittingDesk>
             <label>Фурнитура изделия
               <select aria-label="Фурнитура изделия" :disabled="orderLocked" :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
               <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
@@ -1401,6 +1408,26 @@ export default {
                   Фурнитура отключена. <button v-if="!orderLocked" type="button" class="btn btn--xs" @click="delete selNode.no_hw">Добавить</button>
                 </div>
                 <template v-else>
+                  <FittingDesk v-if="!multiSel && !dealer && isSashNode(selNode) && !selNode.awning && selCell?.sash && (!aluKits||kitsFor(selNode).length||doorPartCats.length)"
+                    :key="selCell.path" :system="deskSystem?.name" :opening="selNode.sash" :cells="[selCell]" :checks="result?.engineering?.leaves"
+                    :scope="aluKits?'Комплект створки':isDoor(selNode.sash)?'Фурнитура всех дверей изделия':'Для этой створки'"
+                    :axis="!aluKits && (selNode.hw_params?.axis||c.hw_params?.axis||deskSystem?.hw_axis) || null"
+                    :rows="aluKits?aluKitChoices():hardwareChoices(isDoor(selNode.sash)?'door':'window')"
+                    :current="aluKits?(selNode.hw_kit_id||''):isDoor(selNode.sash)?doorHwShown:hardwareValue('window')"
+                    :locked="orderLocked" :pending="!!(busy||stale||error)" @choose="aluKits?pickKit($event):pickHardware(isDoor(selNode.sash)?'door':'window',$event)">
+                    <label class="wb-pair" v-if="accList('handle').length&&!selPassive"><span>Цвет ручки</span>
+                      <select :disabled="orderLocked||busy||stale" :value="hardwareValue('color')" @change="pickHandleColor($event.target.value)">
+                        <option v-for="a in handleColorChoices()" :key="a.value" :disabled="a.disabled" :value="a.value">{{a.label}}</option>
+                      </select>
+                    </label>
+                    <label class="wb-pair" v-for="p in sashHwParams" :key="p.code"><span>{{p.name.split(' (')[0]}}</span>
+                      <select :disabled="orderLocked||busy||stale" :value="selNode.hw_params?.[p.code]??''" @change="pickParam(p,$event.target.value)">
+                        <option v-for="a in paramChoices(p)" :key="a.value" :value="a.value" :disabled="a.disabled">{{a.label}}</option>
+                      </select>
+                    </label>
+                    <QuickGrip v-if="selCell.hw_kit?.grip" :cells="[selCell]" :selected="selCell.path" :locked="orderLocked||busy||stale" :quantity="qtyNow" @change="asmEdit"/>
+                    <div v-if="isDoor(selNode.sash)" class="wb-foot">Проверьте замок, ручку и планку в разделе «Дверные детали». Полный комплект заменяет ручной подбор.</div>
+                  </FittingDesk>
                   <div v-if="!aluKits && (multiSel ? multiSel.anyWin : isWinSash(selNode))" class="hw-choice-list">
                     <HardwareChoice label="Фурнитура окна" :model-value="hardwareValue('window')" :mixed="hardwareMixed('window')" :options="hardwareChoices('window')" :disabled="orderLocked" @pick="pickHardware('window',$event)"/>
                   </div>
@@ -1715,7 +1742,7 @@ export default {
           <div class="price-card__sub">
             <template v-if="canCost"><span :title="qtyNow > 1 ? 'Себестоимость за ' + qtyNow + ' шт' : null">себест. <b>{{ money(costAll) }}</b></span><span v-if="markupMixed" :title="markupTitle">наценка ср. {{ num(t.markup_avg_pct) }}%</span></template><span>{{ money(t.price_m2) }}/м²</span>
             <span v-if="catalog.settings.show_weight" title="Масса изделия: профиль, армирование, стекло, фурнитура">≈ {{ num(t.weight_kg, 1) }} кг</span>
-            <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка приведённого сопротивления теплопередаче">R₀ {{ num(t.ro, 2) }}</span>
+            <span v-if="t.ro && catalog.settings.show_thermal" :class="{ 'text-danger': t.ro_ok === false }" title="Оценка по площадям без краевой зоны. Подробно в разделе «Нагрузки и тепло»">R₀ без края {{ num(t.ro, 2) }}</span>
           </div>
           <!-- Одна строка: количество (− / +, пересчёт сразу при наборе), монтаж, наценка; на узкой карточке переносится -->
           <div class="price-card__ctl">
@@ -2192,7 +2219,7 @@ export default {
             <button v-if="!dealer" type="button" class="tool tool--ico" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle">КП</button>
               <button type="button" v-if="result && specTabs.length" class="btn btn--sm btn--ghost qc-list-spec" aria-label="Спецификация" :class="{'is-active':!!tab,'is-warn':!!result.no_price?.length}"
-                title="Спецификация, фурнитура, раскрой и стеклопакеты" @click="pop='';tab=specTabs.find(t=>t.k==='bom')?.k || specTabs[0].k">
+                title="Спецификация, фурнитура, раскрой, стеклопакеты, нагрузки и тепло" @click="pop='';tab=specTabs.find(t=>t.k==='bom')?.k || specTabs[0].k">
                 <span class="stage-spec__ico" v-html="SPEC_ICONS.bom"></span> Состав
               </button>
             <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" aria-label="Чертёж на печать" title="Чертёж на печать — отдельно от КП, без цен: виды с размерами, сечения профилей, система, цвет, заполнение, фурнитура. Несколько изделий расчёта — все на одном чертеже, компактно"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7V2H15V7M5 14H2V7H18V14H15M5 11H15V18H5Z"/></svg></button>
@@ -2560,7 +2587,8 @@ export default {
           </div>
           <material-card v-if="materialCardRow" :row="materialCardRow" :locked="orderLocked" @close="materialCardRow=null" @saved="materialCardSaved"/>
           <div class="spec-dlg__body">
-        <div v-if="tab === 'hw'" class="hwl hwl--tab" :class="{'hw-assembly':hwView==='asm' && hwList.hasKit}">
+        <EngineeringDesk v-if="tab==='engineering'" :key="prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
+        <div v-else-if="tab === 'hw'" class="hwl hwl--tab" :class="{'hw-assembly':hwView==='asm' && hwList.hasKit}">
           <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
             <button type="button" role="tab" :class="{ 'is-active': hwView === 'asm' }" :aria-selected="hwView === 'asm'" @click="hwView = 'asm'">Схема сборки</button>
@@ -5155,6 +5183,7 @@ export default {
     // ----- Что показывать на экране (настройка пользователя в браузере) -----
     const SPEC_TABS = [
       { k: 'bom', t: 'Спецификация', s: 'Спецификация' }, { k: 'hw', t: 'Фурнитура', s: 'Фурнитура' }, { k: 'cuts', t: 'Раскрой', s: 'Раскрой' }, { k: 'blank', t: 'Бланк', s: 'Бланк' },
+      { k:'engineering', t:'Нагрузки и тепло', s:'Инженерный расчёт' },
       { k: 'glass', t: 'Заполнения', s: 'Стёкла' }, { k: 'joints', t: 'Стыки и крепёж', s: 'Стыки' }, { k: 'mach', t: 'Обработка', s: 'Обработка' },
     ];
     const ico = (b) => '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b + '</svg>';
@@ -5182,6 +5211,7 @@ export default {
       close: ico('<path d="M4 4l12 12M16 4 4 16"/>')
     };
     const SPEC_ICONS = {
+      engineering: ico('<path d="M2 15h16M3 9q7 6 14 0M6 3v5m4-5v6m4-6v5"/>'),
       bom: ico('<rect x="3.5" y="2.5" width="13" height="15" rx="2"/><path d="M7 7h6M7 10h6M7 13h3.5"/>'),
       hw: ico('<rect x="7.5" y="2.5" width="5" height="7" rx="1.6"/><path d="M10 9.5v8"/><circle cx="10" cy="6" r=".9" fill="currentColor"/>'),
       cuts: ico('<path d="M2.5 12.5h15v4h-15z"/><path d="M6.5 12.5l2-4M13.5 12.5l-2-4" /><path d="M8 3.5l1.2 3h1.6l1.2-3"/>'),
@@ -5581,7 +5611,7 @@ export default {
       return { sizes: all.length, n: all.reduce((a, x) => a + x.n, 0), area: all.reduce((a, x) => a + x.area * x.n, 0), kg: all.reduce((a, x) => a + x.kg * x.n, 0) };
     });
     const vis = reactive((() => {
-      const d = { aluBeads:true, moreDims: true, tpl: true, contact: true, articles: false, legend: true, breakdown: true, tips: false, tabs: { bom: true, hw: true, cuts: true, blank: true, glass: true, joints: true, mach: true } };
+      const d = { aluBeads:true, moreDims: true, tpl: true, contact: true, articles: false, legend: true, breakdown: true, tips: false, tabs: { engineering:true, bom: true, hw: true, cuts: true, blank: true, glass: true, joints: true, mach: true } };
       try { const v = JSON.parse(localStorage.getItem('ctor.vis')) || {}; return { ...d, ...v, tabs: { ...d.tabs, ...(v.tabs || {}) } }; } catch { return d; }
     })());
     watch(vis, (v) => { try { localStorage.setItem('ctor.vis', JSON.stringify(v)); } catch { /* приватный режим */ } }, { deep: true });
@@ -5613,6 +5643,7 @@ export default {
         glass: parts.length ? (q > 1 ? parts.length * q + ' шт (' + parts.length + ' × ' + q + ' изд.)' : parts.length + ' шт') + ' · ' + fmt(area * q, 2) + ' м²' : '',
         joints: (r.joints || []).filter((x) => !x.code.startsWith('bar_')).length + ' видов',
         mach: r.machining?.pieces?.length ? r.machining.pieces.length + ' проф.' : '',
+        engineering: r.engineering ? 'Створки, ветер, теплопередача' : '',
       };
       // Число на кнопке — коротко (подробно — в подсказке и в окне)
       const cnt = {
@@ -7685,16 +7716,16 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
      * Профиль у элемента (алюминий): правой кнопкой по импосту — его профиль, по ячейке — профиль рамы блока.
      * Список — артикулы этой роли у системы блока (profile_alts, где их больше одного); первый — профиль системы по умолчанию.
      */
+    // система блока: ближайший узел с system_id по пути (у составного — своя у блока), иначе изделия
+    const sysAt = (path) => {
+      let n = c.value.root, sid = +c.value.system_id;
+      if (!n.join && n.system_id) sid = +n.system_id;
+      for (const p of path ? String(path).split('.') : []) { n = n?.children?.[+p]; if (n && !n.join && n.system_id) sid = +n.system_id; }
+      return sid;
+    };
     const ctxProf = computed(() => {
       const x = ctx.value, alts = catalog.value?.profile_alts || {};
       if (!x || !c.value) return null;
-      // система блока: ближайший узел с system_id по пути (у составного — своя у блока), иначе изделия
-      const sysAt = (path) => {
-        let n = c.value.root, sid = +c.value.system_id;
-        if (!n.join && n.system_id) sid = +n.system_id;
-        for (const p of path ? String(path).split('.') : []) { n = n?.children?.[+p]; if (n && !n.join && n.system_id) sid = +n.system_id; }
-        return sid;
-      };
       if (x.mull?.inner) {
         // Импост в створке: свой профиль у каждого (inner.m_arts), список — импосты системы блока
         const im = /^im:(.*):(\d+)$/.exec(String(x.mull.key));
@@ -7954,11 +7985,29 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(isAluSystem.value)return catalog.value?.hw_kits?.find(k=>+k.id===+n?.hw_kit_id)?.name||(n?.hw_kit_id===-1?'По позициям':'Авто по массе');
       return catalog.value?.hardware?.find(h=>+h.id===sashHwId.value)?.name||'Настроить';
     });
+    const deskSystem=computed(()=>{
+      const id=c.value?.root?sysAt(selCell.value?.path):null;
+      return catalog.value?.systems?.find(s=>+s.id===+id)||curSys.value;
+    });
+    const productSets=computed(()=>{
+      const linked=(stale.value||busy.value||!c.value?.root?[]:result.value?.geometry?.cells||[]).filter(x=>{
+        if(!x.sash||isDoor(x.type))return false;
+        const n=x.path===''?c.value.root:getNode(c.value.root,x.path);
+        return n && !n.hardware_id && !n.no_hw && isWinSash(n);
+      });
+      const mass=Math.max(0,...linked.map(x=>result.value.engineering?.leaves.find(y=>y.n===x.sash.n)?.kg||0));
+      return [...hwFor('window').map(h=>({value:h.id,label:h.name,limit:+h.max_sash_kg,
+        detail:h.required_axis?'Паз '+h.required_axis+' мм':'',disabled:hwBlocked(h),reason:hwBlocked(h)?'Проверьте паз системы и створки':h.max_sash_kg>0&&mass>h.max_sash_kg?'Есть створка тяжелее '+h.max_sash_kg+' кг':''})),
+        {value:0,label:'Без фурнитуры'}];
+    });
+    function selectProductSet(v){
+      if(!orderLocked.value&&!busy.value&&!stale.value&&pickable(productSets.value,v))setHwAll(+v);
+    }
     function hardwareChoices(kind){
       const contexts=hardwareContexts(kind);
       const list=(catalog.value?.hardware||[]).filter(h=>(kind==='door')===(h.kind==='door')).map(h=>{
         const reason=hardwareIssue(h,contexts);
-        return {value:h.id,label:h.name,detail:h.required_axis?'Паз '+h.required_axis+' мм':'',disabled:!!reason,reason};
+        return {value:h.id,limit:+h.max_sash_kg,label:h.name,detail:h.required_axis?'Паз '+h.required_axis+' мм':'',disabled:!!reason,reason};
       });
       if(kind!=='window')return list;
       const h=(catalog.value?.hardware||[]).find(h=>+h.id===+c.value.hardware_id);
@@ -7983,7 +8032,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       return known?.src?{src:known.src,svg,caption:known.kind||'Иллюстрация'}:{svg,caption:'Схема'};
     }
     function kitTile(k,slot){
-      return {value:k.id,sku:k.sku||'',label:[k.brand,k.name].filter(Boolean).join(' · '),detail:[displayMaterialSku({t:'hw_kits',id:k.id,sku:k.sku},materialAliases.value),+k.kg_2>0?'2 шт до '+k.kg_2+' кг':'',+k.kg_to>0?'до '+k.kg_to+' кг':(['tilt_turn','turn','tilt'].includes(k.opening)?'Допустимая масса не задана':'')].filter(Boolean).join(' · '),preview:previewFor(k,slot)};
+      return {value:k.id,limit:+k.kg_to,sku:k.sku||'',label:[k.brand,k.name].filter(Boolean).join(' · '),detail:[displayMaterialSku({t:'hw_kits',id:k.id,sku:k.sku},materialAliases.value),+k.kg_2>0?'2 шт до '+k.kg_2+' кг':'',(+k.kg_to>0?'до '+k.kg_to+' кг':['tilt_turn','turn','tilt'].includes(k.opening)?'Допустимая масса не задана':'')].filter(Boolean).join(' · '),preview:previewFor(k,slot)};
     }
     function aluKitChoices(){
       const n=selNode.value;
@@ -9999,7 +10048,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
     });
     watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
-    return { liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

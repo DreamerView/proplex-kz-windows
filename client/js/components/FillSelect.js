@@ -31,8 +31,10 @@ export default {
           <div class="fsel__th">
             <button type="button" v-for="t in thicknesses" :key="t" :class="{ 'is-on': th === t, 'is-off': !fits({ thickness: t }) }" @click="th = th === t ? null : t">{{ t }}</button>
           </div>
+            <button type="button" v-for="tag in tags" :key="tag" :aria-pressed="tag===kind" :class="{'is-on':tag===kind}" @click="kind=kind===tag?'':tag">{{tag}}</button>
         </div>
         <div class="fsel__list">
+          <div v-if="!tree.length" class="muted small">Нет подходящих заполнений <button type="button" @click="q='';kind='';th=null">Сбросить фильтры</button></div>
           <button type="button" v-if="inherit" class="fsel__inherit" :class="{ 'is-cur': !value && !mixed }" @click="pick(undefined)">↺ как у изделия</button>
           <template v-for="grp in tree" :key="grp.name">
             <button type="button" class="fsel__grp" @click="toggleGrp(grp.name)">
@@ -61,7 +63,7 @@ export default {
       </dialog>
     </div>
   `,
-  data: () => ({ open: false, q: '', th: null, opened: {} }),
+  data: () => ({ open: false, q: '', kind:'', th: null, opened: {} }),
   computed: {
     /** Подходящие толщины словами: у алюминия — по карманам штапиков (range[3]: 18–22, 23–26…), иначе общий диапазон системы. */
     spansText() { const r = this.range; return !r ? '' : r[3] ? r[3].map((x) => (x[0] === x[1] ? x[0] : x[0] + '–' + x[1])).join(', ') : r[0] + '–' + r[1]; },
@@ -69,13 +71,16 @@ export default {
     cur() { return this.glass.find((g) => g.id == this.value) || null; },
     compatible() { return this.glass.filter(g=>this.fits(g)); },
     thicknesses() { return [...new Set(this.compatible.map((g) => +g.thickness))].sort((a, b) => a - b); },
+    tags(){return [...new Set(this.compatible.map(this.fillTag).filter(Boolean))]},
     /** Дерево: группа → подгруппа (вид) → позиции по толщине. */
     tree() {
       const q = this.q.toLowerCase();
       const out = new Map();
       for (const g of this.compatible) {
         if (this.th && +g.thickness !== this.th) continue;
-        if (q && ![g.name, g.formula, g.category, g.subgroup].join(' ').toLowerCase().includes(q)) continue;
+        if (this.kind && this.kind!==this.fillTag(g)) continue;
+        const terms=[g.name,g.formula,g.category,g.subgroup,this.fillTag(g),g.thickness].join(' ').toLowerCase();
+        if(q&&!q.split(/\s+/).every(word=>terms.includes(word))) continue;
         const cat = g.category || (g.kind === 'panel' ? 'Сэндвич-панели' : 'Стеклопакеты');
         const sub = g.subgroup || g.name.replace(/\s*\d+\s*мм.*$/, '');
         if (!out.has(cat)) out.set(cat, { name: cat, count: 0, subs: new Map() });
@@ -91,6 +96,7 @@ export default {
     },
   },
   methods: {
+    fillTag(g){return g.kind==='panel'?'Панели':this.packType(g).trim()},
     packType(g) { return g.kind === 'panel' ? '' : +g.chambers === 1 ? 'СПО ' : +g.chambers === 2 ? 'СПД ' : ''; },
     sw: swatch,
     fits(g) {
@@ -100,13 +106,13 @@ export default {
     },
     money: (v) => NF0.format(Math.round(+v)) + ' ₸',
     short(g) { return g.kind === 'panel' ? g.name.replace(/\s*\d+\s*мм/, '') : `${g.subgroup || ''} ${g.formula}`.trim(); },
-    isOpen(grp) { return this.q || this.th || this.opened[grp.name] || (this.opened[grp.name] === undefined && grp.subs.some((s) => s.items.some((g) => g.id == this.value))); },
+    isOpen(grp) { return this.q || this.kind || this.th || this.opened[grp.name] || (this.opened[grp.name] === undefined && grp.subs.some((s) => s.items.some((g) => g.id == this.value))); },
     toggleGrp(name) {
       const grp = this.tree.find((x) => x.name === name);
       this.opened = { ...this.opened, [name]: !this.isOpen(grp) };
     },
     toggle() {
-      this.q=''; this.th=null; this.open=true;
+      this.q=''; this.th=null; this.kind=''; this.open=true;
       this.$nextTick(()=>this.$refs.popup?.showModal());
     },
     close() { this.$refs.popup.close(); this.open=false; },

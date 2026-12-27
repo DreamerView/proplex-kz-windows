@@ -265,6 +265,10 @@ final class Engine
     private float $fillArea = 0.0;
     /** Заполнения для теплотехники и массы: [видимая площадь м², R₀, масса кг] */
     private array $fillsInfo = [];
+    private array $leafChecks = [];
+    private array $steelByBar = [];
+    private array $beamInputs = [];
+    private array $windBasis = [];
     private float $sillM = 0.0;
     /** Брусья по видам — для правил «на брус с шагом». */
     private array $bars = ['frame' => [], 'sash' => [], 'mullion' => [], 'threshold' => [], 'addon' => []];
@@ -690,6 +694,14 @@ final class Engine
             'bom' => $bom,
             'cuts' => $cutsOut,
             ...($this->staticsOut ? ['statics' => $this->staticsOut] : []),
+            ...(!$item ? ['engineering'=>[
+                'profile_r'=>(float)($s['r_value'] ?? 0),
+                'area'=>!empty($this->geo['shape']) ? ($this->geo['frames'][0]['area'] ?? 0)/1e6 : $W*$H/1e6,
+                'complex'=>!empty($this->unitSystems) || count($this->geo['frames']) !== 1 || $this->isFacade(),
+                'fills'=>array_map(static fn($f)=>['area'=>$f[0],'r'=>$f[1],'edge'=>$f[3] ?? null,
+                    'label'=>$f[4] ?? '', 'kind'=>$f[5] ?? '', 'id'=>$f[6] ?? null], $this->fillsInfo),
+                'leaves'=>$this->leafChecks, 'wind'=>$this->windBasis,'beams'=>$this->beamInputs
+            ]] : []),
             ...(($mach = $this->machining()) ? ['machining' => $mach] : []),
             'joints' => $this->jointsSummary(),
             'kit_usage' => $this->kitUsage,
@@ -1863,7 +1875,8 @@ final class Engine
             $this->line('lab_shape', 'Работа: сборка', '', 'Сборка фигурного окна', 'шт', (float)$this->set['shape_labor'], 1, 1, 61);
             $this->to('lab_shape', 'settings', 'shape_labor', 'value');
         }
-        $this->fillsInfo[] = [self::edgesArea($light) / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
+        $this->fillsInfo[] = [self::edgesArea($light) / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area,
+            array_sum(array_map([self::class, 'edgeLen'], $light)) / 1000, ($glass['formula'] ?? '') ?: ($glass['name'] ?? ''), $glass['kind'] ?? '', (int)$glass['id']];
         [$lx, $ly, $lw, $lh] = self::edgesBox($light);
         $this->geo['frames'][] = ['x' => 0, 'y' => 0, 'w' => $W, 'h' => $H, 'threshold' => false, 'path' => '', 'frame_h' => $fh,
             'system_id' => (int)$s['id'], 'depth' => (int)$s['depth_mm'], 'area' => self::edgesArea($edges)];
@@ -2367,7 +2380,9 @@ final class Engine
         }
         if ($this->doraTop && !$vertical) $bar=$this->doraTop['rail'];
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
-        $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
+        $insert = $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
+        if ($insert) $this->steelByBar[count($this->geo['mullions'])] = [
+            'sku'=>$insert['sku'] ?? '', 'j'=>Section::stiffness($insert)];
         $this->count['mullion']++;
         $this->checkDoroMullion();
         $this->count[$weld ? 'joint_t_weld' : 'joint_t_mech'] += 2; // оба торца — Т-стыки (кресты уточняются в resolveCrosses)
@@ -3171,7 +3186,8 @@ final class Engine
             $this->add($pair[1], 2 * ($gw + $gh) / 1000);
         }
         if (empty($adj['seal']) && !$this->sealPulled && !$this->sealRules) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
-        $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area];
+        $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area,
+            2 * ($r['w'] + $r['h']) / 1000, ($glass['formula'] ?? '') ?: ($glass['name'] ?? ''), $glass['kind'] ?? '', (int)$glass['id']];
         $part = [
             'rect' => $r,
             'kg' => (float)$glass['weight_m2'] * $r['w'] * $r['h'] / 1e6,
@@ -3735,6 +3751,9 @@ final class Engine
         // Алюминий с комплектами фурнитуры: нагрузку проверяет подбор комплекта (aluKit), а не набор ПВХ-фурнитуры изделия
         if (($s['material'] ?? 'pvc') === 'alu') $hwKg = INF;
         $maxKg = $doro && (float)$s['max_sash_kg'] <= 0 ? $hwKg : min((float)$s['max_sash_kg'], $hwKg);
+        $this->leafChecks[] = ['n'=>$n, 'kind'=>$kind, 'w'=>$w, 'h'=>$h, 'kg'=>round($kg,2),
+            'max_w'=>is_finite($maxW)?$maxW:null, 'max_h'=>is_finite($maxH)?$maxH:null,
+            'system_kg'=>(float)($s['max_sash_kg'] ?? 0), 'hardware_kg'=>is_finite($hwKg)?$hwKg:null];
         if ($kg > $maxKg) $this->warnLimit("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)', [
             (float)$s['max_sash_kg'] === (float)$maxKg ? ['system', $s['id'], 'max_sash_kg'] : null,
             $hwKg === (float)$maxKg ? ['hardware', ($kind === 'door' ? $this->doorHw : $this->hw)['id'] ?? 0, 'max_sash_kg'] : null,
@@ -5155,12 +5174,15 @@ final class Engine
      */
     private function statics(): void
     {
-        if (($this->sys['material'] ?? 'pvc') !== 'alu') return;
-        [$p, $how] = $this->windPressure();
-        if ($p <= 0) return;
+        $alu = ($this->sys['material'] ?? 'pvc') === 'alu';
+        if (!$alu && (!$this->steelByBar || $this->unitSystems)) return;
+        [$p, $how] = $this->windPressure($alu);
+        $this->windBasis = ['pressure'=>$p, 'source'=>trim($how) ?: 'Задано вручную',
+            'divisor'=>max(50.0,(float)($this->set['static_defl_div'] ?? 200))];
         if (!$this->isFacade() && empty($this->geo['mullions']) && empty($this->roles['mullion'])) return;
-        $a0 = $this->pick('mullion');
-        if (!$a0) return;
+        if ($alu && $p<=0 && empty($this->roles['mullion']) && empty($this->over['mullion'])) return;
+        $a0 = $alu ? $this->pick('mullion') : null;
+        if ($alu && !$a0) return;
         $fac = $this->isFacade();
         $simple=$fac && empty($this->c['root']['join']) && !$this->unitSystems;
         $gf=$simple && $this->sys['code']==='GF50-STD';
@@ -5184,18 +5206,23 @@ final class Engine
         $div = max(50.0, (float)($this->set['static_defl_div'] ?? 200));
         $cells = $this->geo['cells'] ?? [];
         $seen = [];
-        foreach ($this->geo['mullions'] ?? [] as $mu) {
+        foreach ($this->geo['mullions'] ?? [] as $barNo => $mu) {
             if (!empty($mu['pilaster'])) continue; // усилен пилястрой — в оценку не идёт
             $v = ($mu['dir'] ?? 'v') === 'v';
             // профиль этого импоста: выбранный вручную или первый по роли. Фасад: вертикаль — стойка (как в спецификации), горизонталь — ригель
-            $def = $fac && $v ? ($this->pick('frame') ?? $a0) : $a0;
-            $a = !empty($mu['art']['id']) && !($fac && $v) ? ($this->catalog->article((int)$mu['art']['id']) ?? $def) : $def;
-            $axisKey=($v?'v':'h').round((float)$mu[$v?'x1':'y1'],1);
-            $used=$axisArticles[$axisKey]??null;
-            if ($used && $used===$def['sku']) $a=$def;
-            elseif ($mq && $used && preg_match('/^MQ-MK50(80|100|120)(-1[.]7)?$/D',$used,$match)) $a=$this->mqPart((int)$match[1],$match[2]??'');
-            $I = $inertia($a);
-            if ($I === null) continue;
+            if (!$alu) {
+                $steel = $this->steelByBar[$barNo] ?? null;
+                if (!$steel) continue;
+                $I = $steel['j'] !== null ? $steel['j'] * 1e4 : null;
+            } else {
+                $def = $fac && $v ? ($this->pick('frame') ?? $a0) : $a0;
+                $a = !empty($mu['art']['id']) && !($fac && $v) ? ($this->catalog->article((int)$mu['art']['id']) ?? $def) : $def;
+                $axisKey=($v?'v':'h').round((float)$mu[$v?'x1':'y1'],1);
+                $used=$axisArticles[$axisKey]??null;
+                if ($used && $used===$def['sku']) $a=$def;
+                elseif ($mq && $used && preg_match('/^MQ-MK50(80|100|120)(-1[.]7)?$/D',$used,$match)) $a=$this->mqPart((int)$match[1],$match[2]??'');
+                $I = $inertia($a);
+            }
             [$ax, $s0, $s1] = $v ? [(float)$mu['x1'], (float)$mu['y1'], (float)$mu['y2']] : [(float)$mu['y1'], (float)$mu['x1'], (float)$mu['x2']];
             $L = $s1 - $s0;
             if ($L < 500) continue;
@@ -5209,6 +5236,11 @@ final class Engine
             }
             $trib = ($side[0] + $side[1]) / 2;
             if ($trib <= 0) continue;
+            $this->beamInputs[] = ['no'=>$barNo + 1,'dir'=>$v?'v':'h','len'=>$L,'strip'=>$trib,
+                'sku'=>$alu?($a['sku'] ?? ''):$steel['sku'],'j'=>$I!==null?$I/1e4:null,
+                'source'=>!$alu?'steel':((float)($a['j_cm4'] ?? 0)>0 ?
+                    (str_contains((string)($a['data_source'] ?? ''),'J по аналогам')?'analog':'catalog'):'box')];
+            if (!$alu || $p <= 0 || $I === null) continue;
             $q = $p * 1e-6 * $trib;                                      // Н/мм
             $f = 5 * $q * $L ** 4 / (384 * 70000 * $I);
             $lim = $L / $div;
@@ -5301,7 +5333,7 @@ final class Engine
      * qp(z) = [1 + 7·Iv(z)] · cr(z)² · qb, cr = kr·ln(z/z0), kr = 0,19·(z0/0,05)^0,07, Iv = 1/ln(z/z0), z не меньше zmin
      * (рельеф плоский, co = 1); на изделие — qp × аэродинамический коэффициент.
      */
-    private function windPressure(): array
+    private function windPressure(bool $warn = true): array
     {
         $zone = (string)($this->set['static_wind_zone'] ?? 'manual');
         $city = null;
@@ -5309,7 +5341,7 @@ final class Engine
             // Район — по городу из настройки static_city (KzClimate); у города района нет — давление «вручную»
             $city = KzClimate::city($this->set['static_city'] ?? '');
             $zone = (string)($city['wind_zone'] ?? 'manual');
-            if (!isset(self::WIND_ZONES[$zone])) $this->warnOnce('Статика: ' . ($city ? "для города {$city['name']} ветровой район в программе не задан" : 'город не выбран (Настройки → Расчёт)')
+            if ($warn && !isset(self::WIND_ZONES[$zone])) $this->warnOnce('Статика: ' . ($city ? "для города {$city['name']} ветровой район в программе не задан" : 'город не выбран (Настройки → Расчёт)')
                 . ' — взято давление ветра «вручную», ' . round((float)($this->set['static_wind_pa'] ?? 0)) . ' Па');
         }
         if (!isset(self::WIND_ZONES[$zone])) return [(float)($this->set['static_wind_pa'] ?? 0), ''];
@@ -6565,7 +6597,7 @@ final class Engine
         }
         $req = (float)($this->set['ro_required'] ?? 0);
         if ($ro !== null && $req > 0 && $ro < $req) {
-            $this->warn("Теплозащита R₀ ≈ $ro м²·°С/Вт ниже требуемой $req — выберите энергосберегающий или двухкамерный стеклопакет, или систему 70 мм");
+            $this->warn("Теплозащита без учёта края R₀ ≈ $ro м²·°С/Вт ниже требуемой $req — выберите энергосберегающий или двухкамерный стеклопакет, или систему 70 мм");
         }
         return $this->physicsCache = ['weight_kg' => round($kg, 1), 'ro' => $ro, 'ro_required' => $req ?: null, 'ro_ok' => $ro === null || !$req ? null : $ro >= $req];
     }
@@ -6662,7 +6694,7 @@ final class Engine
             'opening' => $opening,
             'extras' => implode(', ', $extras),
             // Теплозащита и масса — по настройкам show_thermal / show_weight («Правила конструктора → Расчёт»)
-            'thermal' => ($p = $this->physics($W, $H))['ro'] !== null && ($this->set['show_thermal'] ?? '0') === '1' ? 'R₀ ≈ ' . str_replace('.', ',', (string)$p['ro']) . ' м²·°С/Вт (оценка)'
+            'thermal' => ($p = $this->physics($W, $H))['ro'] !== null && ($this->set['show_thermal'] ?? '0') === '1' ? 'R₀ ≈ ' . str_replace('.', ',', (string)$p['ro']) . ' м²·°С/Вт (оценка без края)'
                 . (($cl = KzClimate::city($this->set['static_city'] ?? '')) ? "; {$cl['name']}: расчётная зимняя температура {$cl['t5']} °С (СП РК 2.04-01-2017)" : '') : '',
             'weight' => ($this->set['show_weight'] ?? '0') === '1' ? '≈ ' . str_replace('.', ',', (string)$p['weight_kg']) . ' кг' : '',
         ], fn($v) => $v !== '');
@@ -6850,13 +6882,13 @@ final class Engine
     private ?array $lastPiece = null;
 
     /** Армирование: цветной профиль — всегда, белый — от заданной длины бруска. */
-    private function reinf(string $role, float $profileLen, ?float $inset = null): void
+    private function reinf(string $role, float $profileLen, ?float $inset = null): ?array
     {
         [$piece, $this->lastPiece] = [$this->lastPiece, null];
-        if (($this->sys['material'] ?? 'pvc') === 'alu') return; // алюминий не армируется
+        if (($this->sys['material'] ?? 'pvc') === 'alu') return null; // алюминий не армируется
         $minWhite = (float)($this->set['reinf_white_min_len'] ?? 0);
         if (!$this->colored && $minWhite > 0 && $profileLen < $minWhite) {
-            return;
+            return null;
         }
         $len = $profileLen - 2 * ($inset ?? (float)$this->sys['reinf_inset']);
         if ($len > 100) {
@@ -6870,6 +6902,7 @@ final class Engine
                 if ($piece && isset($this->cuts[$piece[0]]['pieces'][$piece[1]])) $this->cuts[$piece[0]]['pieces'][$piece[1]]['reinf'] = ['len' => round($len, 1), 'sku' => (string)$a['sku'], 'name' => (string)$a['name']];
             }
         }
+        return $a ?? null;
     }
 
     /**

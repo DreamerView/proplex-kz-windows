@@ -93,6 +93,7 @@ if ($preview) {
   <!-- Vue берётся с CDN: соединение с ним — сразу, пока грузятся стили -->
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="<?= $v ?>/client/css/app.css">
+  <link rel="stylesheet" href="<?= $v ?>/client/css/workbench.css">
 <?php if ($shop): ?>
   <link rel="stylesheet" href="<?= $v ?>/client/css/shop.css">
   <link rel="stylesheet" href="<?= $v ?>/client/css/shop-cut.css">

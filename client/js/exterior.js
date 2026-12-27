@@ -129,9 +129,10 @@ export function sittingRoom({T, keep, cv, xs, xR, ox, oy, yF, yT, deep}){
     return mesh;
   }
   const block=(w,h,d,mat,x,y,z)=>put(new T.BoxGeometry(w,h,d),mat,x,y,z);
+  const ww=Math.min(10400,2*(xR-10)), hh=Math.max(3900,oy-yF+1200);
   const wall=cv(1024,512,c=>{
     const wash=c.createRadialGradient(372,220,40,390,220,520);
-    wash.addColorStop(0,'#b7a590'); wash.addColorStop(.47,'#94887b'); wash.addColorStop(1,'#554e46');
+    wash.addColorStop(0,'#9d8d79'); wash.addColorStop(.47,'#72685e'); wash.addColorStop(1,'#443d36');
     c.fillStyle=wash; c.fillRect(0,0,1024,512);
     c.save(); c.transform(1,0,-.41,1,0,0);
     const beam=c.createLinearGradient(0,90,0,490);
@@ -142,9 +143,18 @@ export function sittingRoom({T, keep, cv, xs, xR, ox, oy, yF, yT, deep}){
     const low=c.createLinearGradient(0,380,0,512);
     low.addColorStop(0,'#2b1e1400'); low.addColorStop(1,'#2b1e1488');
     c.fillStyle=low; c.fillRect(0,380,1024,132);
+    // Обратная сторона BoxGeometry разворачивает координату U.
+    c.save();
+    c.translate(512-1024*x/ww,512);
+    c.fillStyle='#443429';
+    c.shadowColor='rgba(30,19,12,.65)';
+    c.shadowBlur=7; c.shadowOffsetX=3; c.shadowOffsetY=4;
+    c.fillRect(-385*1024/ww,-(y-yF+473)*512/hh,770*1024/ww,946*512/hh);
+    c.shadowBlur=25;
+    c.fillRect(-900*1024/ww,-800*512/hh,1800*1024/ww,800*512/hh);
+    c.restore();
   });
   block(xR-xs,yT-yF,40,paint('#9e9181'),(xs+xR)/2,(yF+yT)/2,z+21);
-  const ww=Math.min(10400,2*(xR-10)), hh=Math.max(3900,oy-yF+1200);
   block(ww,hh,3,basic(wall),0,yF+hh/2,z);
   const walnut=paint('#594233'), brass=paint('#a5875a');
   const art=cv(384,480,c=>{
@@ -160,7 +170,27 @@ export function sittingRoom({T, keep, cv, xs, xR, ox, oy, yF, yT, deep}){
   block(768,948,3,basic(art),x,y,z-35);
   const base=yF+840;
   block(1770,150,310,walnut,x,base-670,z-172);
-  block(1850,610,400,paint('#886346'),x,base-320,z-208);
+  const oak=cv(1024,320,c=>{
+    const light=c.createLinearGradient(0,0,0,320);
+    light.addColorStop(0,'#402b21'); light.addColorStop(.09,'#835e46');
+    light.addColorStop(.72,'#6d4935'); light.addColorStop(1,'#453126');
+    c.fillStyle=light; c.fillRect(0,0,1024,320);
+    for(let i=0;i<1024;i++){
+      const grain=Math.sin(i*1.4)+.8*Math.sin(i*.134)+Math.sin(i*2.35);
+      c.fillStyle=grain>0?'rgba(251,209,157,.11)':'rgba(38,19,10,.16)';
+      c.fillRect(i,0,Math.abs(grain)*.78,320);
+    }
+  });
+  block(1850,610,400,keep(new T.MeshStandardMaterial({map:oak,roughness:.64})),x,base-320,z-208);
+  const ao=cv(256,128,c=>{
+    const shadow=c.createRadialGradient(128,128,20,128,128,128);
+    shadow.addColorStop(0,'#1a110bee');shadow.addColorStop(.57,'#1a110b99');shadow.addColorStop(1,'#1a110b00');
+    c.scale(1,.5); c.fillStyle=shadow; c.fillRect(0,0,256,256);
+  });
+  const contact=keep(new T.MeshBasicMaterial({map:ao,transparent:true,depthWrite:false}));
+  const rug=put(new T.PlaneGeometry(2800,1120),contact,x,yF+2,z-220);
+  rug.rotation.x=-Math.PI/2;
+  rug.renderOrder=-2;
   block(1880,32,426,walnut,x,base-16,z-218);
   for(let i=-2;i<=2;i++){
     block(4,565,4,walnut,x+i*370-177,base-325,z-409);
@@ -204,5 +234,59 @@ export function keeperFactory(T, RBG, keep, steel, dark){
       cache.set(length,plate);
     }
     return cache.get(length).clone();
+  };
+}
+
+// Силуэт отдельной ветки для объёмных крон. Каждая ветка имеет свою
+// ориентацию и оттенок, у одного дерева общий буфер экземпляров.
+export function branches(T,keep,cv,root,rnd){
+  const plane=keep(new T.PlaneGeometry(2,2));
+  const maps=new Map();
+  function material(needles){
+    if(maps.has(needles))return maps.get(needles);
+    const map=cv(128,192,c=>{
+      c.lineCap='round';
+      const line=(x,y,a,b,w,color)=>{
+        c.strokeStyle=color; c.lineWidth=w;
+        c.beginPath(); c.moveTo(x,y); c.lineTo(a,b); c.stroke();
+      };
+      line(64,191,64,17,4,'#74684e');
+      for(let i=0;i<15;i++)for(const sign of [-1,1]){
+        const u=i/15, x=64, y=182-u*151-rnd()*7;
+        const dx=sign*(23+27*Math.sin(u*3))*(.72+rnd()*.28), dy=-24-rnd()*15;
+        line(x,y,x+dx,y+dy,2,'#899066');
+        for(let j=0;j<9;j++){
+          const f=j/9, a=x+dx*f,b=y+dy*f;
+          const lum=Math.round(40+u*16+f*28+12*rnd());
+          const color='hsl(77,18%,'+lum+'%)';
+          if(needles){
+            line(a,b,a+sign*(4+rnd()*7),b-12-rnd()*9,3+rnd()*3,color);
+            line(a,b,a+sign*(8+rnd()*7),b-5,3.5,color);
+          }else{
+            c.fillStyle=color;
+            c.beginPath(); c.ellipse(a,b,5+5*rnd(),10+6*rnd(),rnd()*3,0,Math.PI*2); c.fill();
+          }
+        }
+      }
+    });
+    const mat=keep(new T.MeshStandardMaterial({map,side:T.DoubleSide,alphaTest:.39,roughness:.9}));
+    maps.set(needles,mat);
+    return mat;
+  }
+  const pos=new T.Vector3(), scale=new T.Vector3(), q=new T.Quaternion(), angles=new T.Euler(), world=new T.Matrix4();
+  return (count,place,needles)=>{
+    const mesh=keep(new T.InstancedMesh(plane,material(needles),count));
+    const low=new T.Color(needles?'#102d20':'#22371b'), high=new T.Color(needles?'#71884a':'#8da552');
+    const color=new T.Color();
+    for(let i=0;i<count;i++){
+      const b=place();
+      angles.set((rnd()-.5)*1.28,rnd()*Math.PI,(rnd()-.5)*(needles?1.15:3.1),'YXZ');
+      world.compose(pos.set(b.x,b.y,b.z),q.setFromEuler(angles),scale.set(b.r,b.r*b.sy,1));
+      mesh.setMatrixAt(i,world);
+      const light=Math.max(.02,Math.min(1,b.t*.76+(rnd()-.6)*.45));
+      mesh.setColorAt(i,color.copy(low).lerp(high,light*light));
+    }
+    mesh.castShadow=mesh.receiveShadow=true;
+    root.add(mesh);
   };
 }

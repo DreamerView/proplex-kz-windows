@@ -10,7 +10,7 @@ import { defineAsyncComponent, ref, shallowRef, computed, onMounted, onBeforeUnm
 import { woodTexture } from '../woodTexture.js';
 import { bayLayout } from '../bayTurn.js';
 import { BACKDROPS, windowBackdrop, outdoorSky, leafCookie, oakMaps, vaseWithBranch } from '../interiorDecor.js';
-import { surround, sittingRoom, keeperFactory } from '../exterior.js';
+import { branches, surround, sittingRoom, keeperFactory } from '../exterior.js';
 import { finishRoom, finishSill, finishProfile, finishPane, profileBand } from '../interiorLight.js';
 import { curtainMaps } from '../interiorDecor.js';
 import { keeperLook } from '../hwkit/parts.js';
@@ -1722,27 +1722,8 @@ export default {
         {
           let seed = 7;
           const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-          // Зелень — из множества мелких «комков» хвои / листвы (один InstancedMesh на дерево, у каждого комка свой тон):
-          // туя — узкая колонна, плотная и чуть неровная; лиственное дерево — ствол и раскидистая крона
-          const leafGeo = keep(new T.IcosahedronGeometry(1, 0));
-          const leafMat = keep(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }));
           const bark = keep(new T.MeshStandardMaterial({ color: '#5a4334', roughness: 1 }));
-          const tint = new T.Color(), cDark = new T.Color(), cLight = new T.Color(), mtx = new T.Matrix4(), q4 = new T.Quaternion(), eul = new T.Euler(), v3 = new T.Vector3(), sc3 = new T.Vector3();
-          const blobs = (n, place, c0, c1) => {
-            const im = new T.InstancedMesh(leafGeo, leafMat, n);
-            cDark.set(c0); cLight.set(c1);
-            for (let k = 0; k < n; k++) {
-              const b = place(k / n);                         // { x, y, z, r, sy, t } — центр, радиус, вытянутость, доля света 0…1
-              eul.set(rnd() * 3, rnd() * 3, rnd() * 3);
-              mtx.compose(v3.set(b.x, b.y, b.z), q4.setFromEuler(eul), sc3.set(b.r, b.r * (b.sy || 1), b.r));
-              im.setMatrixAt(k, mtx);
-              im.setColorAt(k, tint.copy(cDark).lerp(cLight, Math.max(0, Math.min(1, b.t + (rnd() - 0.5) * 0.35))));
-            }
-            im.instanceMatrix.needsUpdate = true;
-            if (im.instanceColor) im.instanceColor.needsUpdate = true;
-            im.castShadow = true;
-            root.add(im);
-          };
+          const sprays=branches(T,keep,cv,root,rnd);
           const thuja = (x, z, y0, h) => {
             const R = h * 0.15;
             const trunk = new T.Mesh(keep(new T.CylinderGeometry(R * 0.14, R * 0.18, h * 0.1, 8)), bark);
@@ -1750,11 +1731,11 @@ export default {
             root.add(trunk);
             // профиль колонны: у земли чуть уже, шире всего на четверти высоты, кверху сходит в острую макушку
             const prof = (t) => (t < 0.22 ? 0.62 + 0.38 * (t / 0.22) : Math.pow(1 - (t - 0.22) / 0.78, 0.75));
-            blobs(520, () => {
+            sprays(1460, () => {
               const t = Math.pow(rnd(), 0.8), a = rnd() * Math.PI * 2, rr = R * prof(t) * (0.45 + 0.55 * Math.sqrt(rnd()));
-              return { x: x + Math.cos(a) * rr, y: y0 + h * (0.06 + 0.93 * t), z: z + Math.sin(a) * rr, r: h * (0.017 + 0.014 * rnd()) * (1 - 0.4 * t), sy: 2.1,
+              return { x: x + Math.cos(a) * rr, y: y0 + h * (0.06 + 0.93 * t), z: z + Math.sin(a) * rr, r: h * (0.028 + 0.023 * rnd()) * (1 - 0.4 * t), sy: 1.72,
                 t: 0.25 + 0.5 * t + 0.3 * (rr / (R || 1)) };
-            }, '#12301a', '#3f7d3c');
+            }, true);
           };
           const leafy = (x, z, y0, h) => {
             const trunk = new T.Mesh(keep(new T.CylinderGeometry(h * 0.022, h * 0.035, h * 0.5, 9)), bark);
@@ -1762,20 +1743,20 @@ export default {
             trunk.castShadow = true;
             root.add(trunk);
             const R = h * 0.3, cy = y0 + h * 0.68;
-            blobs(420, () => {
+            sprays(1720, () => {
               // точки в приплюснутом шаре кроны, гуще к поверхности; нижняя половина темнее (тень)
               const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, k = Math.sqrt(1 - u * u), d = R * (0.55 + 0.45 * Math.cbrt(rnd()));
-              return { x: x + Math.cos(a) * k * d, y: cy + u * d * 0.82, z: z + Math.sin(a) * k * d, r: h * (0.028 + 0.02 * rnd()), sy: 0.8, t: 0.35 + 0.4 * u + 0.2 * rnd() };
-            }, '#1f4a24', '#6aa145');
+              return { x: x + Math.cos(a) * k * d, y: cy + u * d * 0.82, z: z + Math.sin(a) * k * d, r: h * (0.038 + 0.026 * rnd()), sy: 1.22, t: 0.35 + 0.4 * u + 0.2 * rnd() };
+            }, false);
           };
-          const cv = (w, h, draw) => {
+          function cv(w, h, draw) {
             const cn = document.createElement('canvas');
             cn.width = w; cn.height = h;
             draw(cn.getContext('2d'));
             const tx = keep(new T.CanvasTexture(cn));
             tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
             return tx;
-          };
+          }
           outside=surround({T,RBG,root,keep,cv,facadeMat,court,leaf:getDecor().cookie.texture,
             style,ox,oy,wz0,yF,floorStand,drip:g.drip});
           mergeStatic(outside.group);
@@ -1809,8 +1790,8 @@ export default {
               const gy = floorStand ? yF - 2 : yF - 250;      // земля с улицы: у двери — у порога, у окна — ниже пола комнаты
               if (!floorStand) {
                 const lawn = cv(256, 256, (x) => {
-                  x.fillStyle = '#6f9a4a'; x.fillRect(0, 0, 256, 256);
-                  for (let k = 0; k < 1400; k++) { x.fillStyle = ['#5f8a3c', '#7fab55', '#8fb863', '#587f37'][Math.floor(rnd() * 4)]; x.fillRect(rnd() * 256, rnd() * 256, 2, 5); }
+                  x.fillStyle = '#536737'; x.fillRect(0, 0, 256, 256);
+                  for (let k = 0; k < 1400; k++) { x.fillStyle = ['#3b5224', '#717d36', '#657933', '#4a582d'][Math.floor(rnd() * 4)]; x.fillRect(rnd() * 256, rnd() * 256, 2, 5); }
                 });
                 lawn.wrapS = lawn.wrapT = T.RepeatWrapping;
                 lawn.repeat.set((xR - xL) / 1500, 4);

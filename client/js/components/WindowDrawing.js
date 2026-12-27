@@ -5,13 +5,13 @@ import { sweepMullions, groupDimMove } from '../mullionGroup.js';
 import {glassColor} from '../glassKind.js';
 import { glassLook } from '../glassKind.js';
 import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue';
-import { doorLayout, finishColor } from '../doorVisual.js';
+import { doorLayout, meetingStrip, finishColor } from '../doorVisual.js';
 import { faceSvg, rimSvg, closerSvg } from '../doorDrawing.js';
 import { handleSvg2d, centerHandle } from '../handleShape.js';
 import { woodTexture, isColored } from '../woodTexture.js';
 import { coverHex } from '../hwkit/colors.js';
 import { isTiltTurnHinge, windowHingeShape, windowHingeSvg } from '../windowHinge.js';
-import { isDoorHinge, doorHingeShape, doorHingeSvg } from '../doorHinge.js';
+import { isSurfaceDoorHinge, fittingShape, fittingSvg } from '../doorHinge.js';
 
 /*
  * Реалистичный SVG-чертёж изделия в миллиметрах.
@@ -590,7 +590,7 @@ export default {
 
         <!-- Штульп пассивной створки — поверх обеих створок: широкая сторона в проёме (до рамы) или узкая полоска на стыке со стороны наплыва -->
         <template v-for="c in layerCells" :key="'sht' + c.path">
-          <g v-if="c.shtulp" :transform="sashTf(c)" class="shtulp" :class="{ 'is-selected': selected === shKey(c) }" @click.stop="$emit('select', shKey(c))" @dblclick.stop>
+          <g v-if="c.shtulp && !(layer && isDoorLeaf(c))" :transform="sashTf(c)" class="shtulp" :class="{ 'is-selected': selected === shKey(c) }" @click.stop="$emit('select', shKey(c))" @dblclick.stop>
             <rect v-bind="shtulpRect(c)" :fill="color"/>
             <rect v-bind="shtulpRect(c)" :fill="'url(#' + uid + 'mv)'" class="prof-edge"/>
             <rect v-bind="shtulpRect(c)" class="prof-outline"/>
@@ -641,13 +641,15 @@ export default {
         <!-- Фурнитура: петли (изнутри), ручки, точки прижима. У створки «без фурнитуры» (c.no_hw) — ни петель, ни ручки -->
         <g v-for="c in layer === 'frame' ? [] : layerCells" :key="'hw' + c.path">
           <template v-if="isDoorLeaf(c) && !noHandles && !c.no_hw">
-            <g v-if="openK(c) || (showLocks && !compact && !bare)" :transform="keeperTf(c)" v-html="doorSvg(c,'keepers')"></g>
+            <g v-if="openK(c) > .02" :transform="keeperTf(c)" v-html="doorSvg(c,'keepers')"></g>
             <g v-if="!outside" class="closer" v-html="doorSvg(c,'arm')"></g>
           </template>
           <template v-if="c.sash && c.sash.hinges && !c.no_hw && lipView(c) && !(c.hw_codes || []).includes('hidden_hinge')">
-            <g v-for="(h, i) in c.sash.hinges" :key="'h' + i" :transform="isTiltTurnHinge(c,h) ? null : sashTf(c)">
-              <!-- Дверь ПВХ: накладная петля — планка на раме, стакан оси, флажок на створке -->
-              <g v-if="doorHinge(c, h)" class="door-hinge" v-html="doorHingeHtml(c, h)"></g>
+            <g v-for="(h, i) in c.sash.hinges" :key="'h' + i" :transform="isTiltTurnHinge(c,h) || doorHinge(c,h) ? null : sashTf(c)">
+              <g v-if="doorHinge(c,h)" class="door-hinge">
+                <g v-if="!hinges3d" v-html="doorHingeHtml(c,h,false)"></g>
+                <g v-if="!hinges3d" :transform="sashTf(c)" v-html="doorHingeHtml(c,h,true)"></g>
+              </g>
               <g v-else-if="isTiltTurnHinge(c,h)" class="window-hinge" v-html="windowHingeHtml(c,h)"></g>
               <template v-else>
               <rect v-bind="hingeRect(c, h)" rx="6" :fill="coverFill(c)" class="hinge"/>
@@ -660,7 +662,7 @@ export default {
           </template>
           <g :transform="sashTf(c)">
           <g v-if="isDoorLeaf(c) && !noHandles && !c.no_hw" class="handle" v-html="doorSvg(c,'face')"></g>
-          <g v-if="isDoorLeaf(c) && !c.no_hw && (openK(c) || (showLocks && !compact && !bare))" v-html="doorSvg(c,'rail')"></g>
+          <g v-if="isDoorLeaf(c) && !c.no_hw && !noHandles && openK(c) > .02" v-html="doorSvg(c,'rail')"></g>
           <g v-if="c.sash && !isDoorLeaf(c) && !c.passive && !c.no_hw && handleOf(c) && !(noHandles && !outside) && (!outside || (c.hw_codes || []).includes('handle_double'))" class="handle" v-html="handleSvg(c)"></g>
           <template v-if="c.sash && !isDoorLeaf(c) && c.sash.locks && !c.no_hw && showLocks && !outside && !compact && !bare && !openK(c)">
             <text v-for="(p, i) in partLabels(c)" :key="'ptl' + i" :x="p.x" :y="p.y" :transform="p.rot ? 'rotate(-90 ' + p.x + ' ' + p.y + ')' : ''" class="hw-part-label">{{ p.t }}</text>
@@ -1155,15 +1157,7 @@ export default {
      * Полоса штульпа. Широкая сторона (флажок) — со стороны проёма: её закрывает рама, видна от света до света.
      * Со стороны наплыва створки сходятся вплотную — между ними узкая полоска (10 мм на чертеже, не расчётный размер).
      */
-    const shtulpRect = (c) => {
-      const t = c.shtulp, s = c.sash;
-      if ((t.face !== 'narrow') !== outside.value) {
-        const axis = t.x + t.w / 2 + (t.side === 'r' ? -8 : 8), v = visSash(c);
-        return { x: axis - 5, y: v.y + 3, width: 10, height: v.h - 6 };
-      }
-      const y0 = Math.max(s.y, c.light?.y ?? s.y), y1 = Math.min(s.y + s.h, c.light ? c.light.y + c.light.h : s.y + s.h);
-      return { x: t.x, y: y0, width: t.w, height: Math.max(0, y1 - y0) };
-    };
+    const shtulpRect = c => meetingStrip(c,outside.value);
     const shtulpHit = (c) => { const r = shtulpRect(c), d = r.width < 30 ? 18 : 6; return { x: r.x - d, y: r.y, width: r.width + 2 * d, height: r.height }; };
     const beadBand = (r,cuts) => glazingBand(r,cuts,beadSeat(g.value,r,cuts));
     const sashBand = c => {
@@ -1659,12 +1653,12 @@ export default {
       return `-40,${y} ${g.value.width + 40},${y} ${g.value.width + 60},${y + 46} -60,${y + 46}`;
     });
 
-    /** Накладная дверная петля ПВХ (doorHinge.js): в цвет накладок; в 3D она объёмная — на лице не рисуется. */
-    const doorHinge = (c, h) => isDoorHinge(g.value, c, h);
+    /** Дверная петля (doorHinge.js): в цвет накладок; в 3D она объёмная — на лице не рисуется. */
+    const doorHinge = (c, h) => isSurfaceDoorHinge(g.value,c,h);
     const windowHingeHtml = (c, h) => props.hinges3d ? '' : windowHingeSvg(
       windowHingeShape(visSash(c), h), coverFill(c), props.compact ? '' : uid + 'hcylv'
     );
-    const doorHingeHtml = (c, h) => (props.hinges3d ? '' : doorHingeSvg(doorHingeShape(visSash(c), h), coverFill(c), props.compact ? '' : uid + 'hcylv'));
+    const doorHingeHtml = (c,h,moving) => fittingSvg(fittingShape(g.value,c.sash,h), coverFill(c), props.compact ? '' : uid + 'hcylv',moving);
     /** Накладка петли — на стыке створки и рамы. */
     function hingeRect(c, h) {
       const s = visSash(c);

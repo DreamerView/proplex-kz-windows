@@ -1404,6 +1404,25 @@ export default {
                   <div v-if="!aluKits && (multiSel ? multiSel.anyWin : isWinSash(selNode))" class="hw-choice-list">
                     <HardwareChoice label="Фурнитура окна" :model-value="hardwareValue('window')" :mixed="hardwareMixed('window')" :options="hardwareChoices('window')" :disabled="orderLocked" @pick="pickHardware('window',$event)"/>
                   </div>
+                  <div v-if="!multiSel && isDoor(selNode.sash) && !selPassive" class="hw-choice-list">
+                    <strong class="hw-choice-section">Ручка и замок</strong>
+                    <label class="bar-f" style="width:100%;max-width:none">
+                      <span>Тип гарнитура</span>
+                      <select aria-label="Ручка и замок двери" style="width:100%" :disabled="orderLocked" :value="selNode.door_pair || ''" @change="setDoorPair($event.target.value)">
+                        <option value="">{{selNode.door_parts?.handle || selNode.door_parts?.lock ? 'По выбранным артикулам' : 'По комплекту'}}</option>
+                        <option value="multi">Нажимной · многозапорный замок</option>
+                        <option value="latch">Нажимной · замок с защёлкой</option>
+                        <option value="arc">Ручка-дуга · замок с бочонком</option>
+                        <option value="bar">Прямая ручка · замок с бочонком</option>
+                      </select>
+                    </label>
+                    <label v-if="['arc','bar'].includes(selNode.door_pair)" class="bar-f">
+                      <span>Длина ручки, мм</span>
+                      <input aria-label="Длина ручки, мм" type="number" min="200" max="2400" :disabled="orderLocked" :value="selNode.door_length || 500" @change="setDoorLength($event.target)">
+                    </label>
+                    <small class="hw-choice-status" v-if="selNode.door_pair">{{aluKits && selNode.hw_kit_id===-1 ? 'Без артикулов ручка и замок не включены в цену.' : 'Предварительно по цене набора. Уточните артикулы, ответную планку и стоимость.'}}</small>
+                    <small class="hw-choice-status" v-else-if="selNode.door_parts?.handle || selNode.door_parts?.lock">Смена типа заменит выбранные ручку, замок и ответную планку.</small>
+                  </div>
                   <div v-if="!aluKits && !multiSel && isDoor(selNode.sash)" class="hw-choice-list">
                     <HardwareChoice list label="Фурнитура двери (на изделие)" :model-value="doorHwShown" :options="hardwareChoices('door')" :disabled="orderLocked" @pick="pickHardware('door',$event)"/>
                   </div>
@@ -4605,6 +4624,26 @@ export default {
     const doorContext = () => ({height: !busy.value&&!stale.value?(selCell.value?.hw_kit?.h||(selCell.value?.sash?.fz?selCell.value.sash.h-2*selCell.value.sash.fz:0)):0,weight:!busy.value&&!stale.value?selCell.value?.hw_kit?.kg:0,leafHeight:!busy.value&&!stale.value?selCell.value?.sash?.h:0});
     const doorRow = (k,id) => doorPartCats.value.find(d=>d.k===k)?.list.find(x=>+x.id===+id);
     const doorDefaults = (d,row) => d.k==='hinge'&&(row?.shape==='hinge_g'||/петлев[а-яё]* групп/i.test(row?.name||''))?1:d.q;
+    function setDoorPair(value){
+      const n=selNode.value;
+      if(orderLocked.value || !isDoor(n?.sash) || selPassive.value || n.no_hw || targets.value.length!==1 ||
+          !['','arc','bar','multi','latch'].includes(value))return;
+      hwChoiceNote.value='';
+      if(value){
+        n.door_pair=value;
+        const parts={...n.door_parts};
+        for(const key of ['handle','lock','strike'])delete parts[key];
+        n.door_parts=Object.keys(parts).length?parts:undefined;
+      }else delete n.door_pair;
+      if(!['arc','bar'].includes(value))delete n.door_length;
+    }
+    function setDoorLength(input){
+      const n=selNode.value;
+      if(orderLocked.value||!['arc','bar'].includes(n?.door_pair))return;
+      const max=Math.max(200,Math.min(2400,Math.floor(selCell.value?.sash?.h||2640)-240));
+      n.door_length=Math.max(200,Math.min(max,Math.round(+input.value||500)));
+      input.value=n.door_length;
+    }
     function setDoorCloser(on){
       if(orderLocked.value)return;
       const n=selNode.value;
@@ -4615,7 +4654,9 @@ export default {
       const n=selNode.value, all={...(n.door_parts||{})};
       const auto=id=>+(d.list.find(x=>+x.id===+id)?.kg_2)>0;
       if(what==='id'){
-        if(v){const row=doorRow(d.k,v);if(!row)return;all[d.k]=auto(v)?{id:v}:{id:v,qty:doorDefaults(d,row)};}
+        if(v){const row=doorRow(d.k,v);if(!row)return;
+          if(['handle','lock'].includes(d.k)){delete n.door_pair;delete n.door_length;}
+          all[d.k]=auto(v)?{id:v}:{id:v,qty:doorDefaults(d,row)};}
         else delete all[d.k];
       }else if(all[d.k]){
         const q=Math.round(+v);
@@ -6834,7 +6875,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       selected.value = `m:${s.path}:0`;
     }
     /** Свойства, которые есть только у створки: у глухой ячейки их быть не должно. */
-    const SASH_ONLY = ['hw_kit_id','door_parts','slide_handle','awning','inner', 'hardware_id', 'acc_handle', 'mosquito', 'balcony', 'hw_opts', 'hw_params', 'hw_edit', 'no_hw', 'mosq_mesh_id', 'mosq_system_id'];
+    const SASH_ONLY = ['hw_kit_id','door_parts','door_pair','door_length','door_closer','slide_handle','awning','inner', 'hardware_id', 'acc_handle', 'mosquito', 'balcony', 'hw_opts', 'hw_params', 'hw_edit', 'no_hw', 'mosq_mesh_id', 'mosq_system_id'];
     /** Створки по путям → глухие (как «Глухая» в окне настроек); штульп у пары снимается — с глухой частью его не бывает. */
     function makeFixed(paths) {
       let n = 0;
@@ -7901,11 +7942,14 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     }
     function pickKit(v){if(!orderLocked.value&&targets.value.length===1&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&pickable(aluKitChoices(),v)){
       const n=selNode.value;n.hw_kit_id=+v||undefined;
+      if(isDoor(n.sash)){delete n.door_pair;delete n.door_length;}
       if(+v!==-1&&isDoor(n.sash)&&n.door_parts){const {closer,bolt}=n.door_parts;n.door_parts={...(closer?{closer}:{}),...(bolt?{bolt}:{})};hwChoiceNote.value='Полный комплект выбран; отдельные основные позиции сброшены.';}
     }}
     function doorChoices(d){
       const ctx=doorContext();
-      const label=d.k==='closer'||d.k==='bolt'?'Не добавлять':aluKits.value&&selNode.value?.hw_kit_id===-1?'Не выбрано':'Авто / по комплекту';
+      const preset=selNode.value?.door_pair;
+      const byType=preset && ({handle:({arc:'Ручка-дуга',bar:'Прямая ручка'})[preset]||'Нажимной гарнитур',lock:({latch:'С защёлкой',multi:'Многозапорный'})[preset]||'Роликовый с бочонком'})[d.k];
+      const label=byType?byType+' · по типу':d.k==='closer'||d.k==='bolt'?'Не добавлять':aluKits.value&&selNode.value?.hw_kit_id===-1?'Не выбрано':'Авто / по комплекту';
       const choices=d.list.map(k=>{
         const kind=doorPartKind(d.k,k);
         let reason=doorPartIssue(k,d.k,ctx);
@@ -9819,6 +9863,15 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const primary=isFacadeSystem.value
         ? ['Стойка','Ригель','Сетка','Проём','Заполнение','Оси']
         : ['Импост ↕','Импост ↔','Размеры','Створка','Заполнение','Фурнитура'];
+      // У двери открываем сразу её настройки, включая режимы 3D и живого вида.
+      const doors=(result.value?.geometry?.cells||[]).filter(c=>c.sash && isDoor(c.type) && !c.passive);
+      const active=doors.find(c=>c.path===selected.value) || (doors.length===1?doors[0]:null);
+      if(!isFacadeSystem.value && doors.length && (!selCell.value || isDoor(selCell.value.type) || !hasWindowSash.value)){
+        const reason=!active?'Выберите рабочую створку двери':busy.value||stale.value?'Идёт пересчёт':'';
+        list.unshift({label:'Фурнитура',name:'Фурнитура двери',tip:reason||'Ручка и замок двери · петли · цилиндр · доводчик',
+          d:'M5 21V3H18V21M9 10H15M9 9V11M9 14V16M3 21H21',reason,
+          run:()=>{multi.value=[];openCellModal(active.path);cmTab.value='hw';}});
+      }
       const main=primary.map(label=>list.find(q=>q.label===label)).filter(Boolean);
       return {main,extra:list.filter(q=>!main.includes(q))};
     });
@@ -9892,7 +9945,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
     });
     watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
-    return { liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

@@ -1,13 +1,13 @@
 import {glazingBars} from '../glazingBars.js';
 import { isTiltTurnHinge, windowHingeShape } from '../windowHinge.js';
-import { isDoorHinge, doorHingeShape, DOOR_HINGE } from '../doorHinge.js';
+import { isSurfaceDoorHinge, fittingShape, DOOR_HINGE } from '../doorHinge.js';
 import { coverHex } from '../hwkit/colors.js';
 import {jointProfile,adapterProfile,jointFaces} from '../connectorSections.js';
 import { proplex, extensionEnd } from '../proplex.js';
 import { bindPinch } from '../viewZoom.js';
 import { glassColor, glassLook, LOOK_TONES } from '../glassKind.js';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { doorLayout } from '../doorVisual.js';
+import { doorLayout, meetingStrip } from '../doorVisual.js';
 import { turnDoor, attachStrikes } from '../door3d.js';
 import WindowDrawing from './WindowDrawing.js';
 import { ROSE, BOSS_R, layerImage, darken, centerHandle } from '../handleShape.js';
@@ -745,9 +745,16 @@ export default {
           stays: [],
           keepers: [],
         };
-        // Накладные дверные петли ПВХ объёмом: планка и нижний стакан оси — на раме (стоят на месте), верхний стакан
-        // с флажком — на створке (открываются с ней). Ось петель — ось поворота створки. Цвет — накладок створки
-        const dh = c.no_hw || (c.hw_codes || []).includes('hidden_hinge') ? [] : (s.hinges || []).filter((h) => isDoorHinge(g.value, c, h));
+        // Штульп закреплён на пассивной створке и выступает за её обрез.
+        if(item.door && c.shtulp)for(const out of [false,true]){
+          const p=meetingStrip(c,out), color=out?filmOut.value:filmIn.value;
+          const z=out?-T-mm(7):.6;
+          const faces=boxFaces((p.x-s.x)*K,(p.y-s.y)*K,p.width*K,p.height*K,z,mm(7),{color});
+          Object.assign(faces[0].style,{background:'linear-gradient(90deg,#0005, #fff3 9%,transparent 23%,transparent 85%,#0004),'+color,
+            transform:'translateZ('+(out?z:z+mm(7))+'px)'});
+          item.edges.push(...faces);
+        }
+        const dh=(s.hinges||[]).filter(h=>isSurfaceDoorHinge(g.value,c,h));
         const wh = (s.hinges || []).filter(h => isTiltTurnHinge(c,h));
         if (dh.length || wh.length) {
           const cov = coverHex(c, g.value.acc), hcol = /^#[0-9a-f]{6}$/i.test(cov || '') ? cov : '#f4f5f7';
@@ -772,17 +779,16 @@ export default {
             return list;
           };
           for (const h of dh) {
-            const sh = doorHingeShape(s, h), ax = (sh.ax - s.x) * K, half = (sh.h / 2) * K;
-            const f = sh.flag, p = sh.plate, title = 'Петля дверная накладная';
-            // На створке: флажок и верхний стакан
-            item.edges.push(...slab((f.x - s.x) * K, (f.y - s.y) * K, f.w * K, f.h * K, zFace, mm(DOOR_HINGE.flagT), sh.dir > 0 ? '0 5px 5px 0' : '5px 0 0 5px'),
-              ...barrel(ax, (sh.y0 - s.y) * K, half - 0.7, zAx));
-            // На раме: планка от лица рамы до лица створки и чуть выше, нижний стакан
-            const zFr = sg * D / 2, tPl = P + mm(4);
-            const fixed = [...slab(p.x * K, p.y * K, p.w * K, p.h * K, zFr - z0, tPl, '2px'), ...barrel(ax + S.x, (sh.y0 - s.y) * K + S.y + half, half, zAx)]
-              .map((q) => ({ ...q, title, style: { ...q.style, transform: `translateZ(${z0}px) ` + q.style.transform } }));
-            // Брусок планки задан в координатах изделия (x, y) — стакан уже сдвинут на створку
-            item.keepers.push(...fixed);
+            const sh=fittingShape(g.value,s,h), fixed=[];
+            for(const p of sh.plates){
+              if(p.moving)item.edges.push(...slab((p.x-s.x)*K,(p.y-s.y)*K,p.w*K,p.h*K,zFace,mm(p.d),'2px'));
+              else fixed.push(...slab(p.x*K,p.y*K,p.w*K,p.h*K,sg*D/2-z0,P+mm(p.d),'2px'));
+            }
+            for(const b of sh.sections){
+              if(b.moving)item.edges.push(...barrel((sh.ax-s.x)*K,(b.y-s.y)*K,b.h*K,zAx));
+              else fixed.push(...barrel(sh.ax*K,b.y*K,b.h*K,zAx));
+            }
+            item.keepers.push(...fixed.map(q=>({...q,title:sh.title,style:{...q.style,transform:'translateZ('+z0+'px) '+q.style.transform}})));
           }
           if (dh.length) item.turn.transformOrigin = (hingeLeft ? '0' : '100%') + ' 50% ' + zAx + 'px';
           for (const h of wh) {

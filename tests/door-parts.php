@@ -77,5 +77,22 @@ $no=visual($al,['sash'=>$s],['hw_kit_id'=>-1]);
 ok(!$no['strike'] && !$no['grip'] && $no['lockKind']==='none' && $no['cylinder']==='none','AL no unselected hardware');
 $full=visual($al,['sash'=>$s],[],['name'=>'Гарнитур нажимной, замок 30/85 с защёлкой']);
 ok($full['grip'] && $full['lockKind']==='latch' && $full['pz']===85,'AL full kit');
+foreach (['multi'=>'multi','latch'=>'latch','arc'=>'roller','bar'=>'roller'] as $preset=>$expected) {
+    $n=['door_pair'=>$preset,'door_length'=>900];
+    $e=eng($cat);
+    callp($e,'doorHardware',$s,1,$n,0,'door_l');
+    $bom=getp($e,'bom');
+    ok($bom['dhw_lock']['qty']==1 && $bom['dhw_handle']['qty']==1,'one matching set');
+    ok(str_contains($bom['dhw_lock']['name'],'бочонком')===($expected==='roller'),'lock label');
+    foreach([$e,$al] as $engine) {
+        $c=['sash'=>$s];
+        (new \ReflectionMethod($engine,'doorVisual'))->invokeArgs($engine,[&$c,$n,null]);
+        $a=$c['sash'];
+        ok($a['doorFit']['lockKind']===$expected && $a['doorFit']['grip'],'selected combination');
+        ok(($a['handle']['pull']??0)===($expected==='roller'?900:0),'pull length');
+        ok(($a['handle']['arc']??false)===($preset==='arc'),'curved grip');
+        ok(visual($engine,['sash'=>$s,'passive'=>true],$n)['lockKind']==='none','passive has no lock');
+    }
+}
 echo "door part BOM and drawing: OK\n";
 }

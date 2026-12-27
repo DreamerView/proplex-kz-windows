@@ -1,7 +1,7 @@
 import { installScreens } from '../liveMosquito.js';
 import { centerHandle } from '../handleShape.js';
 import { sashFace, beadSeat, opensOut } from '../sashFace.js';
-import { doorLayout } from '../doorVisual.js';
+import { doorLayout, meetingStrip } from '../doorVisual.js';
 import { liveDoor } from '../door3d.js';
 import LiveIcon from './LiveIcon.js';
 import { makeCover } from '../livePack.js';
@@ -21,8 +21,8 @@ import { curtainMaps } from '../interiorDecor.js';
 import { keeperLook } from '../hwkit/parts.js';
 import { coverHex } from '../hwkit/colors.js';
 import { isTiltTurnHinge, windowHingeShape } from '../windowHinge.js';
-import { isDoorHinge, doorHingeShape, DOOR_HINGE } from '../doorHinge.js';
-import { openingBands, atFloor } from '../roomOpening.js';
+import { isSurfaceDoorHinge, fittingShape, DOOR_HINGE } from '../doorHinge.js';
+import { openingBands, atFloor, groundPlan } from '../roomOpening.js';
 /**
  * «Живой вид» — фотореалистичный 3D (WebGL, three.js): объёмные профили со скруглёнными кромками и усами 45°,
  * материалы с физическим освещением (пластик с глянцем, ламинация с текстурой и рельефом волокон, стекло с преломлением
@@ -1006,8 +1006,8 @@ export default {
         const vh = (s.hinges || []).filter((h) => h.o !== 'h');
         const hingeLeft = vh.length ? vh[0].x < s.x + s.w / 2 : c.type.endsWith('_l');
         const doorOut = c.type.startsWith('door_out');
-        // Накладные дверные петли ПВХ: ось поворота — ось стакана петли над лицом створки
-        const dHinge = !c.no_hw && vh.some((h) => isDoorHinge(g, c, h));
+        // Накладные дверные петли: ось поворота — ось стакана петли над лицом створки
+        const dHinge = !c.no_hw && vh.some((h) => isSurfaceDoorHinge(g, c, h));
         const windowAxis = vh.some(h => isTiltTurnHinge(c,h));
         const zP = windowAxis ? sashFront + 9.5 : dHinge ? (doorOut ? -1 : 1) * (sashFront + DOOR_HINGE.R) : doorOut || c.awning ? -D / 2 - 2 : D / 2 + 9;            // ось петель по глубине
         const Ay = Y(c.awning?s.y:vy1), Bx = X(hingeLeft ? vx0 - (windowAxis ? 8 : 0) : vx1 + (windowAxis ? 8 : 0));
@@ -1056,6 +1056,17 @@ export default {
         const s=c.sash, sh=c.sash_h ?? g.sash_h;
         const {rect:v,widths:t}=sashFace(c,g,opensOut(c));
         const back=sashFace(c,g,!opensOut(c));
+        if(c.shtulp && c.type.startsWith('door')){
+          for(const out of [false,true]){
+            const p=meetingStrip(c,out), sign=out?-1:1;
+            if(p.height<=0)continue;
+            const face=out===opensOut(c)?sashFront:D/2-6;
+            const strip=new T.Mesh(keep(new RBG(p.width,p.height,10,3,2)),(out?outMats:inMats).v);
+            strip.position.set(X(p.x+p.width/2),Y(p.y+p.height/2),sign*(face+2));
+            strip.castShadow=strip.receiveShadow=true;
+            sashObj(c).content.add(strip);
+          }
+        }
         onSash(c, () => {
           if (opensOut(c)) {
             // Дверь наружу: створка стоит с улицы — губка и лицо на улице (цвет снаружи), тело в проёме — цвет изнутри
@@ -1295,25 +1306,31 @@ export default {
               new T.CylinderGeometry(sh.r, sh.r, part.h, 28), part, sashFront + 9.5);
             continue;
           }
-          if (isDoorHinge(g, c, hn)) {
-            // Накладная дверная петля: планка и нижний стакан — на раме, верхний стакан с флажком — на створке
-            const sh = doorHingeShape({ x: vx0, y: s.y, w: vx1 - vx0, h: s.h }, hn), sg = c.type.startsWith('door_out') ? -1 : 1;
-            const mat = metalMat(/^#[0-9a-f]{6}$/i.test((props.saved ? c.cover : coverHex(c, g.acc)) || '') ? (props.saved ? c.cover : coverHex(c, g.acc)) : '#eef0f2');
-            const zAx = sg * (sashFront + DOOR_HINGE.R), half = sh.h / 2, o = sashObj(c);
-            const put = (into2, geo, x, y, z) => { const m = new T.Mesh(keep(geo), mat); m.position.set(X(x), Y(y), z); m.castShadow = m.receiveShadow = true; into2.add(m); };
-            // Кольцо скольжения между половинами и две торцевые заглушки.
-            const bearing = new T.Mesh(keep(new T.CylinderGeometry(DOOR_HINGE.R-.35,DOOR_HINGE.R-.35,1.8,28)),sealMat);
-            bearing.position.set(X(sh.ax),Y(sh.y0+half),zAx);
-            root.add(bearing);
-            for (const end of [0,1]) {
-              put(end?root:o.content,new T.CylinderGeometry(DOOR_HINGE.R-1.25,DOOR_HINGE.R-1.25,2,28),
-                sh.ax,sh.y0+end*sh.h,zAx);
+          if (isSurfaceDoorHinge(g,c,hn)) {
+            const sh=fittingShape(g,s,hn), sg=c.type.startsWith('door_out')?-1:1;
+            const paint=props.saved?c.cover:coverHex(c,g.acc);
+            const mat=metalMat(/^#[0-9a-f]{6}$/i.test(paint||'')?paint:'#eef0f2');
+            const zAx=sg*(sashFront+sh.r), o=sashObj(c);
+            const put=(moving,geo,x,y,z,m=mat)=>{
+              const part=new T.Mesh(keep(geo),m);
+              part.position.set(X(x),Y(y),z);
+              part.castShadow=part.receiveShadow=true;
+              (moving?o.content:root).add(part);
+            };
+            for(const p of sh.plates){
+              const face=p.moving?sashFront:D/2, d=sashFront-face+p.d;
+              const x=p.x+p.w/2,y=p.y+p.h/2;
+              put(p.moving,new RBG(p.w,p.h,d,3,3),x,y,sg*(face+d/2));
+              // Накладка с тонким теневым швом по контуру.
+              put(p.moving,new RBG(p.w-5,p.h-6,1.2,2,.5),x,y,sg*(face+d+.15),gapMat);
+              put(p.moving,new RBG(p.w-6,p.h-7,2,2,1),x,y,sg*(face+d+1.5));
             }
-            const pl = sh.plate, fl = sh.flag, tPl = sashFront - D / 2 + 4;
-            put(root, new RBG(pl.w, pl.h, tPl, 3, 2), pl.x + pl.w / 2, pl.y + pl.h / 2, sg * (D / 2 + tPl / 2));
-            put(root, new T.CylinderGeometry(DOOR_HINGE.R, DOOR_HINGE.R, half - 1, 28), sh.ax, sh.y0 + half * 1.5, zAx);
-            put(o.content, new T.CylinderGeometry(DOOR_HINGE.R, DOOR_HINGE.R, half - 1, 28), sh.ax, sh.y0 + half * 0.5, zAx);
-            put(o.content, new RBG(fl.w, fl.h, DOOR_HINGE.flagT, 3, 3), fl.x + fl.w / 2, fl.y + fl.h / 2, sg * (sashFront + DOOR_HINGE.flagT / 2));
+            for(const b of sh.sections){
+              put(b.moving,new T.CylinderGeometry(sh.r,sh.r,b.h,28),sh.ax,b.y+b.h/2,zAx);
+              if(b!==sh.sections[0])put(false,new T.CylinderGeometry(sh.r-.25,sh.r-.25,1.8,24),sh.ax,b.y-.9,zAx,sealMat);
+            }
+            for(const end of [0,1])put(sh.sections[end?sh.sections.length-1:0].moving,
+              new T.CylinderGeometry(sh.r-1,sh.r-1,2.2,24),sh.ax,sh.y0+end*sh.h,zAx);
             continue;
           }
           const vert = hn.o !== 'h';
@@ -1725,19 +1742,20 @@ export default {
             root.add(tm);
           }
           }
+          // Покрытие доходит за крайнюю точку орбиты и при повороте телефона.
+          const {reach,span,gy,grass}=groundPlan(style,floorStand,yF,roomLimit*fit(.23));
           if (style === 'house' || style === 'flat' || style === 'garden') {
             if (style !== 'flat') {
-              const gy = floorStand ? yF - 2 : yF - 250;      // земля с улицы: у двери — у порога, у окна — ниже пола комнаты
-              if (!floorStand) {
+              if (grass) {
                 const lawn = cv(256, 256, (x) => {
                   x.fillStyle = '#536737'; x.fillRect(0, 0, 256, 256);
                   for (let k = 0; k < 1400; k++) { x.fillStyle = ['#3b5224', '#717d36', '#657933', '#4a582d'][Math.floor(rnd() * 4)]; x.fillRect(rnd() * 256, rnd() * 256, 2, 5); }
                 });
                 lawn.wrapS = lawn.wrapT = T.RepeatWrapping;
-                lawn.repeat.set((xR - xL) / 1500, 4);
-                const gm = new T.Mesh(keep(new T.PlaneGeometry(xR - xL, 6000)), keep(new T.MeshStandardMaterial({ map: lawn, roughness: 1 })));
+                lawn.repeat.set(span/1500,reach/1500);
+                const gm = new T.Mesh(keep(new T.PlaneGeometry(span,reach)), keep(new T.MeshStandardMaterial({ map: lawn, roughness: 1 })));
                 gm.rotation.x = -Math.PI / 2;
-                gm.position.set((xL + xR) / 2, gy, wz0 - 3000);
+                gm.position.set(0,gy,wz0+1-reach/2);
                 gm.receiveShadow = true;
                 root.add(gm);
               }
@@ -1755,28 +1773,29 @@ export default {
               for (const sx of [-1, 1]) box(sx * (ox + 200) - 25, oy + tb - 240, sx * (ox + 200) + 25, oy + tb + 60, wz0 - 60, wz0, roofM);
             }
           }
-          if (floorStand && style !== 'plain') {
-            const stone = keep(new T.MeshStandardMaterial({ color: '#5a5e62', roughness: 0.85 }));
-            box(xL, yF - 40, -ox - 12, yF + 350, wz0 - 35, wz0, stone);
-            box(ox + 12, yF - 40, xR, yF + 350, wz0 - 35, wz0, stone);
+          if (!grass) {
+            if(floorStand && !['plain','flat'].includes(style)){
+              const stone = keep(new T.MeshStandardMaterial({ color: '#5a5e62', roughness: 0.85 }));
+              box(xL, yF - 40, -ox - 12, yF + 350, wz0 - 35, wz0, stone);
+              box(ox + 12, yF - 40, xR, yF + 350, wz0 - 35, wz0, stone);
+            }
             const pav = cv(256, 256, (x) => {
-              x.fillStyle = '#b9b6b0'; x.fillRect(0, 0, 256, 256);
-              x.strokeStyle = '#8f8b84'; x.lineWidth = 3;
-              for (let i = 0; i <= 2; i++) { x.beginPath(); x.moveTo(i * 128, 0); x.lineTo(i * 128, 256); x.moveTo(0, i * 128); x.lineTo(256, i * 128); x.stroke(); }
+            x.fillStyle = '#b9b6b0'; x.fillRect(0, 0, 256, 256);
+            x.strokeStyle = '#8f8b84'; x.lineWidth = 3;
+            for (let i = 0; i <= 2; i++) { x.beginPath(); x.moveTo(i * 128, 0); x.lineTo(i * 128, 256); x.moveTo(0, i * 128); x.lineTo(256, i * 128); x.stroke(); }
             });
             pav.wrapS = pav.wrapT = T.RepeatWrapping;
-            const pd = 4500;
-            pav.repeat.set((xR - xL) / 800, pd / 800);
-            const pm = new T.Mesh(keep(new T.PlaneGeometry(xR - xL, pd)), keep(new T.MeshStandardMaterial({ map: pav, roughness: 0.95 })));
+            const pd = reach;
+            pav.repeat.set(span/800,pd/800);
+            const pm = new T.Mesh(keep(new T.PlaneGeometry(span,pd)), keep(new T.MeshStandardMaterial({ map: pav, roughness: 0.95 })));
             pm.rotation.x = -Math.PI / 2;
-            pm.position.set((xL + xR) / 2, yF - 2, wz0 - pd / 2);
+            pm.position.set(0,gy,wz0+1-pd/2);
             pm.receiveShadow = true;
             root.add(pm);
-            const green = keep(new T.MeshStandardMaterial({ color: '#4f7a3a', roughness: 0.9 }));
             for (const sx of [-1, 1]) {
               const px = sx * (ox + 520);
               if (Math.abs(px) + 260 > xR) continue;
-              if (style !== 'shop') continue;               // кадки — у магазина; у дома и сада туи растут в земле
+              if (!floorStand || style !== 'shop') continue;               // кадки — у магазина; у дома и сада туи растут в земле
               box(px - 220, yF, px + 220, yF + 480, wz0 - 620, wz0 - 180, dark);
               thuja(px, wz0 - 400, yF + 430, 1500);
             }

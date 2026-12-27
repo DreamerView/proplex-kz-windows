@@ -25,3 +25,10 @@ export function atFloor(g,tree){
   if(g.kind==='door' && (g.threshold || g.thresholds?.length))return true;
   return g.height>=1700 && (hasBalcony(tree)||g.kind==='door'||g.kind==='facade');
 }
+
+// План покрытия в координатах сцены. maxOrbit учитывает смену ориентации экрана.
+export function groundPlan(style,floorStand,floor,maxOrbit){
+  const reach=Math.max(16000,maxOrbit*2+4000);
+  return {reach,span:2*reach,gy:floor-(floorStand?2:250),
+    grass:!floorStand && ['house','garden'].includes(style)};
+}

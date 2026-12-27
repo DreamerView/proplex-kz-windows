@@ -30,6 +30,21 @@ export function doorLayout(c,cells=[]){
     height,top,posts,deadbolt:a.deadbolt!==false,closer:closer?{len,cx:start-dir*len/2,pivot,mount,y:s.y+44,ay:s.y-24}:null};
 }
 
+// Ось притвора и лицевая часть штульпа в плоскости изделия.
+// В ранних клиентских ссылках сторона профиля не сохранялась.
+export function meetingStrip(c,out){
+  const t=c.shtulp,s=c.sash;
+  const right=t.side?t.side==='r':t.x+t.w/2>s.x+s.w/2;
+  const broad=t.face?t.face==='narrow':c.type.startsWith('door_out');
+  if(broad===out){
+    const axis=t.x+t.w/2+(right?-8:8);
+    return {x:axis-5,y:s.y+3,width:10,height:s.h-6};
+  }
+  const y=Math.max(s.y,c.light?.y??s.y);
+  const end=Math.min(s.y+s.h,c.light?c.light.y+c.light.h:s.y+s.h);
+  return {x:t.x,y,width:t.w,height:Math.max(0,end-y)};
+}
+
 export const colors={metal:'#b9c1c8',edge:'#77818a',brass:'#c3a364',dark:'#30363c'};
 export function finishColor(c,acc,out){
   const color=(out && acc?.handle_out)||c.handle_hex||acc?.handle;

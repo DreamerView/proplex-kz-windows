@@ -1,6 +1,6 @@
 // Накладная дверная петля ПВХ: у кого рисуется, с какой стороны планка и флажок, цвет на чертеже.
 import assert from 'node:assert/strict';
-import { DOOR_HINGE, isDoorHinge, doorHingeShape, doorHingeSvg } from '../client/js/doorHinge.js';
+import { isSurfaceDoorHinge, fittingShape, fittingSvg, DOOR_HINGE, isDoorHinge, doorHingeShape, doorHingeSvg } from '../client/js/doorHinge.js';
 
 const pvc = {}, alu = { material: 'alu' };
 const door = { type: 'door_out_l' }, win = { type: 'tilt_turn_l' };
@@ -33,4 +33,19 @@ assert.ok(!svg.includes('NaN'));
 assert.ok(doorHingeSvg(L, 'red"/><script>', '').includes('fill="#f4f5f7"'), 'цвет не #RRGGBB — базовый белый');
 assert.ok(!doorHingeSvg(L, '#5b3a26').includes('url(#'), 'без градиента — без блика');
 
-console.log('Door hinge OK: PVC doors only, plate on frame, flag on sash, cover colour');
+for (const g of [pvc,alu])for(const k of [undefined,2,3,'s','g'])for(const x of [77,803]){
+  const h={x,y:980,o:'v',k}, sh=fittingShape(g,sash,h);
+  assert(isSurfaceDoorHinge(g,door,h));
+  assert(!isSurfaceDoorHinge(g,win,h));
+  assert(!isSurfaceDoorHinge(g,{...door,hw_codes:['hidden_hinge']},h));
+  assert(!isSurfaceDoorHinge(g,{...door,no_hw:true},h));
+  assert.equal(sh.sections.length,k===3||k==='g'||(!k&&g===alu)?3:2);
+  for(const moving of [true,false]){
+    assert(sh.sections.some(b=>b.moving===moving));
+    const html=fittingSvg(sh,'#504433','shine',moving);
+    assert(html.includes('#504433') && !html.includes('NaN'));
+    for(const p of sh.plates.filter(p=>p.moving===moving))
+      assert.equal((p.x+p.w/2-sh.ax)*sh.dir>0,moving);
+  }
+}
+console.log('PVC and AL door hinges, separate moving and fixed sections OK');

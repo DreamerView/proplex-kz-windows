@@ -48,4 +48,21 @@ assert(!('price' in publicDoor.sash.doorFit));
 assert.equal(doorLayout(publicDoor).cy,1133);
 delete publicDoor.sash.doorFit;
 assert.equal(doorLayout(publicDoor).grip,'lever');
+const {meetingStrip}=await import('../client/js/doorVisual.js');
+const {groundPlan}=await import('../client/js/roomOpening.js');
+for(const dir of ['in','out'])for(const side of ['l','r']){
+  const cell={...other,type:'door_'+dir+'_'+side,shtulp:{x:812,y:42,w:64,h:2016,side,face:dir==='out'?'narrow':'wide'}};
+  const saved=snapshot({width:1800,height:2100,cells:[cell]},null,{},{}).geometry.cells[0];
+  assert.equal(meetingStrip(saved,dir==='out').width,10);
+  assert.equal(meetingStrip(saved,dir!=='out').width,64);
+}
+for(const style of ['house','flat','shop','plain','garden'])for(const floorStand of [true,false])
+  for(const radius of [4500,14000,55000]){
+    const {grass,reach,span,gy}=groundPlan(style,floorStand,-1100,radius);
+    assert(gy<-1100 && (!floorStand||!grass));
+    for(let i=0;i<=180;i+=5){
+      const a=i*Math.PI/180;
+      assert(Math.abs(radius*Math.cos(a))<span/2 && radius*Math.sin(a)<reach);
+    }
+  }
 console.log('Door visual layout, double leaf, lock points and public snapshot OK');

@@ -54,7 +54,7 @@ export function snapshot(g,tree,open,view){
       path:String(i),mode:open[c.path]||null,cover:coverHex(c,g.acc),
       hw_codes:(c.hw_codes||[]).filter(code=>['hidden_hinge','closer'].includes(code)),
       ...(c.mosquito?{mosquito:true,mesh_geo:pick(c.mesh_geo,'place add frame_w mounts handles w h hex cross')}:{}),
-      sash:sash(c.sash),light:pick(c.light,rect),shtulp:c.shtulp ? pick(c.shtulp,rect) : undefined,
+      sash:sash(c.sash),light:pick(c.light,rect),shtulp:c.shtulp ? pick(c.shtulp,rect+' side face') : undefined,
       inner_mullions:rows(c.inner_mullions,bar),glass:glass(c.glass),parts:(c.parts||[]).map(part)
     }))
   };

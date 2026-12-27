@@ -35,6 +35,54 @@ export function doorHingeShape(s, h) {
   };
 }
 
+// Общая геометрия для SVG, CSS 3D и WebGL. Карты и втулки
+// привязаны отдельно к раме и полотну. k — исполнение из каталога.
+export function isSurfaceDoorHinge(g,c,h) {
+  return !!h && !!c?.type?.startsWith('door') && h.o!=='h' &&
+    !c.no_hw && !c.hw_codes?.includes('hidden_hinge');
+}
+export function fittingShape(g,s,h){
+  const a=doorHingeShape(s,h), {ax,dir}=a, alu=g?.material==='alu';
+  const kind=String(h.k || (alu?'3':'flag'));
+  const sections=[], plates=[];
+  const flag=kind==='flag', slim=kind==='g', short=kind==='s';
+  const height=flag?a.h:slim?164:short?104:kind==='2'?110:150;
+  const count=kind==='3'||slim?3:2, step=height/count;
+  const plate=(moving,y,len,width,from,d)=>{
+    const sign=moving?dir:-dir;
+    const x=ax+sign*from;
+    plates.push({moving,x:sign>0?x:x-width,y,w:width,h:len,d});
+  };
+  const y0=h.y-height/2;
+  if(flag){
+    plates.push({...a.plate,moving:false,d:6},{...a.flag,moving:true,d:DOOR_HINGE.flagT});
+  }
+  for(let i=0;i<count;i++){
+    const moving=count===3?i===1:i===0;
+    const y=y0+i*step;
+    sections.push({moving,y:y+.9,h:step-1.8});
+    if(!flag)plate(moving,y+2,step-4,slim?16:short?23:moving?46:32,4,slim?6:9);
+  }
+  const title=flag?'ПВХ · накладная дверная петля':(alu?'Алюминий':'ПВХ')+' · '+(slim?'петлевая группа':short?'компактная петля':count+'-секционная дверная петля');
+  return {ax,dir,y0,h:height,r:a.r,plates,sections,title};
+}
+export function fittingSvg(shape,fill,grad,moving){
+  const col=/^#[0-9a-f]{6}$/i.test(fill||'')?fill:'#f4f5f7';
+  const {ax,r}=shape;
+  const rect=(x,y,w,h,rx,c,cls='hinge')=>'<rect x="'+n1(x)+'" y="'+n1(y)+'" width="'+n1(w)+'" height="'+n1(h)+'" rx="'+rx+'" fill="'+c+'" class="'+cls+'"/>';
+  let svg='<title>'+shape.title+'</title>';
+  for(const p of shape.plates.filter(p=>p.moving===moving)){
+    svg+=rect(p.x,p.y,p.w,p.h,5,col);
+    svg+=rect(p.x+3,p.y+3,p.w-6,p.h-6,3,'none','hinge-split');
+    svg+=rect(p.x+4,p.y+4,p.w-8,2,1,'#ffffff60','hinge-sh');
+  }
+  for(const b of shape.sections.filter(b=>b.moving===moving)){
+    svg+=rect(ax-r,b.y,2*r,b.h,3,col);
+    if(grad)svg+=rect(ax-r,b.y,2*r,b.h,3,'url(#'+grad+')','hinge-sh');
+  }
+  return svg;
+}
+
 const n1 = (v) => Math.round(v * 10) / 10;
 
 /**

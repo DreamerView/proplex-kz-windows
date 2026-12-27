@@ -15,7 +15,7 @@ assert.deepEqual([win.edgeY, win.partX, win.partY], [[], [], []]);
 // Дверь 880 × 1960: створка 794 × 1874, импост в створке на 1210 от верха рамы
 const door = moreDims({ width: 880, height: 1960, kind: 'door', frames: [{}], mullions: [],
   cells: [{ sash: { x: 43, y: 43, w: 794, h: 1874, n: 1 }, inner_mullions: [{ dir: 'h', x1: 159, y1: 1210 }] }] });
-assert.deepEqual(len(door.partY), [[1167, 707]]); // части створки до оси импоста
+assert.deepEqual(door.partY, []);
 assert.deepEqual(len(door.sashW), [[794]]);
 assert.deepEqual(len(door.sashH), [[1874]]);
 assert.deepEqual(door.edgeX, []);
@@ -36,17 +36,18 @@ assert.deepEqual(moreDims({ width: 600, height: 1200, item: 'mosquito', cells: [
 const pair = moreDims({ width: 1600, height: 2150, kind: 'door', frames: [{}], mullions: [],
   cells: [{ path: '0', sash: { x: 43, y: 43, w: 655, h: 2064, n: 1 }, inner_mullions: [{ dir: 'h', x1: 159, y1: 1150 }] },
     { path: '1', sash: { x: 702, y: 43, w: 855, h: 2064, n: 2 }, inner_mullions: [{ dir: 'h', x1: 818, y1: 1150 }] }] });
-assert.deepEqual(len(pair.partY), [[1107, 957]]);                       // импосты на одной высоте — один размер
-assert.deepEqual(pair.partY[0][0].inner, { path: '0', i: 0, end: 'b' });  // до оси — двигает импост на конце отрезка
-assert.deepEqual(pair.partY[0][1].inner, { path: '0', i: 0, end: 'a' });  // от оси до кромки — импост в начале
-assert.deepEqual(pair.partY[0][0].same.map((d) => d.inner.path), ['1']);  // и такой же импост второй створки
+assert.deepEqual(pair.partY, []);
 assert.deepEqual(pair.sashW[0].map((d) => d.act), [{ k: 'sash', dir: 'x', path: '0' }, { k: 'sash', dir: 'x', path: '1' }]);
 assert.deepEqual(pair.sashH[0][0].act, { k: 'sash', dir: 'y', path: '0' });
 assert.deepEqual(pair.sashH[0][0].same.map((d) => d.act.path), ['1']);
 assert.deepEqual(win.edgeX[0].map((d) => d.act), [{ k: 'mull', dir: 'v', at: 1329, end: 'b' }, { k: 'mull', dir: 'v', at: 1329, end: 'a' }]);
-// Импосты двух створок на разной высоте — два столбца частей
+// Разные высоты импостов также не создают лишних колонок.
 const two2 = moreDims({ width: 1600, height: 2150, frames: [{}], mullions: [],
   cells: [{ path: '0', sash: { x: 43, y: 43, w: 655, h: 2064, n: 1 }, inner_mullions: [{ dir: 'h', y1: 1104 }] },
     { path: '1', sash: { x: 702, y: 43, w: 855, h: 2064, n: 2 }, inner_mullions: [{ dir: 'h', y1: 1150 }] }] });
-assert.deepEqual(len(two2.partY), [[1061, 1003], [1107, 957]]);
+assert.deepEqual(two2.partY, []);
+const crossed = moreDims({ width: 1300, height: 1500, kind: 'window',
+  cells: [{ sash: { x: 32, y: 32, w: 1236, h: 1436 }, inner_mullions: [{ dir: 'v', x1: 600 }, { dir: 'h', y1: 870 }] }] });
+assert.deepEqual([crossed.partX, crossed.partY], [[], []]);
+assert.deepEqual([len(crossed.sashW), len(crossed.sashH)], [[[1236]], [[1436]]]);
 console.log('More dims OK: window 3300x1320, door 880x1960, single mullion, pairs, facade');

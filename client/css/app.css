@@ -8375,17 +8375,12 @@ grid-template-areas:"nav business business business business" "fields fields par
 @media(max-width:900px){#topbar-slot:has(.qc-business){display:flex;flex-wrap:wrap;overflow:auto;max-height:35dvh}.qc-business .save-box__name{flex-wrap:wrap}}
 /* Постоянная палитра */
 .ctor-side .qc-tools{flex:none;margin:0 0 8px;padding:0 0 6px;border-bottom:1px solid var(--c-border)}
-.qc-toolhead{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-bottom:6px}
-.qc-toolhead small{color:var(--c-muted);font-size:11px}
-.qc-tools [role=toolbar]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px 4px}
 .qc-tools button{position:relative;min-width:0;display:grid;place-items:center;cursor:pointer;height:35px;padding:0;background:var(--c-surface-2);border:1px solid var(--c-border);color:var(--c-text);border-radius:7px}
-.qc-tools button:nth-child(n+6)::before{content:"";position:absolute;top:-5px;left:-2px;right:-2px;border-top:1px solid var(--c-border)}
 .qc-tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
 .qc-tools button[aria-disabled=true]{color:var(--c-muted);background:transparent;cursor:help}
 .qc-tools button[aria-disabled=true] svg{opacity:.46}
 .qc-tools button[aria-disabled=false]:hover,.qc-tools button[aria-pressed=true]{background:#def6ef;color:#006b60;border-color:#158f81}
 .qc-tools button:focus-visible{outline:2px solid #058579;outline-offset:1px}
-.qc-toolcaption{font-size:12px;line-height:1.25;min-height:32px;color:var(--c-muted);padding-top:5px}
 .ctor .drawing :is(.mullion:hover .mullion-hit,.connector:hover .connector__hit,.rz:hover,.cell:hover .hit,.part-hit:hover){fill:#0094850e}
 .ctor .drawing :is(.mullion.is-selected .mullion-hit,.connector.is-selected .connector__hit){fill:#0084770d;stroke:none}
 .ctor .drawing .qc-track,.ctor .drawing .qc-edge{display:none}
@@ -8478,7 +8473,6 @@ grid-template-areas:"nav business business business business" "fields fields par
 .ctor .drawing .dims text,.ctor .drawing text.cell-sub{font-weight:500;text-rendering:optimizeLegibility;fill:#15283b}
 
 /* Рабочие команды по материалу */
-.qc-tools .qc-toolcaption{min-height:36px;overflow-wrap:anywhere}
 .ctor .qc-tools button[aria-disabled=true][aria-pressed=true]{background:var(--c-surface-2);color:var(--c-muted);border-color:var(--c-border)}
 .al-kit-guide{font-size:13px;line-height:1.4;border-left:3px solid #148478;padding:6px 10px;background:var(--c-surface-2);border-radius:5px}
 .ctor .ctor-side .qc-piece-actions{display:grid;grid-template-columns:1.6fr .9fr 1fr;gap:4px}
@@ -8503,8 +8497,6 @@ grid-template-areas:"nav business business business business" "fields fields par
 .ctor .ctor-side .qc-piece-actions{grid-template-columns:repeat(3,1fr);gap:4px}
 .ctor .qc-piece-actions button,.ctor .ctor-side .fg-tools button,.ctor .qc-tools button{min-height:29px;height:30px;padding:2px}
 .ctor .qc-piece-actions button svg,.ctor .ctor-side .fg-tools button svg,.ctor .qc-tools button svg{height:17px;width:17px}
-.ctor .qc-tools [role=toolbar]{row-gap:6px}
-.ctor .qc-tools button:nth-child(n+6)::before{top:-4px}
 .ctor .qc-commit-actions .qc-list-spec{color:var(--c-primary)}
 .ctor .qc-list-spec .stage-spec__ico,.ctor .qc-list-spec .stage-spec__ico svg{width:18px;height:18px;display:block}
 .ctor .qc-commit-actions{gap:4px}
@@ -9122,206 +9114,6 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .fg-glass .fac-guide-top select{font-size:12px}
 }
 
-/* Вариант 02. Лента быстрого расчёта и переключение на обычный вид. */
-.wp-switch{order:6;flex:none;color:var(--c-primary);background:var(--c-surface);border:1px solid var(--c-border);padding:5px 9px;line-height:1.4;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;border-radius:7px;white-space:nowrap}
-.bg-sw--garden{background:center/cover url('../img/summer-court.webp')}
-.bg-sw--birchPhoto{background:center/cover url('../img/sunny-court.webp')}
-.photo3d__bg-menu .bg-sw{width:36px;height:26px;flex:none;border-radius:5px}
-@media screen and (min-width:901px){
- .shell:has(.wp-command){grid-template-columns:minmax(0,1fr)!important;--c-primary:#08765d;--c-primary-soft:#e4f5ee;--c-border:#d5e2de;--c-text:#15362e;--c-muted:#58716a;--c-surface:#fff;--c-surface-2:#f4f8f6;--c-wash:#f3f8f5}
- .shell:has(.wp-command)>.sidebar{position:fixed;inset:0 auto 0 0;width:245px;z-index:155;height:100dvh;display:none}
- .shell:has(.wp-command)>.sidebar.is-open{display:flex;transform:none}
- .shell:has(.wp-command) .workspace{grid-column:1;min-width:0}
- .shell:has(.wp-command) .wp-shade{display:block;position:fixed;inset:0;border:none;z-index:98;background:#0a231e52}
- .shell:has(.wp-command) .page{padding:0!important;max-width:none;width:100%}
- .shell:has(.wp-command) .topbar{display:flex!important;align-items:center;gap:14px;height:auto;min-height:52px;padding:6px 15px;background:#103f35!important;color:white;border:0;box-shadow:none;flex-wrap:nowrap}
- .shell:has(.wp-command) .topbar__title{display:none}
- .shell:has(.wp-command) .burger{display:grid;place-items:center;width:32px;height:32px;font-size:18px;color:white;border:0;background:#ffffff12}
- .shell:has(.wp-command) .wp-links{display:flex;align-items:center;gap:clamp(11px,1.5vw,28px);font-size:13px;white-space:nowrap;min-width:0}
- .wp-links b{font-size:16px;overflow:hidden;text-overflow:ellipsis;max-width:154px}
- .wp-links a{display:block;color:#e4f4ed;text-decoration:none;padding:9px 0 7px;border-bottom:2px solid transparent}
- .wp-links a:is(:hover,.is-current){border-color:#76e1bb;color:#fff}
- .shell:has(.wp-command) #topbar-slot{display:flex!important;flex:1 1 auto;align-items:center;justify-content:flex-end;gap:9px;min-width:0;flex-wrap:nowrap;overflow:visible;color:var(--c-text)}
- .shell:has(.wp-command) #topbar-slot .quick-nav{display:flex;max-width:clamp(163px,18vw,325px);flex-wrap:nowrap;overflow:auto;scrollbar-width:thin;flex:0 1 auto;min-width:142px;align-items:center;gap:6px}
- .shell:has(.wp-command) #topbar-slot .quick-nav .quick-templates{display:none}
- .shell:has(.wp-command) #topbar-slot .quick-material{background:#ffffff1a;padding:3px;border-radius:7px;border:0;display:flex;flex:none}
- .shell:has(.wp-command) #topbar-slot .quick-material button{background:none;border:0;color:white;min-width:54px;padding:5px 9px;display:flex;align-items:center;gap:4px}
- .shell:has(.wp-command) #topbar-slot .quick-material button[aria-pressed=true]{background:#e0f8ed;color:#00513c;border-radius:5px}
- .shell:has(.wp-command) #topbar-slot .qc-business{flex:none;display:flex;align-items:center;gap:5px;flex-wrap:nowrap}
- .shell:has(.wp-command) #topbar-slot .qc-business :is(.qc-contact,.qc-target,.qc-item-name,.status-select){background:#fff;color:#183e34;border:0;border-radius:6px;height:32px;font-size:13px}
- .shell:has(.wp-command) #topbar-slot .qc-business :is(.deal-box__v,.deal-box__tag){color:#fff}
- .shell:has(.wp-command) .wp-switch{color:#fff;background:#ffffff12;border-color:#ffffff57;min-height:32px}
- .wp-command.ctor.ctor.ctor--top:not(.ctor--focus){display:grid;grid-template-columns:minmax(0,1fr) max-content;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:'bar bar' 'main main' 'fields checkout';gap:0;position:relative;padding:0;margin:0;height:calc(100dvh - var(--tb-h,52px));min-height:510px;background:#fff;color:#17362d;align-items:stretch;overflow:visible}
- .wp-command.ctor.ctor.ctor--top.wp-properties:not(.ctor--focus){grid-template-columns:minmax(0,1fr) minmax(0,auto) clamp(270px,21vw,328px);grid-template-areas:'bar bar bar' 'main main props' 'fields checkout checkout'}
- .wp-command.ctor.ctor.ctor--top>.stage{grid-area:main;min-height:0;min-width:0;display:flex;flex-direction:column;gap:0;padding:0;background:#f6faf8;border:none;border-radius:0;box-shadow:none}
- .wp-command>.ctor-side{grid-area:props;min-width:0;border-radius:0;padding:10px}
- .wp-command:not(.wp-properties)>.ctor-side{display:contents!important}
- .wp-command:not(.wp-properties)>.ctor-side>:not(dialog,[popover],.ctor-lock){display:none!important}
- .wp-command:not(.wp-properties)>.ctor-side>.ctor-lock{position:absolute;bottom:60px;right:10px;max-width:330px;z-index:8}
- .wp-collapse{min-height:32px;background:#f0f8f5;color:#065942;cursor:pointer;border:1px solid #c1dbd2;border-radius:6px;font-weight:600}
-}
-@media screen{
- .wp-strip{position:relative;grid-area:bar;min-width:0;z-index:7;background:white;border-bottom:1px solid #ccdcd5;box-shadow:0 2px 4px #0c443609}
- .wp-strip button{font:inherit;cursor:pointer;border:0;background:transparent;color:inherit;font-weight:550;padding:0;line-height:1.15;white-space:nowrap}
- .wp-strip button:disabled,.wp-strip button[aria-disabled=true]{opacity:.52;cursor:help}
- .wp-strip button:focus-visible,.wp-switch:focus-visible{outline:2px solid #059875;outline-offset:-2px}
- .wp-strip button:is(:hover,[aria-pressed=true]):not(:disabled,[aria-disabled=true]){color:#006348;background:#e1f5eb}
- .wp-strip :is(i,svg){display:block;flex:none;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
- .wp-tabs,.wp-tabs nav,.wp-band,.wp-buttons,.wp-history,.wp-modes,.wp-dim,.wp-tabs button{display:flex;align-items:center}
- .wp-tabs{height:40px;padding:0 14px;gap:6px;border-bottom:1px solid #dce7e1;font-size:13px}
- .wp-tabs nav{margin-right:auto;gap:clamp(7px,1.3vw,26px);overflow-x:auto;scrollbar-width:thin}
- .wp-tabs button{justify-content:center;height:30px;border-radius:6px;padding:0 10px;gap:4px}
- .wp-tabs nav button{height:39px;padding:0 4px;border-bottom:3px solid transparent;border-radius:0;font-weight:600}
- .wp-tabs nav button[aria-pressed=true]:not(:disabled,[aria-disabled=true]){border-color:#118663;background:#fff;color:#006a4b}
- .wp-modes{padding:2px;background:#f1f5f3;border-radius:7px}
- .wp-modes button{height:27px}
- .wp-modes button[aria-pressed=true]:not(:disabled,[aria-disabled=true]){background:white;color:#00674a;box-shadow:0 1px 3px #0c422822}
- .wp-tabs :is(i,svg),.wp-history :is(i,svg){width:17px;height:17px}
- .wp-edit{border:1px solid #bfd4ca!important}
- .wp-band{gap:10px;padding:5px 15px 6px 10px;min-width:0}
- .wp-buttons{flex:1;gap:3px;overflow:auto;scrollbar-width:thin;min-width:0}
- .wp-buttons button{display:flex;flex:0 0 auto;min-width:clamp(57px,4.8vw,83px);flex-direction:column;justify-content:center;align-items:center;gap:5px;font-size:12px;height:56px;padding:2px 8px;border-radius:7px}
- .wp-buttons button:is(:first-child,:nth-child(5),:nth-last-child(2)){margin-right:6px}
- .wp-history{border-left:1px solid #d6e2dd;padding-left:7px;gap:1px}
- .wp-history button,.wp-dim button{display:grid;place-items:center;width:33px;height:36px;border-radius:6px}
- .wp-dim{border-left:1px solid #d6e2dd;padding-left:13px;gap:8px;align-items:flex-end}
- .wp-dim label{display:grid;gap:3px;color:#45665b;white-space:nowrap;font-weight:600;font-size:12px}
- .wp-dim input[type=number]{font-size:16px;font-weight:600;width:clamp(86px,7.7vw,124px);height:34px;border:1px solid #c4d7d0;background:#fbfdfc;color:#193a30;border-radius:6px;padding:5px 9px}
- .wp-dim button{background:#08765d;color:#fff;width:40px;height:34px}
- .wp-notice{position:absolute;top:100%;left:50%;transform:translateX(-50%);font-size:13px!important;background:#fff5da!important;color:#75440c!important;padding:7px 12px!important;border-radius:0 0 7px 7px}
-}
-@media screen and (min-width:901px){
- .wp-command.ctor.ctor>.stage>.stage__body{flex:1 1 0;min-height:245px;gap:0}
- .wp-command.ctor .stage .stage__body .stage__canvas{background:linear-gradient(#7ea39916 1px,transparent 1px),linear-gradient(90deg,#7ea39916 1px,transparent 1px),#f8fbfa;background-size:25px 25px;border-radius:0;border:0}
- .wp-command .stage .prod-strip{flex:none;width:clamp(190px,16vw,244px);padding:10px;background:#f3f7f5;border-right:1px solid #d6e3dd;gap:8px}
- .wp-list-title{display:flex;justify-content:space-between;align-items:center;padding:3px 5px 5px;font-size:15px;font-weight:650}
- .wp-list-title b{font-size:12px;color:#336857}
- .wp-command .prod-strip__list{display:flex;flex-direction:column;gap:8px;align-items:stretch;min-height:0;overflow-y:auto;scrollbar-width:thin}
- .wp-command .stage .prod-strip .prod-card{display:grid;position:relative;width:100%;max-width:none;min-height:100px;height:auto;flex:none;grid-template-columns:36% minmax(0,1fr);grid-template-rows:21px 38px 28px;gap:2px 7px;padding:7px 8px;border:1px solid #d3e0db;background:#fff;color:#19362b;border-radius:9px;text-align:left;align-items:center}
- .wp-command .stage .prod-strip .prod-card.is-on{background:#e2f4eb;border-color:#168466;box-shadow:inset 2px 0 #168466}
- .wp-command .stage .prod-strip .prod-card.is-err{border-color:#c03f25}
- .wp-command .prod-strip .prod-card__pic{grid-column:1;grid-row:1/3;height:55px;width:100%;min-width:0}
- .wp-command .prod-strip :is(.prod-card__nm,.prod-card__in){grid-area:1/2;display:block;font-size:13px;font-weight:650;text-align:left;color:#163d30;min-width:0;width:100%;max-width:100%;padding:0 5px 0 0}
- .wp-product-data{grid-area:2/2;min-width:0;font-size:11.5px;color:#4a625b;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- .wp-product-data b{display:block;color:#006549;font-size:13px}
- .wp-command .prod-card .prod-step{grid-area:3/2;height:26px;width:100%}
- .wp-command .prod-card .prod-step>*{height:24px}
- .wp-command .prod-card .prod-card__mat{display:block;position:static;grid-area:3/1;justify-self:center;font-size:10px}
- .wp-command .stage .prod-strip .prod-add__btn{border:1px solid #b0cfc3;background:white;color:#116952;font-size:13px;height:38px}
- .wp-command .stage .prod-strip .prod-add__btn:after{content:"Новое изделие";font-weight:600;margin-left:7px}
- .wp-command .prod-add__btn{display:flex;align-items:center;justify-content:center}
- .wp-command .stage-legend{padding:4px 12px;min-height:0!important;margin:0;font-size:11px}
-
- .wp-command.ctor>.quick-fields.ctor-bar{grid-area:fields;display:flex;align-items:center;flex-wrap:wrap;align-content:center;padding:7px 9px 7px 14px;gap:6px;min-width:0;min-height:58px;border-radius:0;border:0;border-top:1px solid #cfded8;background:white;overflow:visible;position:relative;z-index:11;box-shadow:none}
- .wp-command.ctor>.quick-fields.ctor-bar>.ctor-bar__main{display:flex;gap:6px;align-items:center;flex:1 1 395px;flex-wrap:wrap;min-width:0;overflow:visible;padding:0}
- .wp-command .quick-fields .ctor-bar__main>:is(.bar-f,.qc-glazing){display:flex;flex:1 1 110px;min-width:102px;max-width:244px;width:auto;gap:0}
- .wp-command .quick-fields .ctor-bar__main>.bar-f--sys{flex-basis:145px}
- .wp-command .quick-fields .ctor-bar__main>.qc-glazing{flex-basis:152px;order:0}
- .wp-command .quick-fields .ctor-bar__main .qc-glazing .fsel{width:100%;min-width:0}
- .wp-command .quick-fields .ctor-bar__main>.bar-f>span:first-child,.wp-command .quick-fields .qc-size{display:none}
- .wp-command .quick-fields .ctor-bar__main :is(.bar-f select,.hw-pick,.fsel__btn){width:100%;min-width:0;height:36px;min-height:36px;color:#1c392f;border:1px solid #c4d8cf;background:#fdfefd;font-size:13px;font-weight:600;border-radius:6px;display:flex;align-items:center;text-overflow:ellipsis}
- .wp-command .quick-fields .ctor-bar__main .fsel__btn .fsel__txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- .wp-command.ctor>.quick-fields.ctor-bar>.qc-ribbon,.wp-command.ctor>.quick-fields.ctor-bar .ctor-bar__grp--params{display:flex;flex:none;align-items:center;gap:3px;overflow:visible;margin:0;padding:0;border:0}
- .wp-command .quick-fields .qc-ribbon .bar-chip{min-width:34px;height:38px;display:flex;align-items:center;justify-content:center;gap:2px;flex-direction:column;padding:2px 5px;font-size:10.5px;border-radius:6px;position:relative}
- .wp-command .quick-fields .qc-ribbon :is(.bar-chip__v,.bar-chip__c){display:none}
- .wp-command .quick-fields .qc-ribbon .bar-chip__t{display:block;font-size:10.5px;line-height:1.1}
- .wp-command .quick-fields .qc-ribbon .bar-chip__ico,.wp-command .quick-fields .qc-ribbon .bar-chip__ico svg{width:17px;height:17px;display:block}
- .wp-command .quick-fields .qc-ribbon .bar-drop>.bar-drop__body,.wp-command .hw-picker>.hw-list{top:auto!important;bottom:calc(100% + 9px);max-height:min(65dvh,590px);border-radius:10px;overflow:auto}
- .wp-command .quick-fields .qc-ribbon .bar-drop>.bar-drop__body{right:0;left:auto}
- .wp-command .quick-fields .hw-picker{position:relative}
- .wp-command #wp-checkout{grid-area:checkout;display:flex;gap:8px;align-items:center;padding:7px 13px 7px 0;border-top:1px solid #cfded8;position:relative;background:white;justify-content:flex-end}
- .wp-command #wp-checkout .qc-amount{background:#f3faf6;border:none;color:#065641;display:grid;justify-items:end;gap:0;font:inherit;cursor:pointer;border-radius:7px;padding:3px 10px;white-space:nowrap}
- .wp-command #wp-checkout .qc-amount b{font-size:16px}
- .wp-command #wp-checkout .qc-amount small{font-size:11.5px}
- .wp-command #wp-checkout .qc-commit{display:flex;flex-direction:column;position:static;margin:0;padding:0;border:none;gap:3px;max-width:410px}
- .wp-command #wp-checkout .qc-commit-actions :is(.btn,.tool){width:auto;flex:none;height:36px;font-size:13px;padding:0 10px}
- .wp-command #wp-checkout .qc-commit-actions .btn:last-child{background:#08765d;color:white;border-color:#08765d}
- .wp-command #wp-checkout .qc-commit-actions .qc-open-order{font-weight:650;color:#08614d;background:#e4f6ef}
- .wp-command .wp-cuts{color:#08614d}
- .wp-command #wp-checkout .qc-commit :is(p,.alert){max-height:72px;overflow-y:auto}
-
- .wp-command>.ctor-side:has(.kit-motion){overflow:visible}
-}
-@media screen and (min-width:901px) and (max-width:1349px){
- .wp-links a:nth-of-type(n+4){display:none}
- .wp-command .quick-fields .qc-ribbon .bar-chip__t{display:none}
- .wp-command .quick-fields .qc-ribbon .bar-chip{height:34px;min-width:30px}
- .wp-command #wp-checkout .qc-commit-actions :is(.btn,.tool){padding:0 7px;font-size:12px}
- .wp-command.ctor>.quick-fields.ctor-bar>.ctor-bar__main{flex-basis:340px}
- .wp-command .quick-fields .ctor-bar__main>.qc-glazing,.wp-command .quick-fields .ctor-bar__main>.bar-f--sys{flex-basis:112px}
- .wp-command .wp-buttons button{padding-inline:6px;font-size:11.5px}
-}
-@media screen and (min-width:901px) and (max-width:1120px){
- .wp-links a{display:none}
- .wp-links b{max-width:114px}
- .wp-tabs nav{gap:6px}
- .wp-tabs button{font-size:12px;padding-inline:6px}
- .wp-command .stage .prod-strip{width:180px;padding-inline:5px}
- .wp-command .wp-buttons button{padding-inline:4px;min-width:48px}
- .wp-history{flex-direction:column}
- .wp-history button{height:27px}
- .wp-command.ctor>.quick-fields.ctor-bar{padding:5px 6px}
- .wp-command.ctor>.quick-fields.ctor-bar>.ctor-bar__main{flex-basis:300px}
- .wp-command #wp-checkout{gap:4px;padding-right:6px}
-}
-@media print{.wp-switch,.wp-strip,.wp-links,.wp-collapse,.wp-shade,#wp-checkout{display:none!important}}
-
-@media screen and (min-width:901px){
- .wp-command.ctor.ctor--top.wp-properties>.ctor-side{grid-area:props!important;min-height:0;max-height:100%;overflow-y:auto}
- .wp-command.ctor.ctor--top>.quick-fields.ctor-bar>.qc-ribbon{width:max-content!important;flex:0 0 auto!important;min-width:0}
- .wp-command .prod-strip .prod-card__nm{margin:0}
-}
-@media screen and (min-width:901px) and (max-width:1349px){
- .wp-command.ctor>.quick-fields.ctor-bar>.qc-ribbon .bar-chip__t{display:none!important}
- .wp-command.ctor>.quick-fields.ctor-bar>.qc-ribbon .bar-chip{width:31px;min-width:30px!important;padding:2px!important}
- .wp-command.ctor>.quick-fields.ctor-bar>.ctor-bar__main{flex-wrap:nowrap}
-}
-@media screen and (min-width:901px) and (max-width:975px){
- .wp-command.ctor>.quick-fields.ctor-bar>.ctor-bar__main{flex-basis:100%}
- .wp-command .quick-fields .qc-ribbon .bar-drop>.bar-drop__body{left:0;right:auto}
-}
-
-@media screen and (max-width:900px){
- .shell:has(.wp-small){--c-primary:#08765d;--c-primary-soft:#e4f5ee;--c-border:#d5e2de;--c-text:#15362e;--c-muted:#58716a;--c-surface:#fff;--c-surface-2:#f4f8f6;--c-wash:#f3f8f5}
- .shell:has(.wp-small) .topbar{background:#103f35!important;border-bottom:0}
- .shell:has(.wp-small) .burger{color:#fff}
- .shell:has(.wp-small) .page{padding:6px!important}
- .wp-small-toggle{grid-column:1/-1;justify-self:end}
- .wp-small.ctor.ctor{display:flex!important;flex-flow:column nowrap;gap:6px;max-width:100%;min-width:0;height:auto}
- .wp-small>.wp-strip{order:-2;flex:none;min-width:0;width:100%;color:#17362d;border-radius:8px;z-index:2}
- .wp-small .wp-tabs{height:auto;flex-wrap:wrap;padding:4px 5px 0;gap:3px;font-size:12px}
- .wp-small .wp-tabs nav{order:3;flex:0 0 100%;gap:10px;min-width:0}
- .wp-small .wp-tabs button{padding-inline:5px;height:32px}
- .wp-small .wp-tabs .wp-small-switch{margin-left:auto;font-size:11px;color:#426659}
- .wp-small .wp-modes{min-width:0;overflow:auto}
- .wp-small .wp-band{gap:4px;padding:2px 5px}
- .wp-small .wp-buttons button{height:46px;min-width:50px;padding:2px 5px;font-size:11px;gap:3px;margin:0}
- .wp-small .wp-history{padding-left:3px;flex-direction:column}
- .wp-small .wp-history button{height:24px;width:29px}
- .wp-small .wp-notice{max-width:96%;white-space:normal!important;width:max-content}
- .wp-small.ctor>.quick-fields.ctor-bar{padding:5px;gap:4px}
- .wp-small.ctor>.stage{min-width:0;max-width:100%;padding:5px}
- .wp-small .stage__canvas{min-height:320px}
- .wp-small .ctor-side{min-width:0;max-width:100%}
-}
-
-@media screen and (max-width:900px){
- .wp-small.ctor.ctor{align-items:stretch!important;width:100%}
- .wp-small.ctor.ctor>:is(.stage,.quick-fields,.ctor-side){width:100%!important;align-self:stretch!important;box-sizing:border-box}
- .shell:has(.wp-small) .topbar{height:auto!important;min-height:52px;padding-block:5px}
- .shell:has(.wp-small) #topbar-slot{min-height:0;height:auto;align-items:center}
- .wp-small.ctor.ctor>.quick-fields{order:0}
- .wp-small.ctor.ctor>.stage{order:-1}
- .shell:has(.wp-small) #topbar-slot{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
- .shell:has(.wp-small) #topbar-slot>.quick-nav{order:1;margin:0;flex:1 1 91px;min-width:91px;overflow-x:auto}
- .shell:has(.wp-small) #topbar-slot .quick-material{flex:0 0 auto}
- .shell:has(.wp-small) #topbar-slot .quick-material button{font-size:12px;padding-inline:6px}
- .shell:has(.wp-small) #topbar-slot .quick-templates{display:none}
- .shell:has(.wp-small) #topbar-slot .qc-price{order:2;margin-left:auto}
- .shell:has(.wp-small) #topbar-slot .qc-business.qc-business--left{order:3;min-width:0;max-width:100%;flex:0 1 auto}
- .shell:has(.wp-small) #topbar-slot .qc-item-name{min-width:0;flex:1 1 76px}
-}
-
 /* Живой вид. Элементы управления остаются по краям кадра. */
 @media screen{
  .photo3d{container-type:inline-size;container-name:live-window}
@@ -9336,7 +9128,6 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .photo3d .photo3d__mode .photo3d__bg-menu button{justify-content:flex-start;width:100%}
  .photo3d .photo3d__bg-menu{left:auto;right:0;z-index:5}
  .wp-photo-help{position:absolute;right:0;bottom:calc(100% + 8px);width:min(245px,76cqw);background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 5px 18px #1629211a;font-size:13px;line-height:1.5}
- :is(.wp-command,.wp-small) .photo3d__mode .photo3d__drawing{display:none!important}
  .photo3d .photo3d__legend{bottom:63px;max-width:calc(100% - 24px);font-size:11px}
  .wp-trying{position:absolute;top:10px;left:10px;z-index:4;display:flex;gap:8px;align-items:center;max-width:78%;background:#fffdf8;color:#194d3d;box-shadow:0 1px 6px #49372421;font-size:12px;font-weight:600;padding:4px 6px 4px 12px;border-radius:18px}
  .wp-trying button{font:inherit;font-size:18px;padding:0 6px;background:transparent;color:inherit;border:none;cursor:pointer}
@@ -9358,16 +9149,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .wp-finish__name{font-size:13px;line-height:1.25;font-weight:600;overflow-wrap:anywhere}
  .wp-finish small{color:#5c6d68;font-size:11.5px;line-height:1.3}
  .wp-finish__apply button:first-child{color:white;background:#0e7358}
- .wp-command.ctor .stage .prod-strip:has(.wp-finish){overflow-y:auto;scrollbar-width:thin;justify-content:flex-start}
- .wp-command .prod-strip:has(.wp-finish)>.prod-strip__list{flex:0 0 auto;overflow:visible}
- .wp-command .prod-strip:has(.wp-finish)>:is(.prod-add,.sketch-btn){flex-shrink:0}
- .wp-command .wp-tabs button{min-height:29px}
- .wp-command .wp-buttons button{font-weight:550}
- .wp-command .wp-buttons button:focus-visible,.wp-finish button:focus-visible{outline:2px solid #0a7059;outline-offset:-2px}
- .wp-command .wp-buttons button[aria-disabled=true]{opacity:.58}
- .wp-command .wp-modes button[aria-pressed=true]:not(:disabled){color:#06533e;background:#dbf4e9}
- .wp-command .stage:has(.photo3d) .stage__canvas{border-radius:10px;overflow:hidden}
- .wp-command.ctor.ctor>.stage:has(.photo3d)>.stage__body{padding:6px 7px 0 0;background:#f4f8f6}
+ .wp-finish button:focus-visible{outline:2px solid #0a7059;outline-offset:-2px}
 }
 @container live-window (max-width:695px){
  .photo3d .photo3d__mode .photo3d__bg-name{display:none}
@@ -9483,7 +9265,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 }
 
 /* Общие элементы заказа в обычном виде и в ленте. */
-.qc-product,#topbar-slot .wp-switch{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.qc-product{display:inline-flex;align-items:center;gap:5px;min-width:0}
 .quick-fields .qc-cap{display:none}
 #topbar-slot .qc-business .qc-product{position:relative;margin:0;flex:0 1 115px}
 #topbar-slot .qc-business .qc-product .q-icon{position:absolute;left:8px;color:var(--c-primary);pointer-events:none}
@@ -9491,7 +9273,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 #topbar-slot .qc-business .qc-contact>span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
 #topbar-slot .qc-business .qc-caret{display:block;flex:none;width:6px;height:6px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.4px 1.4px 0;margin:0 3px 3px auto;opacity:.72}
 #topbar-slot .qc-business :is(.qc-contact,.qc-target) b{font-weight:550}
-#topbar-slot .qc-business .q-icon,#topbar-slot .wp-switch .q-icon{display:inline-flex;width:17px;height:17px;flex:none}
+#topbar-slot .qc-business .q-icon{display:inline-flex;width:17px;height:17px;flex:none}
 #topbar-slot .qc-business :is(.qc-contact,.qc-target) .q-icon{color:var(--c-primary)}
 #topbar-slot .qc-business :is(.qc-contact,.qc-target,.qc-item-name,.deal-box__in){height:34px;min-height:34px;border-radius:7px;font:inherit;font-size:12px;color:var(--c-text);border:1px solid var(--c-border);box-shadow:none;background:var(--c-surface)}
 #topbar-slot .qc-business :is(.qc-contact,.qc-target,.qc-item-name):is(:hover,:focus-visible){border-color:var(--c-primary);color:var(--c-primary)}
@@ -9504,11 +9286,6 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 @media(min-width:901px){
  .topbar:has(.quick-fields)>#topbar-slot:has(.qc-business){gap:9px;align-items:center}
  #topbar-slot .qc-business .qc-item-name::placeholder{color:var(--c-muted);opacity:1}
- .shell:has(.wp-command) #topbar-slot .qc-business .q-icon{color:#117563}
- .shell:has(.wp-command) #topbar-slot .qc-business .qc-contact{flex:1 1 105px}
- .shell:has(.wp-command) #topbar-slot .qc-business.qc-business--left{flex:0 1 auto}
- .shell:has(.wp-command) #topbar-slot .qc-business.qc-business--left .qc-product{flex-shrink:1;min-width:82px}
- .shell:has(.wp-command) #topbar-slot .qc-business.qc-business--left .qc-contact{min-width:91px}
  #topbar-slot:has(.quick-fields)>.quick-nav{gap:6px;overflow-y:hidden}
  #topbar-slot:has(.quick-fields) .quick-material{padding:2px;gap:2px;border-radius:8px}
  #topbar-slot:has(.quick-fields) .quick-material button{height:32px;min-height:32px;padding:0 8px;font-size:12px}
@@ -9518,8 +9295,6 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  #topbar-slot .qc-business.qc-business--left .qc-product{flex:none;width:clamp(106px,6.5vw,128px)}
  #topbar-slot .qc-business.qc-business--left .qc-contact{width:clamp(98px,7vw,160px)}
  #topbar-slot .qc-business.qc-business--left .qc-target{min-width:87px;max-width:clamp(105px,8vw,156px)}
- #topbar-slot:has(.quick-fields)>.wp-switch{height:42px;flex-direction:column;justify-content:center;gap:1px;padding:0 6px;font-size:10.5px;background:transparent;border:1px solid transparent;color:var(--c-muted)}
- #topbar-slot:has(.quick-fields)>.wp-switch:hover{color:var(--c-primary);background:var(--c-primary-soft)}
  #topbar-slot:has(.quick-fields) .qc-price .qc-amount{height:42px;padding-inline:10px;border-radius:8px}
  #topbar-slot:has(.qc-business) .quick-fields.ctor-bar .ctor-bar__main{padding-inline:9px;border-inline:1px solid var(--c-border);gap:5px}
  #topbar-slot .quick-fields.ctor-bar .ctor-bar__main>:is(.bar-f,.qc-glazing){
@@ -9552,12 +9327,11 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  #topbar-slot .quick-fields.ctor-bar .qc-ribbon .bar-chip:is(:hover,.is-open,.is-on){background:var(--c-primary-soft);color:var(--c-primary)}
  @container calcbar (max-width:1420px){
   .topbar:has(.quick-fields)>#topbar-slot:has(.qc-business){
-    display:grid;grid-template-columns:auto minmax(0,1fr) auto auto!important;grid-template-areas:"material client switch cost" "params params tools tools"!important;
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto auto!important;grid-template-areas:"material client client cost" "params params tools tools"!important;
     gap:5px 8px
   }
   #topbar-slot:has(.qc-business)>.quick-nav{grid-area:material;max-width:240px}
   .topbar:has(.quick-fields)>#topbar-slot>.qc-business{grid-area:client}
-  #topbar-slot:has(.quick-fields)>.wp-switch{grid-area:switch;justify-self:end;flex-direction:row;gap:5px;height:34px;font-size:12px}
   #topbar-slot:has(.quick-fields)>.qc-price{grid-area:cost}
   #topbar-slot:has(.quick-fields) .qc-price .qc-amount{height:36px}
   #topbar-slot:has(.quick-fields) .qc-business.qc-business--left{flex-wrap:wrap}
@@ -9572,4 +9346,58 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  #topbar-slot .qc-business.qc-business--left .qc-contact{flex:1 1 94px;min-width:90px}
  #topbar-slot .qc-business.qc-business--left .qc-destination{flex:1 1 auto}
  #topbar-slot .qc-business.qc-business--left .qc-target{min-width:84px}
+}
+
+/* Компактная панель конструктора */
+.ctor.ctor > .ctor-side.panel--compact{row-gap:4px}
+.ctor-side .cell-head__r{gap:4px}
+.ctor-side .many-tgl{padding-inline:5px}
+.ctor .ctor-side .sash-pick__btn .sash-ico{width:100%;max-width:26px;height:29px}
+.ctor .ctor-side .sash-pick{gap:3px}
+.ctor .ctor-side .sash-pick__btn{padding:3px 0}
+.ctor .ctor-side .qc-object-row{margin:0}
+@media(max-width:550px){.ctor .wp-trying{display:none}}
+.ctor-side :is(.qc-sides,.qc-sides-switch,.qc-fold-buttons,.qc-doc-row){display:flex;align-items:stretch;gap:4px;flex:none}
+.ctor-side .qc-sides-switch{flex:1;gap:2px}
+.ctor-side .qc-sides-switch .q-icon{display:none}
+.ctor .ctor-side .qc-view-dock{flex-wrap:nowrap;margin:0;gap:2px}
+.ctor-side :is(.qc-sides,.qc-fold-buttons) button,.ctor .ctor-side .qc-view-dock button{
+  display:flex;align-items:center;justify-content:center;gap:4px;min-height:30px;padding:3px 5px;min-width:0;border-radius:6px;
+  color:var(--c-text);background:var(--c-surface-2);border:1px solid transparent;line-height:1.2;cursor:pointer}
+.ctor-side :is(.qc-sides,.qc-fold-buttons) button{font:inherit;font-weight:600;font-size:11.5px}
+.ctor-side :is(.qc-sides-switch,.qc-fold-buttons) button{flex:auto}
+.ctor-side .qc-sides>button{flex:0 0 30px}
+.ctor-side .qc-sides>button:disabled{opacity:.42;cursor:default}
+.qc-sides i,.qc-sides svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ctor .ctor-side :is(.qc-view-dock,.qc-sides,.qc-fold-buttons) button:is(:hover:enabled,[aria-pressed=true],[aria-expanded=true]){
+  background:var(--c-primary-soft);color:var(--c-primary);border-color:color-mix(in srgb,var(--c-primary) 38%,transparent)}
+.ctor-side .qc-sides{margin-bottom:2px}
+.ctor .ctor-side .qc-tools{padding:0;margin:0;border:0}
+.qc-primary-grid,.qc-secondary>[role=group]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.ctor-side .qc-tools button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;min-height:45px;height:auto;border-radius:7px;font-size:11px;line-height:1.1;font-weight:550;padding:4px 1px;overflow-wrap:anywhere}
+.ctor-side .qc-tools svg{width:18px;height:18px;flex:none}
+.ctor-side .qc-tools button[aria-disabled=false]:not(:hover,[aria-pressed=true]) svg{color:var(--c-primary)}
+.ctor-side .qc-tools button[aria-disabled=true]{background:var(--c-surface-2);border-color:transparent}
+.ctor-side .qc-side-note{margin:4px 0;padding:5px;font-size:12px;background:var(--c-primary-soft);border-radius:6px}
+.ctor .ctor-side .fg-tools{margin:0;padding:0;border:0}
+.ctor .ctor-side .fg-tools button{height:31px}
+.ctor .qc-object-row button{min-height:30px;padding:2px 4px;gap:3px;font-size:11.5px}
+.ctor-side .qc-drawers{flex:none;margin-bottom:2px}
+.qc-fold-buttons button[aria-expanded]::after{content:"";height:5px;width:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg);margin-left:2px}
+.qc-fold-buttons button[aria-expanded=true]::after{transform:translateY(1px) rotate(225deg)}
+.ctor .ctor-side .qc-secondary,.ctor .ctor-side .qc-drawers .qc-view-settings{margin:5px 0 0;padding:0;border:0}
+.qc-secondary>[role=group]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ctor-side .qc-secondary button{min-height:32px;flex-direction:row;justify-content:flex-start;gap:5px;text-align:left;padding:3px 5px}
+.ctor-side .qc-secondary svg{width:16px;height:16px}
+.ctor-side .wp-finish{margin:0 0 7px;padding:0 0 6px;gap:4px;border-top:0;border-bottom:1px solid var(--c-border);color:var(--c-text)}
+.ctor-side .wp-finish__title strong,.ctor-side .wp-finish__name{font-size:12px}
+.ctor-side .wp-finish__side{color:#183e33}
+.ctor-side .qc-doc-row{margin-bottom:4px;flex-wrap:wrap;gap:3px}
+.ctor .qc-doc-row :is(.tool,.btn){min-width:0;min-height:29px;height:auto;padding:3px 5px;flex:auto;gap:3px;font-size:11.5px;white-space:nowrap}
+.ctor .qc-doc-row .tool--ico{font-size:17px;flex:0 0 27px}
+.ctor .qc-doc-row .stage-spec__ico{display:none}
+.ctor .qc-commit-actions .btn{flex:1 0 auto;max-width:100%;white-space:normal;height:auto;min-height:33px}
+@media(pointer:coarse),(max-width:900px){
+ .ctor .ctor-side :is(.qc-sides,.qc-fold-buttons,.qc-view-dock,.qc-doc-row,.qc-commit-actions,.qc-secondary,.qc-object-row,.fg-tools) button{min-height:36px}
+ .ctor .ctor-side .qc-primary-grid button{min-height:48px}
 }

@@ -214,7 +214,7 @@ export default {
       </section>
       <!-- Шаблоны изделий — в свободной строке заголовка страницы -->
       <teleport to="#topbar-slot" v-if="topReady">
-        <button v-if="wideTop && !fullView" type="button" class="wp-switch" @click="switchRibbon" :aria-pressed="ribbonOn" :title="ribbonOn?'Вернуться к обычному виду':'Попробовать ленту команд'">{{ribbonOn?'Обычный вид':'Лента'}}</button>
+        <button v-if="wideTop && !fullView" type="button" class="wp-switch" @click="switchRibbon" :aria-pressed="ribbonOn" :title="ribbonOn?'Вернуться к обычному виду':'Попробовать ленту команд'"><span class="q-icon" v-html="quickIcons.layout"></span>{{ribbonOn?'Обычный вид':'Лента'}}</button>
         <div v-if="!emptyOrder" class="tpl-bar quick-nav">
           <div v-if="hasAlu" class="quick-material" role="group" aria-label="Материал изделия">
             <button v-for="m in materials" :aria-label="m.name" :key="m.id" type="button" :aria-pressed="!c.item && isAluSystem === m.alu"
@@ -234,11 +234,11 @@ export default {
           </template>
         </div>
  
-        <div class="qc-business qc-business--left">
-          <input v-if="!emptyOrder" maxlength="160" class="qc-item-name" v-model.trim="meta.name" :placeholder="strip[prodIdx]?.name || 'Изделие'" aria-label="Название изделия" :title="meta.name || 'Название изделия'" :disabled="orderLocked">
+        <div class="qc-business qc-business--left" role="group" aria-label="Изделие, клиент и заказ">
+          <label v-if="!emptyOrder" class="qc-product"><span class="q-icon" v-html="quickIcons.product"></span><input maxlength="160" class="qc-item-name" v-model.trim="meta.name" :placeholder="strip[prodIdx]?.name || 'Изделие'" aria-label="Название изделия" :title="meta.name || 'Название изделия'" :disabled="orderLocked"></label>
             <button v-if="!dealer && !orderLocked" type="button" class="qc-contact" :title="currentClient ? [currentClient.name, currentClient.phone].filter(Boolean).join(' · ') : 'Найти или добавить контрагента'" @click="openDeal('client')">
               <span class="q-icon" v-html="quickIcons.contact"></span>
-              <span><b>{{ currentClient?.name || 'Клиент' }}</b></span>
+              <span><b>{{ currentClient?.name || 'Клиент' }}</b></span><span class="qc-caret" aria-hidden="true"></span>
 
             </button>
             <router-link v-else-if="!dealer && currentClient" :to="'/clients/' + currentClient.id" class="deal-box__v">{{ currentClient.name }}</router-link>
@@ -248,7 +248,7 @@ export default {
             <div class="qc-destination">
               <router-link v-if="orderId && orderInfo" :to="P('/orders/' + orderId)" class="qc-target">{{ orderLabel(orderInfo.number) }}</router-link>
               <router-link v-else-if="orderLocked && lockOrderId && !multiSave" :to="P('/orders/' + lockOrderId)" class="qc-target">{{ calcOrder ? orderLabel(calcOrder.number) : 'Открыть заказ' }}</router-link>
-              <button v-else type="button" class="qc-target" @click="openDeal('orders')" :title="'Выбрать заказ · '+destination"><span class="q-icon" v-html="quickIcons.folder"></span><b>{{ !meta.order_id?'Заказ':destination }}</b><span aria-hidden="true">⌄</span></button>
+              <button v-else type="button" class="qc-target" @click="openDeal('orders')" :title="'Выбрать заказ · '+destination"><span class="q-icon" v-html="quickIcons.folder"></span><b>{{ !meta.order_id?'Заказ':destination }}</b><span class="qc-caret" aria-hidden="true"></span></button>
               <label v-if="!dealer && orderId && (!orderLocked || multiSave)" class="qc-status">
               <select aria-label="Статус заказа" class="status-select status-select--sm" :class="'pill--' + STATUS_TONE[dealStatus]" v-model="dealStatus">
                   <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
@@ -273,7 +273,7 @@ export default {
       <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
       <!-- На компьютере вся строка изделия — на полке заголовка страницы (две полосы), карточки под заголовком нет -->
       <teleport to="#topbar-slot" :disabled="!barTop || cmdMode">
-      <header v-if="!emptyOrder" class="ctor-bar quick-fields" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
+      <header v-if="!emptyOrder" class="ctor-bar quick-fields" aria-label="Параметры изделия" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
           <button type="button" v-if="isFacadeSystem || c.item || !barTop" class="tool fg-open qc-size" @click="showPanel('size')" :title="(isFacadeSystem ? 'Построить фасад' : 'Изменить размеры') + ' · ' + c.width + '×' + c.height + ' мм'">{{ isFacadeSystem ? 'Фасад' : c.size_mode==='opening' && !c.item ? 'Проём' : 'Размеры' }} ✎</button>
         <!-- Кнопки форм убраны: фигурные изделия — из каталога «Нестандартные»; здесь — только размеры выбранной фигуры -->
@@ -299,7 +299,7 @@ export default {
               <select :value="c.acc?.mosquito || ''" @change="setAcc('mosquito', $event.target.value)">
                 <option v-for="a in accList('mosquito')" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}</option></select></label>
           </template>
-          <label v-if="!c.item" class="bar-f bar-f--sys" :title="(curSys?.name || 'Профильная система') + (!isAluSystem && axisBtn?.can ? ' · паз ' + axisBtn.text + ' мм' : '')"><span>Система</span>
+          <label v-if="!c.item" class="bar-f bar-f--sys" :title="(curSys?.name || 'Профильная система') + (!isAluSystem && axisBtn?.can ? ' · паз ' + axisBtn.text + ' мм' : '')"><span>Профиль</span>
             <select :value="profileValue" @change="pickProfile($event.target)">
               <optgroup v-if="isAluSystem && checkProfiles.length" label="Алюминий · проверка без цены">
                 <option v-for="p in checkProfiles" :key="p.code" :value="'check:'+p.code">{{ p.name }} · проверка</option>
@@ -316,8 +316,8 @@ export default {
               <option value="silver">Серебро · комплект</option><option value="black">Чёрный · комплект</option>
               <option v-if="hasWindowSash" value="none">— без фурнитуры —</option>
             </select></label>
-          <div v-if="!aluKits && hasWindowSash && !c.item" class="bar-f bar-f--hw hw-picker" @click.stop @keydown.esc.stop="pop=''" @focusout="if (!$event.currentTarget.contains($event.relatedTarget) && pop==='hwPick') pop='';">
-            <button type="button" class="hw-pick" aria-haspopup="true" :aria-expanded="pop==='hwPick'" :title="(noHwAll?'Без фурнитуры':catalog.hardware.find(h=>h.id===c.hardware_id)?.name || 'Фурнитура')+' · Двойное нажатие — настройки фурнитуры'" @click="pop=pop==='hwPick'?'':'hwPick'" @dblclick.stop.prevent="openHardware()" @keydown.down.prevent="pop='hwPick'">
+          <div v-if="!aluKits && hasWindowSash && !c.item" class="bar-f bar-f--hw hw-picker" @click.stop @keydown.esc.stop="pop=''" @focusout="if (!$event.currentTarget.contains($event.relatedTarget) && pop==='hwPick') pop='';"><span class="qc-cap">Фурнитура</span>
+            <button type="button" class="hw-pick" aria-label="Выбор оконной фурнитуры" aria-haspopup="true" :aria-expanded="pop==='hwPick'" :title="(noHwAll?'Без фурнитуры':catalog.hardware.find(h=>h.id===c.hardware_id)?.name || 'Фурнитура')+' · Двойное нажатие — настройки фурнитуры'" @click="pop=pop==='hwPick'?'':'hwPick'" @dblclick.stop.prevent="openHardware()" @keydown.down.prevent="pop='hwPick'">
               <i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style"></i>
               <span>{{ noHwAll ? 'Без фурнитуры' : catalog.hardware.find(h=>+h.id===+c.hardware_id)?.name || 'Фурнитура' }}</span>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg>
@@ -328,11 +328,11 @@ export default {
               <button type="button" :disabled="orderLocked" :aria-pressed="noHwAll" @click="setHwAll(0);pop=''">Без фурнитуры</button>
             </div>
           </div>
-          <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Дверная фурнитура</span>
+          <label class="bar-f bar-f--hw" v-if="!aluKits && hasDoorSash && !c.item" title="Дверная фурнитура"><span>Фурнитура двери</span>
             <select :value="doorHwShown" @change="c.door_hardware_id = +$event.target.value">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
-          <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap" hidden>{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
+          <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap">{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
 
           <template v-if="isDoorSystem && !c.item">
@@ -619,9 +619,9 @@ export default {
           </section>
         </dialog>
         <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
-        <dialog ref="workstation" class="fg-modal" :class="{'check-dialog':panel==='issues','facade-workshop-dialog':panel==='facadeNodes'}" @close="panel='size'" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
+        <dialog ref="workstation" class="fg-modal" :class="{'check-dialog':panel==='issues','facade-workshop-dialog':panel==='facadeNodes'}" @close="panel='size';nodeSku=''" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
           <div class="fg-content">
-            <header><strong id="fg-title">{{panel==='issues'?'Что проверить':panel==='axes'?'Выбрать всю ось':panel==='facadeNodes'?'Фасад · узлы и примыкания':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
+            <header><strong id="fg-title">{{panel==='issues'?'Что проверить':panel==='axes'?'Выбрать всю ось':panel==='facadeNodes'?'Фасад · узлы и примыкания':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}<span v-if="panel==='issues' && dialogRows.length" class="check-count">{{dialogRows.length}}</span></strong><button type="button" class="btn btn--sm" aria-label="Закрыть" @click="workstation.close()">{{panel==='issues'?'×':'Закрыть'}}</button></header>
             <template v-if="panel==='facadeNodes' && isFacadeSystem">
               <facade-workshop :key="curSys?.code" :code="curSys?.code" :name="curSys?.name" :geo="geo" :cuts="result?.cuts" :bom="result?.bom" :extras="c.extras"
                 :pending="!!(stale||busy||error||!result)" :locked="orderLocked" :thickness="glassDepths"
@@ -629,24 +629,12 @@ export default {
               <manuals :key="'workshop'+curSys?.code" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
             </template>
             <template v-else-if="panel==='issues'">
-          <div v-if="tech?.stops?.length" class="alert alert--error" role="alert">
-            <b>До передачи в цех исправьте</b>
-            <p v-for="msg in tech.stops" :key="msg">{{msg}}</p>
-            <button type="button" class="btn btn--sm" @click="workstation.close();specScope='one';tab='bom'">Состав изделия</button>
-          </div>
-          <div v-if="tech?.advice?.length" class="review-card"><b>Комплектация предварительная</b>
-            <p v-for="m in tech.advice" :key="m">{{m}}</p>
-          </div>
-        <p v-if="draftError" role="alert" class="alert alert--error stage-err">{{ draftError }}</p>
-        <p v-if="error" class="alert alert--error stage-err">{{ axisMessage(error) }} <strong>{{ solution(error) }}</strong>
-          <button v-if="lastGood" type="button" class="btn btn--sm btn--ghost" @click="restoreGood(); workstation.close()" title="Вернуть последнюю конструкцию, которая рассчиталась">↺ Вернуть как было</button>
-          <button v-else-if="draftRestored && !multiSave" type="button" class="btn btn--sm btn--ghost" @click="dropDraft(); workstation.close()">↺ Вернуть сохранённый</button>
-          <button v-else-if="!isFacadeSystem" type="button" class="btn btn--sm btn--ghost" @click="applyTemplate(TEMPLATES[0]); workstation.close()">Начать с простого окна</button></p>
-        <p v-else-if="hint" class="alert stage-err stage-hint">{{ hint }} <button type="button" class="link-btn" @click="hint = ''">понятно</button></p>
-
-
+              <div v-if="tech?.stops?.length" class="check-stop" role="alert">
+                До передачи в цех исправьте · {{tech.stops.length}}
+                <button type="button" class="link-btn" @click="workstation.close();specScope='one';tab='bom'">Состав изделия</button>
+              </div>
               <small v-if="checkRows.some(r=>r.a)" class="fc-note">Оценка по ветру. Перед изготовлением проверьте опоры, массу стекла и соединения.</small>
-              <article v-for="row in issueCards" :key="row.text" class="review-card">
+              <article v-for="row in dialogRows" :key="row.text" class="review-card" :class="{'review-block':row.block}" :role="row.block?'alert':null">
                 <template v-if="row.a">
                   <div class="fc-title">
                     <strong>{{row.cases.length>1 ? (row.a.role==='frame'?'Стойки':'Ригели')+' · осей '+row.cases.length : facScope(row.a)}}</strong>
@@ -672,28 +660,32 @@ export default {
                     <button v-if="!orderLocked" type="button" class="btn btn--sm" @click="reviewGrid">Изменить сетку</button>
                   </div>
                 </template>
-              <template v-else-if="needsReview(row.text)">
-                <b>Подтвердить комплектующие · {{reviewCountFor(row.text)}} поз.</b>
-                <p>У деталей стоит «Ориентир». Сверьте с поставщиком артикул, единицу и цену. Для фурнитуры проверьте нагрузку. Исправьте только расхождения, затем выберите «Подтверждено» в колонке «Данные».</p>
-                <details><summary>Как это указано в расчёте</summary>{{row.text}}</details>
-              </template>
-              <template v-else-if="padReview(row.text)">
-                <b>Проверить подкладки под стеклопакет</b>
-                <p>{{padHint(row.text)}}</p>
-              </template>
                 <template v-else>
-                  <b>{{row.text.includes('[j:') ? 'Стык · '+row.text.split('] ').slice(1).join('] ') : row.text}}</b><p>{{issueHelp(row.text)}}</p>
+                  <div class="check-text">
+                    <b v-if="row.advice" class="check-prefix">Предварительно · </b>{{row.title}}
+                  </div>
                 </template>
                 <div class="review-links">
                   <template v-if="!row.a">
-                <a v-for="link in (result?.limit_settings?.[row.text]?settingsFor(row.text):[])" :key="link.href" class="btn btn--sm" :href="link.href" target="_blank" rel="noopener">{{link.label}} ↗</a>
-                <a v-if="needsReview(row.text) && settingsFor(row.text).length" class="btn btn--sm" :href="settingsFor(row.text)[0].href" target="_blank" rel="noopener">Сверить позиции ↗</a>
-                <a v-if="padReview(row.text) && manualRef?.key==='AWD65' && manualRef.url" class="btn btn--sm" :href="manualRef.url+'#page=28'" target="_blank" rel="noopener">Схема подкладок · стр. 28 ↗</a>
-                  <button type="button" :class="needsReview(row.text)||padReview(row.text)||result?.limit_settings?.[row.text]?'link-btn':'btn btn--sm'" @click.stop="fixIssue(row.text)">{{issueAction(row.text)[1]}}</button>
-                  <button v-if="issueSel(row.text)!=null && issueAction(row.text)[0]!=='draw' && issueAction(row.text)[0]!=='price'" type="button" class="btn btn--sm" @click="workstation.close(); goIssue(row.text)">Показать на чертеже</button>
+                    <a v-for="link in row.links" :key="link.href" :href="link.href" target="_blank" rel="noopener">{{link.label}} ↗</a>
+                    <a v-if="padReview(row.text) && manualRef?.key==='AWD65' && manualRef.url" :href="manualRef.url+'#page=28'" target="_blank" rel="noopener">Подкладки · стр. 28 ↗</a>
+                    <button type="button" @click.stop="fixIssue(row.text)">{{row.action}}</button>
+                    <button v-if="row.draw" type="button" @click="workstation.close();goIssue(row.text)">На чертеже</button>
+                    <button v-if="row.hint" type="button" @click="hint=''">Понятно</button>
+                    <button v-if="row.detail" type="button" class="check-more" :aria-expanded="!!expandedChecks[row.text]" @click="expandedChecks[row.text]=!expandedChecks[row.text]">{{expandedChecks[row.text]?'Свернуть':'Подробнее'}}</button>
                   </template>
-                  <button v-else type="button" class="link-btn" :aria-expanded="!!expandedChecks[row.text]" @click="expandedChecks[row.text]=!expandedChecks[row.text]">{{expandedChecks[row.text]?'Скрыть расчёт':'Условия расчёта'}}</button>
-                <a v-for="link in (needsReview(row.text)||result?.limit_settings?.[row.text]?[]:settingsFor(row.text))" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
+                  <template v-else>
+                    <button type="button" :aria-expanded="!!expandedChecks[row.text]" @click="expandedChecks[row.text]=!expandedChecks[row.text]">{{expandedChecks[row.text]?'Скрыть расчёт':'Условия расчёта'}}</button>
+                    <a v-for="link in settingsFor(row.text)" :key="link.href" :href="link.href" target="_blank" rel="noopener">{{link.label}} ↗</a>
+                  </template>
+                </div>
+                <div v-if="!row.a && expandedChecks[row.text]" class="review-more">
+                  <p>{{row.detail}}</p>
+                  <template v-if="row.error">
+                    <button v-if="lastGood" type="button" class="link-btn" @click="restoreGood();workstation.close()">Вернуть как было</button>
+                    <button v-else-if="draftRestored && !multiSave" type="button" class="link-btn" @click="dropDraft();workstation.close()">Вернуть сохранённый</button>
+                    <button v-else-if="!isFacadeSystem" type="button" class="link-btn" @click="applyTemplate(TEMPLATES[0]);workstation.close()">Начать с простого окна</button>
+                  </template>
                 </div>
                 <div v-if="row.a && expandedChecks[row.text]" class="review-more">
                   <b>{{facInfo(row.a,row.a.check.j)}}</b>
@@ -705,16 +697,13 @@ export default {
                   </template>
                 </div>
               </article>
-              <button v-if="error || draftError || hint" type="button" class="btn" @click="fixIssue(error||draftError||hint)">{{issueAction(error||draftError||hint)[1]}}</button>
-              <a v-for="link in settingsFor(error||draftError||hint)" :key="link.href" :href="link.href" class="issue-setting" target="_blank" rel="noopener">{{link.label}} ↗</a>
+
           <div v-if="!orderLocked && !dealer && (canCatalog || canCost || canTrial) && checkRows.some(r=>result?.limit_settings?.[r.text]||needsReview(r.text)||/цен[аыу]|прайс/i.test(r.text))" class="review-note">
-            <span>Изменили справочник?</span>
-            <button type="button" class="btn btn--sm" :disabled="refreshing || busy" @click="refreshAll(false)">{{refreshing?'Обновляю…':'Обновить расчёт'}}</button>
-            <small>Загрузит свежие данные и цены для текущего расчёта.</small>
+            <button type="button" class="link-btn" :disabled="refreshing || busy" @click="refreshAll(false)">{{refreshing?'Обновляю…':'Обновить расчёт из справочника'}}</button>
           </div>
           <p v-if="refreshMsg" role="status">{{refreshMsg}}</p>
-              <section v-if="tech" class="alu-tech">
-                <header><strong>{{tech.code}}</strong></header>
+              <details v-if="tech" class="alu-tech" :open="!!nodeSku || !dialogRows.length" :key="tech.code+':'+nodeSku">
+                <summary>Узлы и расчёт · {{tech.code}}<span v-if="tech.checks.some(k=>Math.abs(k.actual-k.n)>0.001)" class="tech-stop"> · разница в количестве</span></summary>
                 <alu-nodes :result="result" :key="tech.code+':'+nodeSku" :sku="nodeSku" :sys="curSys.id" :photos="materialPhotos" :cost="canCost" :access="canCatalog&&!dealer"/>
             <details :open="tech.checks.some(k=>Math.abs(k.actual-k.n)>0.001)" v-if="tech.checks.length">
               <summary>{{tech.checks.every(k=>Math.abs(k.actual-k.n)<=0.001)?'Количество совпадает по всем проверенным позициям':'Есть расхождения по количеству'}}</summary>
@@ -786,7 +775,7 @@ export default {
                     <small v-if="item.caution">{{item.caution}}</small>
                   </span><button type="button" class="btn btn--sm" :disabled="trying||toolOff||item.disabled" @click="useTech(item)">Применить</button>
                 </div>
-              </section>
+              </details>
               <manuals ref="manualRef" :key="curSys?.code" v-if="isAluSystem" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
             </template>
             <div v-else-if="panel==='axes' && axisModel" class="axis-editor">
@@ -5141,8 +5130,10 @@ export default {
     ];
     const ico = (b) => '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b + '</svg>';
     const quickIcons = {
-      contact: ico('<circle cx="10" cy="6" r="3.5"/><path d="M3 17v-1a7.5 5 0 0 1 14 0v1z"/>'),
-      folder: ico('<path d="M2 16V4q0-1 1-1h5l2 3h7q1 0 1 1v9q0 1-1 1H3q-1 0-1-1zM2 9h16"/>'),
+      product: ico('<rect x="2.5" y="2.5" width="15" height="15" rx="2"/><path d="M8 3v14m1-7h8M4.8 8v3"/>'),
+      layout: ico('<rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M7 8v9M5 5.5h2m3 0h2"/>'),
+      contact: ico('<circle cx="8" cy="6" r="3.2"/><path d="M2 17v-1a6 5 0 0 1 12 0v1M14 3.5a3 3 0 0 1 0 5.5m1 2.7a5 5 0 0 1 3 4.3v1"/>'),
+      folder: ico('<rect x="3.5" y="3.5" width="13" height="14.5" rx="2"/><rect x="7" y="2" width="6" height="3" rx="1" fill="var(--c-surface)"/><path d="m6.5 11 2.2 2.2 4.8-5"/>'),
       search: ico('<circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5"/>'),
       ruler: ico('<rect x="2" y="5" width="16" height="10" rx="2"/><path d="M6 5v5m4-5v3m4-3v5"/>'),
       plus: ico('<rect x="3" y="3" width="14" height="14" rx="4"/><path d="M6.5 10h7M10 6.5v7"/>'),
@@ -5172,13 +5163,13 @@ export default {
     };
     /** Значки вкладок «Параметры изделия»: профиль с армированием, добор под рамой, окно с подоконником и откосами. */
     const CHIP_ICONS = {
-      color: ico('<rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 6h16"/><rect x="4" y="8" width="5" height="6" rx="1" fill="#cf8b45" stroke="none"/><rect x="11" y="8" width="5" height="6" rx="1" fill="#527b9d" stroke="none"/>'),
-      reinf: ico('<rect x="2" y="2" width="16" height="16" rx="1"/><path d="M6 5v9h8V5h-2v7H8V5z" fill="currentColor" fill-opacity=".25"/>'),
-      addons: ico('<path d="M2 4h16v5H2zM2 12h16v4H2zM6 4v5m8-5v5M8 12v4"/>'),
-      extras: ico('<path d="M2 6h3m4 0h9M2 14h9m4 0h3"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="14" r="2"/>'),
+      color: ico('<path d="M9.5 2a8 8 0 0 0 .5 16c2.2 0 3-1.5 2-3.2-.8-1.5 0-2.8 1.7-2.8H15c4.8 0 4-10-5.5-10Z"/><g stroke="none"><circle cx="6" cy="8" r="1.5" fill="#1883c5"/><circle cx="10" cy="5.8" r="1.5" fill="#ea9040"/><circle cx="14" cy="8" r="1.5" fill="#16a584"/></g>'),
+      reinf: ico('<path d="M3 3h4v10h6V3h4v14H3z" fill="currentColor" fill-opacity=".14"/><path d="M10 3v6" stroke-dasharray="1 2"/>'),
+      addons: ico('<rect x="2" y="3" width="16" height="8" rx="1"/><path d="M6 3v8m8-8v8"/><rect x="2" y="14" width="16" height="3" rx=".6" fill="currentColor" fill-opacity=".18"/>'),
+      extras: ico('<path d="M2 5h3m4 0h9M2 10h9m4 0h3M2 15h3m4 0h9"/><circle cx="7" cy="5" r="1.8"/><circle cx="13" cy="10" r="1.8"/><circle cx="7" cy="15" r="1.8"/>'),
       glass: ico('<path d="M3 5l10-3v13L3 18zM16 4l1 1v11l-9 2M6 10l3-3m-2 6 3-3"/>'),
-      mount: ico('<path d="M11 4l5 5 2-2-5-5zM12 6l-9 9-1 3 3-1 9-9M5 11l4 1m-1-4 4 1m-9 5 3 1"/>'),
-      seal: ico('<path d="M2 3h6v8h10v6H2z" fill="#dbe3e9" stroke="#697b8b"/><path d="M8 3v6q0 2 2 2h8" stroke="#253746" stroke-width="3.2"/><path d="M11 3h7v5h-7z" fill="#b6e4f4" stroke="#69a7bf"/>'),
+      mount: ico('<path d="M2 6l4-3h5l3 3-4 4-3-3H2zM12 9l2-2 4 4-2 2zM8 9l-6 7 2 2 7-7"/>'),
+      seal: ico('<path d="M3 3v14h14v-4H7V3z" fill="currentColor" fill-opacity=".12"/><path d="M11 13v-3a3.5 3.5 0 1 1 3.5 3.5M7 7c3-1 5-3 6-5"/>'),
     };
     // ----- Таблицы деталей расчёта -----
     /** Спецификация по группам (как идут в расчёте) с суммой группы. */
@@ -8396,6 +8387,40 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       else c.value.extras=item.out.extras;
       proposals.value=[];workstation.value.close();
     }
+    const settingsFor=w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [];
+    // Keep the original message as the lookup key for settings, selection and actions.
+    const dialogRows=computed(()=>{
+      if(panel.value!=='issues')return [];
+      const rows=[], seen=new Set();
+      function add(text,flags={}){
+        if(!text || seen.has(text))return;
+        seen.add(text);
+        if(flags.a){rows.push(flags);return;}
+        const [target,action]=issueAction(text);
+        const links=settingsFor(text).filter((link,i,all)=>all.findIndex(a=>a.href===link.href)===i);
+        const source=flags.error ? axisMessage(text) : text.replace(/\[j:[\d.]*:\d+\]\s*/,'Стык · ');
+        let title=source;
+        if(needsReview(text))title='Сверить комплектующие · '+reviewCountFor(text)+' поз.';
+        else if(padReview(text))title='Подкладки под стеклопакет · лист 4-2';
+        else if(source.length>112){
+          // Separate full sentences only. Keep article numbers, dimensions and decimal points intact.
+          const end=source.search(/[.!?]\s+(?=[А-ЯЁA-Z])/);
+          if(end>=30 && end<126)title=source.slice(0,end+1);
+          else if(source.length>140 && !flags.block)title=source.slice(0,130).replace(/\s+\S*$/,'')+'…';
+        }
+        const help=flags.hint?'':padReview(text)?padHint(text):issueHelp(text);
+        const detail=[title!==source?source:'',help!==source?help:''].filter(Boolean).join(' ');
+        rows.push({...flags,text,title,links,action,detail,
+          draw:issueSel(text)!=null && target!=='draw' && target!=='price'});
+      }
+      add(error.value,{error:true,block:true});
+      add(draftError.value,{block:true});
+      for(const msg of tech.value?.stops||[])add(msg,{...issueCards.value.find(r=>r.a && r.text===msg),block:true});
+      for(const row of issueCards.value)add(row.text,row);
+      for(const msg of tech.value?.advice||[])add(msg,{advice:true});
+      if(!error.value)add(hint.value,{hint:true});
+      return rows;
+    });
     const issueCount=computed(()=>Number(!!error.value)+Number(!!draftError.value)+Number(!!hint.value&&!error.value)+issueCards.value.length);
     function showPanel(which){
       if(which==='issues') refreshMsg.value='';
@@ -9913,7 +9938,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
     });
     watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
-    return { liveGeo,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,wideTop,compactBar,chooseView,gardenLink,cmdMode,ribbonOn,cmdGroup,cmdGroups,cmdSide,cmdHint,cmdTab,cmdResize,runCommand,switchRibbon,hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor:w=>w && !dealer ? issueSettings(w,result.value,c.value?.system_id,c.value?.hardware_id,isAluSystem.value,can) : [], checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { liveGeo,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,wideTop,compactBar,chooseView,gardenLink,cmdMode,ribbonOn,cmdGroup,cmdGroups,cmdSide,cmdHint,cmdTab,cmdResize,runCommand,switchRibbon,hardwareDisabledAll,hwChoiceNote,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,workTools,peekTool,focusTool,toolIndex,stepTool,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

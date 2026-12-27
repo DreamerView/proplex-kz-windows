@@ -7606,6 +7606,7 @@ dialog.pvc-thresholds .setting {font-size:12px}
 .pt-sup:hover:enabled,.pt-sup:focus{border-color:var(--line);background:var(--c-surface,#fff)}
 .pt-sup.is-none,.pt-sup.is-cat{color:var(--c-muted)}
 .pt-sup:disabled{cursor:default;opacity:1}
+.pt-cond{display:inline-block;margin-top:2px;padding:1px 6px;font:inherit;font-size:11px;line-height:1.5;border:1px dashed var(--c-primary);border-radius:8px;background:transparent;color:var(--c-primary);cursor:pointer;white-space:nowrap}
 .pt-supflt{height:31px;max-width:190px;min-width:0;padding:2px 6px;font:inherit;font-size:12px;border:1px solid var(--line);border-radius:8px;background:var(--c-surface,#fff);color:inherit}
 .sup-pick{display:block;min-width:0}
 .sup-pick>select{width:100%;min-width:0}
@@ -8896,6 +8897,7 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 @media (max-width: 1100px) { .bases__pwrap { grid-template-columns: minmax(0, 1fr); } }
 
 /* Unified supplier price workflow */
+.upr-option input[type=radio]{width:auto;flex:none;margin:0}.upr-option>span{flex:1;min-width:0}
 .pt-transfer{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-left:auto}
 .pt-transfer .btn{white-space:nowrap;min-height:29px}
 .upr-modal{width:min(920px,96vw);max-height:92dvh;overflow:auto;padding:14px;color:var(--c-text);background:var(--c-surface);border-radius:10px;display:grid;gap:10px;text-align:left}

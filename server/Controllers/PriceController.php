@@ -26,6 +26,38 @@ final class PriceController
         return ['data' => Database::pdo()->query('SELECT * FROM '.self::t('price_rules'))->fetchAll()];
     }
 
+    /** Условные цены: действуют, пока в справочнике стоит то же число и цену не подтвердили. */
+    public static function marks(Request $r): array
+    {
+        \App\Auth::need('cost');
+        return ['data' => Database::pdo()->query('SELECT price_key, price FROM '.self::t('price_marks').' WHERE confirmed = 0')->fetchAll()];
+    }
+
+    /** «Цена верна»: пометка снимается, сама цена не меняется. confirmed = false возвращает пометку. */
+    public static function confirmMarks(Request $r): array
+    {
+        \App\Auth::need('cost');
+        $in = $r->json();
+        $keys = $in['keys'] ?? null;
+        if (!is_array($keys) || !$keys || count($keys)>20000) throw new HttpException('Проверьте выбор позиций',422);
+        foreach ($keys as $key) if (!is_string($key) || strlen($key)>100) throw new HttpException('Неизвестная строка прайса',422);
+        $on = ($in['confirmed'] ?? true) === true ? 1 : 0;
+        $keys = array_values(array_unique($keys));
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $n = 0;
+            foreach (array_chunk($keys,500) as $chunk) {
+                $q = $pdo->prepare('UPDATE '.self::t('price_marks').' SET confirmed = ? WHERE confirmed <> ? AND price_key IN ('.implode(',',array_fill(0,count($chunk),'?')).')');
+                $q->execute([$on,$on,...$chunk]);
+                $n += $q->rowCount();
+            }
+            if ($n) \App\Audit::log('price_marks',null,'update',($on?'Условные цены подтверждены — ':'Пометка «условная цена» возвращена — ').$n,['keys'=>$keys,'confirmed'=>$on]);
+            $pdo->commit();
+        } catch (\Throwable $ex) { $pdo->rollBack(); throw $ex; }
+        return ['data' => ['updated' => $n]];
+    }
+
     /** A folder operation affects the displayed selection at the moment of saving. */
     public static function setRules(Request $r): array
     {

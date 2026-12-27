@@ -17,7 +17,7 @@ const norm=x=>String(x||'').toLowerCase().replace(/ё/g,'е').trim();
 const collator=new Intl.Collator('ru',{numeric:true});
 const label=x=>x||'Общие';
 const tables=['mount_fixings','seam_layers','kit_rules','systems','articles','reinf_catalog','hw_catalogs','hw_articles','glass','hw_kits','hw_options','colors','acc_colors','coatings','mosq_meshes','install_services','glass_bars','glass_options','hardware','hw_items'];
-function mapPrices(data,rules,aliases={}){
+function mapPrices(data,rules,aliases={},marks=new Map()){
   const rows=[];
   const index=t=>new Map((data[t]||[]).map(r=>[+r.id,r]));
   const systems=index('systems'),hw=index('hw_catalogs'),sets=index('hardware');
@@ -32,7 +32,7 @@ function mapPrices(data,rules,aliases={}){
       const key=t+':'+r.id+':'+field;
       const rule=rules.get(key)||{},original=path;
       if(rule.folder)path=rule.folder.split(' › ');
-      rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,technicalSku,name,unit,note,currency,off:r.active==0,slat,value:slat?+r[field]/10:r[field],
+      rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,technicalSku,name,unit,note,currency,off:r.active==0,slat,mark:marks.get(key)??null,value:slat?+r[field]/10:r[field],
         search:norm([...path,sku,technicalSku,name,note,r.formula].join(' '))});
     };
     if(t==='systems'&&r.material==='alu')add(['Профильные системы','Алюминий',label(r.brand),r.name],'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
@@ -85,6 +85,7 @@ export default {
     <input type="search" v-model="q"  :placeholder="path.length?'Поиск в группе':'Поиск по артикулу или названию'" aria-label="Поиск позиций">
     <label><input type="checkbox" v-model="active"> Только активные</label>
     <label><input type="checkbox" v-model="zero"> Без цены</label>
+    <label title="Цену поставила программа. Настоящую цену нужно взять у поставщика"><input type="checkbox" v-model="cond"> Условная цена <small v-if="condCount">{{condCount}}</small></label>
     <select v-model="sup" class="pt-supflt" aria-label="Поставщик" title="Показать позиции одного поставщика">
       <option value="">Все поставщики</option><option value="none">Без поставщика</option>
       <option v-for="s in supList" :key="s.id" :value="s.id">{{s.name}}</option>
@@ -120,6 +121,8 @@ export default {
        <button v-if="current&&cardSupported(current)" @click="edit(current)" title="Единица, группа, активность и коэффициент">Настройки прайса</button>
        <button :disabled="!path.length||!groupRows.length||!ready" @click="groupEdit" title="Выберите папку слева">% Наценка группы</button>
        <button v-if="canSup" :disabled="!supRows.length||(!path.length&&!q&&!sup)" @click="supGroup" title="Выберите папку слева или найдите позиции — поставщик назначится всем показанным">⇄ Поставщик группы</button>
+       <button v-if="cond&&canTransfer" :disabled="!filtered.length||markBusy" @click="confirmMarks(filtered)" title="Снять пометку у всех показанных позиций. Цены не изменятся">✓ Цены верны ({{filtered.length}})</button>
+       <button v-if="undoMarks.length" :disabled="markBusy" @click="returnMarks">↶ Вернуть пометку ({{undoMarks.length}})</button>
        <button @click="reload" :disabled="!!pending.size">↻ Обновить</button>
       </div>
       <div class="pt-scroll">
@@ -135,7 +138,7 @@ export default {
           </select>
          </td>
          <td>{{r.unit}}</td><td><button v-if="r.eligible&&ready" class="pt-edit" @click.stop="edit(r)" :title="r.rule.factor!=null?'Свой коэффициент':r.rule.group_factor!=null?'Группа':'Без наценки'">{{r.rule.factor!=null?'×':r.rule.group_factor!=null?'Г ':'×'}}{{format(r.rule.factor??r.rule.group_factor??1)}}</button></td><td @dblclick.stop><label><input type="text" inputmode="decimal" :aria-label="'Цена '+r.name+' '+r.note" :value="drafts[r.key]??format(r.value)" :readonly="pending.has(r.key)" placeholder="—"
-            @focus="selected=r.key;$event.target.select()" @input="drafts[r.key]=$event.target.value" @keydown.esc.prevent="cancel(r,$event.target)" @keydown.enter.prevent="$event.target.blur()" @change="save(r,$event.target)">{{r.currency==='KZT'?'₸':r.currency}}</label></td>
+            @focus="selected=r.key;$event.target.select()" @input="drafts[r.key]=$event.target.value" @keydown.esc.prevent="cancel(r,$event.target)" @keydown.enter.prevent="$event.target.blur()" @change="save(r,$event.target)">{{r.currency==='KZT'?'₸':r.currency}}</label><button v-if="isCond(r)" class="pt-cond" type="button" :disabled="!canTransfer||markBusy" @click.stop="confirmMarks([r])" title="Условная цена. Нажмите, если она верна" :aria-label="'Условная цена. Подтвердить: '+r.name">условная ✓</button></td>
        </tr></tbody></table>
        <p v-if="!filtered.length">Нет позиций. Сбросьте фильтры или выберите другую папку.</p>
       </div>
@@ -194,7 +197,7 @@ export default {
  <unified-price-transfer v-if="transfer" :mode="transfer" :rows="exportRows" :context="exportContext" :unavailable="filtered.length-exportRows.length" @close="transfer=''" @done="afterImport"/>
  <price-import v-if="externalImport" @close="externalImport=false" @done="afterImport"/>
  </div>`,
- data:()=>({photoIndex:{},aliases:{},cardRow:null,busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false,transfer:'',externalImport:false,complete:false}),
+ data:()=>({photoIndex:{},aliases:{},cardRow:null,busy:false,roles:ROLES,selected:null,form:null,failure:"",rules:new Map(),ready:false,source:{},foldersOpen:false,q:'',path:[],page:0,active:false,zero:false,cond:false,marks:new Map(),markBusy:false,undoMarks:[],sup:'',supBusy:false,loading:true,error:'',msg:'',rows:[],expanded:{},drafts:{},pending:new Set(),saveFailed:false,transfer:'',externalImport:false,complete:false}),
  async mounted(){
    await this.reload();
    if(!this.jump)return;
@@ -223,12 +226,36 @@ export default {
    try{const r=await api.materialPhotoIndex();this.photoIndex=r.data||{};this.aliases=r.aliases||{};}catch{this.photoIndex={};this.aliases={};}
    try{await loadLookups('suppliers');}catch{failed.push('поставщики');}
    try{await this.loadRules();}catch{failed.push('коэффициенты');}
+   try{this.marks=new Map((await api.priceMarks()).data.map(r=>[r.price_key,+r.price]));}catch{failed.push('пометки условных цен');}
    this.rebuild();this.loading=false;this.complete=!failed.length;
    if(failed.length)this.error='Не загружены справочники — '+failed.join(', ');
  },
  async afterImport(){await this.reload();this.$emit('saved');},
  async loadRules(){this.rules=new Map((await api.priceRules()).data.map(r=>[r.price_key,r]));this.ready=true;},
- rebuild(){this.rows=mapPrices(this.source,this.rules,this.aliases);},
+ rebuild(){this.rows=mapPrices(this.source,this.rules,this.aliases,this.marks);},
+ // ----- Условная цена: пометка живёт, пока стоит то же число и его не подтвердили -----
+ isCond(r){return r.mark!=null&&r.record[r.field]!=null&&+r.record[r.field]===r.mark;},
+ async confirmMarks(list){
+   const rows=list.filter(r=>this.isCond(r));
+   if(!rows.length||this.markBusy)return;
+   if(rows.length>1&&!window.confirm('Считать цены верными у '+rows.length+' поз.? Пометка «условная» снимется, цены не изменятся.'))return;
+   await this.saveMarks(rows.map(r=>r.key),true);
+ },
+ async returnMarks(){await this.saveMarks(this.undoMarks,false);},
+ async saveMarks(keys,on){
+   this.markBusy=true;this.error='';this.msg='';
+   try{
+     await api.confirmPriceMarks(keys,on);
+     const set=new Set(keys);
+     for(const r of this.rows)if(set.has(r.key)){
+       if(on){this.marks.delete(r.key);r.mark=null;}
+       else{r.mark=+r.record[r.field];this.marks.set(r.key,r.mark);}
+     }
+     this.undoMarks=on?keys:[];
+     this.msg=on?'✓ Цена подтверждена · '+keys.length+' поз.':'✓ Пометка возвращена · '+keys.length+' поз.';
+   }catch(e){this.error='Пометка не сохранена · '+e.message;}
+   finally{this.markBusy=false;}
+ },
  cardSupported(r){return !!materialRef(r);},
  canCopy(r){return !!r&&['articles','hw_articles','hw_kits','glass_bars'].includes(r.t)&&!r.record?.reinf_cat_id;},
  copyProduct(r){if(!this.canCopy(r)||this.form||this.pending.size||!this.canTransfer)return;this.show({copy:r,sku:'',name:r.name.slice(0,112)+' (копия)',copyPhoto:true,factor:''});},
@@ -336,7 +363,7 @@ export default {
      }
      partial=true;
      if(this.ready)await this.loadRules();
-     if(f.sku){this.active=this.zero=false;this.q=f.sku;this.choose([]);}
+     if(f.sku){this.active=this.zero=this.cond=false;this.q=f.sku;this.choose([]);}
      this.msg='✓ Сохранено';this.$refs.card.close();
    }catch(e){this.failure=(partial?'Часть данных сохранена. ':'')+e.message;}
    finally{if(partial){this.rebuild();this.$emit('saved');}this.busy=false;}
@@ -344,7 +371,7 @@ export default {
    format(x){return x==null?'':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:6});},
    choose(path){this.foldersOpen=false;this.path=path;this.expanded[JSON.stringify(path)]=true;this.page=0;this.turn(0);},
    turn(n){this.page+=n;this.$el.querySelector('.pt-scroll')?.scrollTo(0,0);},
-   reset(){this.q='';this.sup='';this.active=this.zero=false;this.expanded={};this.choose([]);},
+   reset(){this.q='';this.sup='';this.active=this.zero=this.cond=false;this.expanded={};this.choose([]);},
    cancel(r,input){delete this.drafts[r.key];input.value=this.format(r.value);input.blur();},
    async save(r,input){
      if(this.pending.has(r.key)||!(r.key in this.drafts))return;
@@ -367,7 +394,7 @@ export default {
    canTransfer(){return can('catalog')&&can('cost')},
    transferReady(){return this.complete&&!this.loading&&!this.pending.size&&!this.supBusy&&!this.busy},
    exportRows(){return this.filtered.filter(r=>r.t!=='systems'||can('rules'))},
-   exportContext(){return [this.path.join(' › ')||'Все группы',this.sup==='none'?'Без поставщика':this.sup!==''?this.supName(this.sup):'',this.q?'Поиск: '+this.q:'',this.active?'Только активные':'',this.zero?'Без цены':''].filter(Boolean).join(' · ')},
+   exportContext(){return [this.path.join(' › ')||'Все группы',this.sup==='none'?'Без поставщика':this.sup!==''?this.supName(this.sup):'',this.q?'Поиск: '+this.q:'',this.active?'Только активные':'',this.zero?'Без цены':'',this.cond?'Условная цена':''].filter(Boolean).join(' · ')},
    visible(){return this.filtered.slice(this.page*60,this.page*60+60)},
    current(){return this.visible.find(x=>x.key===this.selected)||this.visible[0]},
    photo(){const r=this.current;if(!r)return {};const orig=materialPhoto(r.technicalSku,false,r.name,r.record.slot);const src=catalogPhotoUrl(r,this.photoIndex);return src?{...orig,src,kind:'Фото из справочника'}:orig},
@@ -375,8 +402,9 @@ export default {
    groupRows(){return this.filtered.filter(r=>r.eligible)},
    found(){
      const words=norm(this.q).split(/\s+/),sup=this.sup;
-     return this.rows.filter(r=>(!this.active||!r.off)&&(!this.zero||!+r.value)&&(sup===''||(sup==='none'?this.supCan(r)&&this.supOf(r)==null:this.supOf(r)==sup))&&words.every(w=>r.search.includes(w)));
+     return this.rows.filter(r=>(!this.active||!r.off)&&(!this.zero||!+r.value)&&(!this.cond||this.isCond(r))&&(sup===''||(sup==='none'?this.supCan(r)&&this.supOf(r)==null:this.supOf(r)==sup))&&words.every(w=>r.search.includes(w)));
    },
+   condCount(){return this.rows.filter(r=>this.isCond(r)).length;},
    supList(){return supplierList().filter(s=>+s.active!==0);},
    supRows(){return this.filtered.filter(r=>this.supCan(r));},
    canSup(){return can('catalog','purchase');},
@@ -393,6 +421,6 @@ export default {
      return [...result.values()];
    }
  },
- watch:{q(){this.page=0;},active(){this.page=0;},zero(){this.page=0;},sup(){this.page=0;},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
+ watch:{q(){this.page=0;},active(){this.page=0;},zero(){this.page=0;},cond(){this.page=0;},sup(){this.page=0;},pages(n){this.page=Math.max(0,Math.min(n-1,this.page));}},
 };
 

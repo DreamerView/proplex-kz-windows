@@ -284,6 +284,8 @@ export const api = {
   unifiedPriceApply: (data) => request('POST', '/prices/unified/apply', data),
   priceRules: () => request('GET', '/prices/rules'),
   setPriceRules: (data) => request('POST', '/prices/rules', data),
+  priceMarks: () => request('GET', '/prices/marks'),
+  confirmPriceMarks: (keys, confirmed = true) => request('POST', '/prices/marks', { keys, confirmed }),
   pricesImport: (data) => request('POST', '/prices/import', data),
   pricesParse: (data) => request('POST', '/prices/parse', data),
   pricesSupplier: (data) => request('POST', '/prices/supplier', data),

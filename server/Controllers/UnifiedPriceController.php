@@ -131,6 +131,24 @@ final class UnifiedPriceController
         return $out;
     }
 
+    /** Условные цены из выбранных: ключ → число, которое считается условным. */
+    private static function marked(array $keys): array
+    {
+        $out=[];
+        foreach (array_chunk(array_values($keys),500) as $chunk) {
+            $q=Database::pdo()->prepare('SELECT price_key, price FROM '.Database::table('price_marks').' WHERE confirmed = 0 AND price_key IN ('.implode(',',array_fill(0,count($chunk),'?')).')');
+            $q->execute($chunk);
+            foreach ($q->fetchAll() as $r) $out[$r['price_key']]=(float)$r['price'];
+        }
+        return $out;
+    }
+
+    private static function confirm(array $keys, int $on): void
+    {
+        foreach (array_chunk($keys,500) as $chunk)
+            Database::pdo()->prepare('UPDATE '.Database::table('price_marks').' SET confirmed = '.$on.' WHERE price_key IN ('.implode(',',array_fill(0,count($chunk),'?')).')')->execute($chunk);
+    }
+
     /** Export current filtered rows as one sortable sheet; only an explicit internal export includes existing prices. */
     public static function export(Request $r): array
     {
@@ -153,7 +171,7 @@ final class UnifiedPriceController
             if ($rec['unit']!==($v['unit']??null) || $rec['currency']!==($v['currency']??null))
                 throw new HttpException('Единица или валюта изменились. Обновите прайс.',409);
             $cells[]=$rec['unit']; $cells[]=$rec['currency'];
-            $sig=self::signature(['export',$key,$rec['fingerprint'],$cells]);
+            $sig=self::signature([$internal?'export':'export-supplier',$key,$rec['fingerprint'],$cells]);
             $price=$internal && $rec['value']!==null ? $rec['value']/$rec['scale'] : null;
             $out[]=[...$cells,['v'=>$price,'s'=>'entry'],$key.':'.$sig];
         }
@@ -217,7 +235,7 @@ final class UnifiedPriceController
             $get=fn($c)=>trim((string)($row[$map[$c]]??''));
             $raw=$get('Цена'); $token=$get('Код строки');
             if ($raw==='') { if ($token!=='') $blanks++; continue; }
-            if (!preg_match('/^([a-z_]+:[1-9][0-9]{0,9}:[a-z_]+):([a-f0-9]{64})$/D',$token,$m)) {
+            if (!preg_match('/^([a-z_]+:[1-9][0-9]{0,9}:[a-z0-9_]+):([a-f0-9]{64})$/D',$token,$m)) {
                 $errors[]=['row'=>$line,'sku'=>$get('Артикул'),'reason'=>'Нет кода строки. Не изменяйте код в бланке.']; continue;
             }
             $key=$m[1];
@@ -226,19 +244,24 @@ final class UnifiedPriceController
             $entries[]=['key'=>$key,'sig'=>$m[2],'row'=>$line,'raw'=>$raw,'cells'=>array_map($get,array_slice(self::HEAD,0,6))];
         }
         $data=self::load(array_keys($keys));
+        $marks=self::marked(array_keys($keys));
         $changes=[];
         foreach ($entries as $e) {
             $key=$e['key']; $cells=$e['cells']; $rec=self::record($key,$data);
             $bad=fn($reason)=>['row'=>$e['row'],'sku'=>$cells[2],'reason'=>$reason];
             if ($keys[$key]>1) { $errors[]=$bad('Дублирующийся код строки — обе строки пропущены'); continue; }
-            if (!$rec || !hash_equals(self::signature(['export',$key,$rec['fingerprint'],$cells]),$e['sig'])) {
+            // Бланк поставщика уходит с пустой ценой: любое число в нём вписал человек
+            $supplier=$rec && hash_equals(self::signature(['export-supplier',$key,$rec['fingerprint'],$cells]),$e['sig']);
+            if (!$rec || (!$supplier && !hash_equals(self::signature(['export',$key,$rec['fingerprint'],$cells]),$e['sig']))) {
                 $errors[]=$bad('Позиция или её описание изменились, либо бланк другой компании. Выгрузите снова.'); continue;
             }
             try { $new=self::price($e['raw'],$rec['scale']); } catch(HttpException $ex) { $errors[]=$bad($ex->getMessage()); continue; }
             $old=$rec['value'];
-            if ($new===$old) { $same++; continue; }
+            // Поставщик назвал то же число, что стояло условно, — это уже его цена: пометку надо снять
+            $confirm=$new===$old && $supplier && isset($marks[$key]) && $marks[$key]===$old;
+            if ($new===$old && !$confirm) { $same++; continue; }
             $changes[]=['key'=>$key,'row'=>$e['row'],'group'=>$cells[0],'subgroup'=>$cells[1],'sku'=>$cells[2],'name'=>$cells[3],
-                'unit'=>$rec['unit'],'currency'=>$rec['currency'],'old'=>$old===null?null:$old/$rec['scale'],'new'=>$new/$rec['scale'],
+                'unit'=>$rec['unit'],'currency'=>$rec['currency'],'old'=>$old===null?null:$old/$rec['scale'],'new'=>$new/$rec['scale'],'confirm'=>$confirm,
                 'token'=>self::signature(['apply',$key,$rec['fingerprint'],$old,$new])];
         }
         return ['data'=>['changes'=>$changes,'blank'=>$blanks,'same'=>$same,'errors'=>$errors]];
@@ -275,6 +298,8 @@ final class UnifiedPriceController
                 }
                 $log[$t][$id][$f]=[$rec['value'],$new];
             }
+            // Цена не изменилась, но подтверждена поставщиком
+            self::confirm(array_keys(array_filter($selected,fn($v,$k)=>self::record($k,$data)['value']===self::price((string)$v['new'],self::record($k,$data)['scale']),ARRAY_FILTER_USE_BOTH)),1);
             $n=count($prepared);
             $audit=Audit::log('unified_prices',null,'import','Единый прайс: обновлено цен — '.$n,$log);
             if (!$audit) throw new HttpException('Не удалось записать историю. Цены не изменены.',500);
@@ -305,6 +330,7 @@ final class UnifiedPriceController
                 $pdo->prepare('UPDATE '.Database::table($t)." SET `$f` = ? WHERE id = ?")->execute([$pair[0],$id]);
                 if ($t==='reinf_catalog') $pdo->prepare('UPDATE '.Database::table('articles').' SET price = ? WHERE reinf_cat_id = ?')->execute([$pair[0],$id]);
             }
+            self::confirm(array_keys(array_filter($keys,fn($pair)=>$pair[0]!==null && (float)$pair[0]===(float)$pair[1])),0);
             $pdo->prepare('UPDATE '.Database::table('audit').' SET undone=1 WHERE id=?')->execute([$auditId]);
             if (!Audit::log('unified_prices',null,'undo','Отменена загрузка единого прайса',$changes)) throw new HttpException('Не удалось записать историю',500);
             $pdo->commit();

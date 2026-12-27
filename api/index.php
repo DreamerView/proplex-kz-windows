@@ -133,6 +133,8 @@ $router->add('POST', '/prices/unified/preview', UnifiedPriceController::preview(
 $router->add('POST', '/prices/unified/apply', UnifiedPriceController::apply(...), 'catalog');
 $router->add('GET', '/prices/rules', PriceController::rules(...), 'catalog');
 $router->add('POST', '/prices/rules', PriceController::setRules(...), 'catalog');
+$router->add('GET', '/prices/marks', PriceController::marks(...), 'catalog');
+$router->add('POST', '/prices/marks', PriceController::confirmMarks(...), 'catalog');
 $router->add('GET', '/prices/export', PriceController::export(...), 'catalog');
 $router->add('POST', '/prices/import', PriceController::import(...), 'catalog');
 $router->add('POST', '/prices/parse', PriceController::parse(...), 'catalog');

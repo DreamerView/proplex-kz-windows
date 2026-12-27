@@ -48,7 +48,7 @@ export default {
          <tbody><tr v-for="r in shown" :key="r.key" :class="{'upr-warn':r.new===0||r.old>0&&Math.abs(r.new/r.old-1)>.3}">
           <td><input type="checkbox" :checked="picked.has(r.key)" :aria-label="'Обновить '+r.name" @change="toggle(r.key,$event.target.checked)" :disabled="busy"></td>
           <td><b>{{r.sku||'—'}}</b><small>{{r.group}} · {{r.subgroup}}</small></td>
-          <td>{{r.name}}</td><td>{{r.unit}}</td><td class="upr-num">{{fmt(r.old)}} {{r.currency}}</td><td class="upr-num"><b>{{fmt(r.new)}} {{r.currency}}</b><small v-if="r.new===0">Нулевая цена</small></td>
+          <td>{{r.name}}</td><td>{{r.unit}}</td><td class="upr-num">{{fmt(r.old)}} {{r.currency}}</td><td class="upr-num"><b>{{fmt(r.new)}} {{r.currency}}</b><small v-if="r.new===0">Нулевая цена</small><small v-else-if="r.confirm">Цена подтверждена</small></td>
          </tr></tbody></table>
       </div>
       <div v-if="pages>1&&!onlyErrors" class="upr-paging"><button class="btn btn--xs" :disabled="page===0" @click="page--">‹</button>{{page+1}} / {{pages}}<button class="btn btn--xs" :disabled="page+1===pages" @click="page++">›</button></div>

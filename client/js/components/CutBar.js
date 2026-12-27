@@ -120,24 +120,68 @@ export default {
         <span v-if="tiny.length" class="cbar__tiny">короткие по порядку: {{ tiny.join(' · ') }} мм</span>
       </div>
       <div v-else class="cbar__labels">
-        <span v-if="layout.pieces.some(p=>p.len/whip<0.095)" style="position:absolute;left:0;top:0;font-size:11px;line-height:1.3;color:#123;background:#fff;padding:1px 3px;z-index:2;max-width:100%;overflow:auto;white-space:nowrap">{{shortCuts}}</span>
-        <span v-for="(p, i) in layout.pieces" :key="i" class="cbar__lbl" :style="{ left: pct(p.x), width: pct(p.len) }"
-              :title="[p.markList || shown(p), p.label, p.len + ' мм', 'рез ' + angleText(p.angle)].filter(Boolean).join(' · ')">
-          <b v-if="p.len/whip>=0.095">{{p.len}}</b><small v-if="!print && p.len/whip>=0.18" style="display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ [shown(p) || (p.markList ? 'разные окна' : ''), !hideAngle && p.angle !== 45 && p.angle !== '45' ? angleText(p.angle) : ''].filter(Boolean).join(' · ') }}</small>
+        <span v-for="(l, i) in compactLabels" :key="i" class="cbar__lbl cbar__piece"
+              :class="{ 'cbar__lbl--free': l.free, 'is-remnant': l.free && bar.remnant, 'is-vert': l.vertical }"
+              :style="{ left: pct(l.x), width: pct(l.len) }" :title="l.title">
+          <b v-if="l.number">{{ l.number }}</b>
+          <small v-else-if="l.index">№{{ l.index }}</small>
+          <small v-if="l.caption">{{ l.caption }}</small>
         </span>
-        <span v-if="layout.free > 0" class="cbar__lbl cbar__lbl--free" :class="{ 'is-remnant': bar.remnant }" :style="{ left: pct(layout.end), width: pct(layout.free) }"
-              :title="bar.remnant ? 'Деловой остаток — на склад' : 'Отход'">
-          <b v-if="layout.free/whip>=0.095">{{ Math.round(bar.free) }}</b><small v-if="layout.free/whip>=0.18">{{ bar.remnant ? 'деловой остаток' : 'отход' }}</small>
+      </div>
+      <div v-if="!big && notes.length" class="cbar-notes" aria-label="Отрезки слева направо">
+        <span v-for="n in notes" :key="n.start">
+          <strong>{{ n.free ? n.description : '№' + n.start + (n.end > n.start ? '–' + n.end : '') }}</strong> <b>{{ n.text }} мм</b><template v-if="!n.free && n.description"> · {{ n.description }}</template>
         </span>
       </div>
     </div>
   `,
-  data: () => ({ id: 'cb' + (++seq) }),
+  data: () => ({ id: 'cb' + (++seq), barWidth: 0 }),
+  mounted() {
+    if (this.big) return;
+    this.barWidth = this.$el.clientWidth;
+    if (typeof ResizeObserver === 'undefined') return;
+    this.observer = new ResizeObserver(([entry]) => { this.barWidth = Math.floor(entry.contentRect.width); });
+    this.observer.observe(this.$el);
+  },
+  beforeUnmount() { this.observer?.disconnect(); },
   computed: {
-    shortCuts(){
-      const sizes=new Map();
-      for(const p of this.layout.pieces)if(p.len/this.whip<0.095)sizes.set(p.len,(sizes.get(p.len)||0)+1);
-      return [...sizes].map(([mm,n])=>n+' × '+mm+' мм').join(' · ');
+    // У двух хлыстов одной длины может быть совершенно разная ширина на экране.
+    compactLabels() {
+      const fit = (x, len, text, description, short, free = false) => {
+        const room = this.barWidth * len / this.whip - 5;
+        const horizontal = room >= text.length * 8;
+        const vertical = !horizontal && room >= 10 && text.length * 7 <= 26;
+        const number = horizontal || vertical ? text : '';
+        const caption = horizontal ? [description, short].find(s => s && s.length * 6 - (s.match(/[ .·]/g)?.length || 0) * 2 <= room) : '';
+        return { x, len, free, text, description, number, caption, vertical,
+          note: !number || (!!description && !caption), title: [text + ' мм', description].filter(Boolean).join(' · ') };
+      };
+      const out = this.layout.pieces.map((p, i) => {
+        const mark = String(this.shown(p) || p.markList || '').trim();
+        const label = String(p.label || '');
+        const suffix = !!mark && (label === mark || label.endsWith(' ' + mark));
+        const angle = !this.hideAngle && p.angle != null ? this.angleText(p.angle) : '';
+        const description = [suffix || (mark === '—' && label) ? '' : mark, label, angle].filter(Boolean).join(' · ');
+        // В быстром расчёте метка часто повторяет конец названия («Штапик гор.» → «гор.»).
+        const short = suffix ? [elVariants(mark).at(-1), angle].filter(Boolean).join(' · ') : '';
+        const item = fit(p.x, p.len, String(p.len), description, short);
+        if (!item.number && this.barWidth * p.len / this.whip >= 11 + String(i + 1).length * 6) item.index = i + 1;
+        return item;
+      });
+      const { end, free } = this.layout;
+      if (free > 0) out.push(fit(end, free, String(this.bar.free ?? Math.round(free * 10) / 10), this.bar.remnant ? 'Деловой остаток' : 'Отход', this.bar.remnant ? 'остаток' : '', true));
+      return out;
+    },
+    // Позиция — номер реза на данном хлысте. Объединяем только соседние одинаковые детали.
+    notes() {
+      const out = [];
+      this.compactLabels.forEach((l, i) => {
+        if (!l.note) return;
+        const last = out[out.length - 1];
+        if (!l.free && last && last.end === i && last.text === l.text && last.description === l.description) last.end++;
+        else out.push({ start: i + 1, end: i + 1, text: l.text, description: l.description, free: l.free });
+      });
+      return out;
     },
     tEnd() { return this.trimEnd ?? this.trim; },
     /** Низкий хлыст: подписи в одну строку. */

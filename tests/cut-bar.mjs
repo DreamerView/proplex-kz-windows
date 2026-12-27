@@ -6,7 +6,7 @@ import CutBar from '../client/js/components/CutBar.js';
 /** Вычисляемые поля компонента без Vue: каждое считается от уже посчитанных. */
 function bar(props) {
   const ctx = { compact: false, print: false, big: true, hideAngle: false, markText: null, trimEnd: null, kerf: 4, trim: 10, ...props, ...CutBar.methods };
-  for (const k of ['tEnd', 'low', 'layout', 'bigFs', 'bigLabels', 'tiny']) Object.defineProperty(ctx, k, { get: () => CutBar.computed[k].call(ctx), configurable: true });
+  for (const k of ['tEnd', 'low', 'layout', 'bigFs', 'bigLabels', 'tiny', 'compactLabels', 'notes']) Object.defineProperty(ctx, k, { get: () => CutBar.computed[k].call(ctx), configurable: true });
   return ctx;
 }
 const pieces = [3306, 620, 180, 96, 60, 45, 45].map((len, i) => ({ len, angle: 45, mark: '0004/' + (i + 1), label: 'Рама верх' }));
@@ -37,3 +37,45 @@ assert.equal(high.low, false);
 assert.deepEqual(high.tiny, []);
 assert.equal(high.bigLabels[0].lines.length, 2);
 console.log('Cut bar OK: low bar one-line labels, every length shown, tall bar unchanged');
+
+// Быстрый расчёт: раньше любые отрезки короче 9,5% хлыста оставались без числа.
+const door = [
+  { len: 468, label: 'Импост в створке', mark: 'в створке', angle: 90 },
+  { len: 463, label: 'Штапик гор.', mark: 'гор.', angle: 45 },
+  { len: 443, label: 'Арм. створки', mark: 'Арм. створки', angle: 90 },
+];
+const quick = (pieces, barWidth, opts = {}) => bar({ big: false, compact: true, barWidth, whip, bar: { pieces, remnant: true }, ...opts });
+const wide = quick(door, 1325);
+assert.deepEqual(wide.compactLabels.slice(0, 3).map(l => l.number), ['468', '463', '443']);
+assert.ok(wide.compactLabels.every(l => l.caption));
+assert.deepEqual(wide.notes, []);
+const small = quick(door, 310);
+assert.ok(small.compactLabels.slice(0, 3).every(l => l.number && l.vertical));
+assert.deepEqual(small.notes.map(n => n.start), [1, 2, 3]);
+assert.match(small.notes[0].description, /Импост в створке · 90°/);
+assert.deepEqual(wide.layout, small.layout);
+const short = { len: 45.5, label: 'Закладная', angle: '90/45', mark: 'А' };
+const seq = [door[0], short, short, { ...short, mark: 'Б' }, short];
+const narrow = quick(seq, 320);
+assert.deepEqual(narrow.notes.map(n => [n.start, n.end]), [[1,1], [2,3], [4,4], [5,5]]);
+assert.equal(narrow.notes[1].text, '45.5');
+assert.equal(narrow.notes[1].description, 'А · Закладная · 90°/45°');
+assert.match(narrow.notes[2].description, /^Б /);
+const repeated = quick(Array(100).fill(short), 310);
+assert.equal(repeated.notes[0].end, 100);
+for (const remnant of [true,false]) {
+  const q = quick([], 300, {bar: {pieces:[{len: 6431, angle:45}], free:45, remnant}});
+  assert.equal(q.notes.length, 1);
+  assert.equal(q.notes[0].free, true);
+  assert.equal(q.notes[0].text, '45');
+  assert.equal(q.notes[0].description, remnant ? 'Деловой остаток' : 'Отход');
+}
+for (const width of [0, 190, 310, 390, 740, 1024, 1325, 2400]) {
+  const q = quick(seq, width);
+  q.compactLabels.forEach((l, i) => {
+    const n = q.notes.find(n => n.start <= i+1 && n.end >= i+1);
+    assert.ok(l.number === l.text || n?.text === l.text);
+    assert.ok(l.caption || n?.description === l.description);
+  });
+}
+console.log('Quick cut OK: compact lengths, labels, positions, remainders and repeated cuts');

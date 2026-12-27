@@ -46,7 +46,7 @@ export function realParts(geo,cuts,extras,code) {
 }
 // Каждый примитив — параллелепипед. Полые профили состоят из стенок,
 // а не из сплошного бруска; разнос деталей контролируется только видом.
-export function scene(id, {explode=0, through='v', joint='4001', profiles={}}={}) {
+export function scene(id, {explode=0, through='v', joint='4001', profiles={}, member=null}={}) {
   const boxes=[],e=Math.max(0,Math.min(1,Number(explode)||0));
   const box=(key,x,y,z,w,d,h,dx=0,dy=0,dz=0)=>boxes.push({key,x:x+dx*e,y:y+dy*e,z:z+dz*e,w,d,h});
   const back=profiles.post?profiles.post.depth*.56:44;
@@ -54,6 +54,10 @@ export function scene(id, {explode=0, through='v', joint='4001', profiles={}}={}
     const spec=profiles[key];
     if(spec && dir!=='d'){
       const scale=(dir==='v'?w:h)/spec.width;
+      if(member){
+        const q=member(spec,x+dx*e,y+dy*e,z+dz*e,dir==='v'?h:w,.56);
+        if(q){boxes.push(q);return}
+      }
       for(const wall of walls(spec)){
         const u=wall.x*scale,v=wall.y*scale,b=wall.w*scale,r=wall.d*scale;
         if(dir==='v')box(key,x+u,y+v,z,b,r,h,dx,dy,dz);

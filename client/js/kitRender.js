@@ -1,3 +1,4 @@
+import {sectionFor,sectionList,sectionModel} from './kitSections.js';
 import {chapters,geometry,ease,clamp,layers} from './kitMotion.js';
 const colors={post:0xb3bdc6,rail:0xbac5cd,steel:0x728598,glass:0x86cbe1,metal:0xb0bdc8,cap:0x899cac,press:0xd1d8df,seal:0x202834,thermal:0x394854,rubber:0x17202c,bolt:0xdce4ed,spacer:0xd6dce0,plastic:0xf6f8fc,bead:0xf7fafc,hinge:0xb8c0cd,dark:0x3d5061,block:0x236b78,building:0x9e9d9a,bracket:0xabb8bd,membrane:0x314052,joint:0xcaab79,sleeve:0x8493a4,screw:0x617481,iso:0x516b79,socket:0x192e40,insert:0x4a6778,drain:0x009ec9,water:0xd5ffff,weld:0x06e5dd,pin:0x209ab0};
 const pool=new WeakMap();
@@ -24,12 +25,24 @@ function drawModel(ctx,g,focus,light,rot){
    faces.push({pts,color,key,cut,glass:key==='glass',dep:pts.reduce((s,a)=>s+a[2],0)/pts.length,round:q.round});
   }
   if(q.rings){
-   let caps=[];
+   const front=[],rear=[];
+   const point=([j,k],end)=>{
+    if(q.miterCut){
+     const [side,shift]=q.miterCut,u=(end?dx:k)+shift;
+     return side?p(u,j,k):p(k,j,u);
+    }
+    return q.vertical?p(x+j,y+k,z+(end?dz:0)):p(x+(end?dx:0),y+j,z+k);
+   };
    for(const ring of q.rings){
-    const a=ring.map(([j,k])=>p(x,j,k)),b=ring.map(([j,k])=>p(x+dx,j,k));caps.push(b);
-    a.forEach((u,i)=>{const n=(i+1)%a.length;let [j,k]=ring[i],[l,m]=ring[n];face([u,a[n],b[n],b[i]],.57+.3*Math.abs(l-j)/Math.hypot(l-j,m-k))});
+    const a=ring.map(u=>point(u,false)),b=ring.map(u=>point(u,true));front.push(b);rear.push(a);
+    a.forEach((u,i)=>{
+     const n=(i+1)%a.length,[j,k]=ring[i],[l,m]=ring[n],d=Math.hypot(l-j,m-k);
+     if(d>1e-8)face([u,a[n],b[n],b[i]],.56+.36*Math.abs(l-j)/d);
+    });
    }
-   faces.push({pts:caps.flat(),rings:caps,color:[244,248,250],key,cut:true});continue;
+   const col=key==='thermal'?[43,231,211]:key==='steel'?[170,196,216]:key===focus?[244-130*light,249,251]:[244,248,250];
+   for(const rings of [front,rear])faces.push({pts:rings.flat(),rings,color:col,key,cut:true});
+   continue;
   }
   if(q.round){
    const end=[];
@@ -105,11 +118,25 @@ function drawModel(ctx,g,focus,light,rot){
  }
  for(const f of faces.filter(x=>x.glass).sort((a,b)=>b.dep-a.dep))scan(f);
  ctx.putImageData(img,left,0);
+ if(g.section&&Math.abs(g.yaw+rot+90)<.01&&Math.abs(g.pitch)<.01){
+  const scale=1600/W,fmt=n=>String(n).replace('.',',');
+  const x=(X*S+cx+left)*scale,y=(Y*S+cy)*scale,r=x+(R-X)*S*scale*((g.section.body||g.section.W)/g.section.W),b=(B*S+cy)*scale;
+  ctx.save();ctx.strokeStyle='#a1faf4';ctx.lineWidth=2;ctx.font='600 25px "Segoe UI", Arial, sans-serif';ctx.textAlign='center';ctx.fillStyle='#cafffa';
+  const line=(u,v,i,j)=>{ctx.moveTo(u,v);ctx.lineTo(i,j)};
+  ctx.beginPath();
+  for(const i of [x,r]){line(i,b+7,i,b+48);line(i-6,b+43,i+6,b+31)}
+  line(x,b+37,r,b+37);
+  for(const i of [y,b]){line(x-7,i,x-48,i);line(x-43,i+6,x-31,i-6)}
+  line(x-37,y,x-37,b);ctx.stroke();
+  ctx.fillText(fmt(g.section.body||g.section.W)+' мм',(x+r)/2,b+70);
+  ctx.translate(x-50,(y+b)/2);ctx.rotate(-Math.PI/2);ctx.fillText(fmt(g.section.H)+' мм',0,0);ctx.restore()
+ }
 }
 const pad=n=>String(n).padStart(2,'0');
 export function render(ctx,id,s,t,manual,rot=0){
- const [name,title,desc,focus]=chapters[id],W=ctx.canvas.width,H=ctx.canvas.height;
- const g=geometry(id,s,t,manual),light=manual==null?ease((t-.25)/.13)*(1-ease((t-.66)/.21)):.85;
+ const item=id==='section'?sectionFor(s.section):null;
+ const [name,title,desc,focus]=item?['Сечение',item.name.split(' · ')[0],item.sku,'']:chapters[id],W=ctx.canvas.width,H=ctx.canvas.height;
+ const g=item?sectionModel(item,manual??ease((t-.10)/.58)):geometry(id,s,t,manual),light=manual==null?ease((t-.25)/.13)*(1-ease((t-.66)/.21)):.85;
  ctx.save();ctx.setTransform(W/1600,0,0,H/900,0,0);
  let bg=ctx.createRadialGradient(1140,324,20,1100,365,1200);
  bg.addColorStop(0,'#869fac');bg.addColorStop(.47,'#495f73');bg.addColorStop(1,'#192536');ctx.fillStyle=bg;ctx.fillRect(0,0,1600,900);
@@ -131,6 +158,23 @@ export function render(ctx,id,s,t,manual,rot=0){
  ctx.fillStyle=mint;ctx.fillRect(85,66,5,28);
  text('WINPROPLEX',106,89,25,700);text('KIT',278,89,25,400,mint);
  const number=Object.keys(chapters).indexOf(id)+1;
+ if(item){
+  const fmt=n=>String(n).replace('.',',');
+  text('СЕЧЕНИЕ   '+pad(s.filmNumber||item.number)+'   /   '+(s.filmTotal||sectionList.length),1302,88,20,600,'#e2f0f7');
+  text((s.fromOrder?'ИЗДЕЛИЕ    /    ':'')+item.series.toUpperCase()+'    /    '+(item.key==='metal'?'АЛЮМИНИЙ':item.key==='steel'?'СТАЛЬ':'ПВХ'),86,222,23,600,mint);
+  const first=title.length>18?title.lastIndexOf(' '):-1;
+  text(first<0?title:title.slice(0,first),82,306,60,700,'white',583);
+  if(first>=0)text(title.slice(first+1),82,372,60,700,'white',583);
+  text(item.sku,85,first<0?379:441,43,500,'#e6f0f6');
+  let note=item.body?'Выступ показан по пропорциям чертежа':item.thermal.length?'Бирюзовым выделены термовставки':item.sku==='207'?'Полки 23 и 25 мм':item.name.split(' · ')[1]||'';
+  text(note,86,505,26,400,muted,580);
+  ctx.fillStyle='#c9ecff56';ctx.fillRect(86,555,560,1.5);ctx.fillStyle=mint;ctx.fillRect(86,554,70+65*ease(t),3);
+  text(item.body?'Корпус без выступа':item.estimated?'Габарит по базе профилей':'Габарит сечения',86,607,24,400,muted);
+  text(fmt(item.body||item.W)+' × '+fmt(item.H)+' мм',83,680,56,600,'white',559);
+  text('Каталог '+item.series+'    /    PDF, стр. '+item.page,86,790,23,600,'#d8e5ef');
+  text(item.draft?'Версия 03 для согласования. Контур оцифрован.':'Контур оцифрован по чертежу. Для изготовления нужен оригинал.',86,828,19,400,dim,652);
+  ctx.fillStyle=mint;ctx.fillRect(0,896,t*1600,4);ctx.restore();return
+ }
  text('УЗЕЛ   '+pad(number)+'    /    '+Object.keys(chapters).length,1355,88,20,600,'#e2f0f7');
  const group=id==='glass'?'ОСТЕКЛЕНИЕ':number>=20?'ПВХ':number>=17?'АЛЮМИНИЙ':'ФАСАД';
  text(group+'     /     '+name.toUpperCase(),86,237,21,600,mint,595);
@@ -149,11 +193,15 @@ export function render(ctx,id,s,t,manual,rot=0){
    const p=['rail','intersection','support','drainage'].includes(id)?s.rail:s.post;
    if(id==='intersection'){a=s.joint?.sku||'—';al='Соединитель';b=p?.sku||'—';bl='Ригель'}
    else if(id==='assembly'){b=String(s.bars||'—');bl='Участков каркаса'}
-   else{a=p?.sku||'—';al='Профиль';b=p?p.width+' × '+p.depth+' мм':'—';bl='Габарит сечения'}
+   else{a=p?.sku||'—';al='Профиль';b=p?p.width+' × '+(p.body||p.depth)+' мм':'—';bl=p?.body?'Корпус без выступа':'Габарит сечения'}
  }else if(['pvc','steel','weld','mullion'].includes(id)){b=s.frame||'—';bl='Рама'}
- if(id==='glazing'&&(s.cap||s.press)){al='Прижим';a=s.press||'—';bl='Крышка';b=s.cap||'—'}
+ if(id==='glazing'&&sectionFor(s.press)&&sectionFor(s.cap)){al='Прижим';a=s.press||'—';bl='Крышка';b=s.cap||'—'}
  if(id==='seal'&&s.seal){b=s.seal;bl='Уплотнитель ригеля'}
  if(id==='glass'&&s.glassW>0&&s.glassH>0)text('Размер стеклопакета    '+s.glassW+' × '+s.glassH+' мм',86,730,23,500,muted);
+ if(['pvc','steel','weld','mullion','threshold','thermal'].includes(id)&&g.model){
+  a=g.model;al=id==='mullion'?'Импост':'Профиль';
+  const q=sectionFor(g.model);if(q){bl='Габарит сечения';b=q.W+' × '+q.H+' мм'}
+ }
  const reveal=ease((t-.1)/.22);
  ctx.globalAlpha=.38+.62*reveal;
  ctx.fillStyle='#c9ecff56';ctx.fillRect(86,579,560,1.5);ctx.fillStyle=mint;ctx.fillRect(86,578,60+65*reveal,3);
@@ -161,9 +209,15 @@ export function render(ctx,id,s,t,manual,rot=0){
   const x=86+i*292;text(label,x,624,23,400,muted,265);text(val,x,677+8*(1-reveal),36,600,'white',252)
  }
  ctx.globalAlpha=1;
- let extra=g.model&&(![s.frame,s.joint?.sku].includes(g.model))?'   ·   Пример '+g.model:'';
+ let extra=g.model&&!([s.frame,s.joint?.sku,...s.skus||[]].includes(g.model))?'   ·   Пример '+g.model:'';
+ const mq=[s.post?.sku,s.rail?.sku,s.press,s.cap].some(x=>x?.startsWith('MQ-MK50'));
+ if(s.facade&&!s.rail&&!s.post&&id!=='glass')extra='   ·   Пример D’oro GF50';
  if(['glass','bead','glazing','seal'].includes(id)&&(!s.formula||!s.mm||layers(s).join('-')!==s.formula))extra+='   ·   Слои условные';
- if(!s.demo&&s.facade&&(!s.post||!s.rail)&&id!=='glass')extra+='   ·   Типовой профиль';
+ if(!s.demo&&s.facade&&!!s.post!==!!s.rail&&id!=='glass')extra+='   ·   Неполные данные, пример GF50';
+ if(id==='steel')extra+='   ·   Вкладыш 207, 31,5 × 23 / 25 мм';
+ if(id==='glazing'&&(!sectionFor(s.press)||!sectionFor(s.cap)))extra='   ·   Пример прижима и крышки GF50';
+ if(mq&&id!=='glass')extra='   ·   MQ-MK50, версия 03 для согласования'+(!s.post||!s.rail?' · Пример':'');
+ if(s.skus?.some(k=>sectionFor(k)?.draft)&&!mq&&id!=='glass')extra+=' · Каталог 03 для согласования';
  text((s.demo?'Демонстрация':s.scope||'Изделие')+'    /    '+(s.sys||'WinProplex'),86,796,23,600,'#d8e5ef',720);
  text('Схема узла без монтажных размеров'+extra,86,832,20,400,dim,1020);
  ctx.fillStyle='#e0fbff22';ctx.fillRect(0,896,1600,4);ctx.fillStyle=mint;ctx.fillRect(0,896,t*1600,4);

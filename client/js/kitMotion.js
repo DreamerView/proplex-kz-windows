@@ -2,8 +2,8 @@
 import {scene,realParts} from './facadeWorkshop.js';
 import {profileSpec,walls} from './facadeSections.js';
 import {jointDetail,jointScene} from './facadeJoints.js';
-import {caps,presses,glassRow,adjacentBars} from './facadeGlazing.js';
-import {proplex} from './proplex.js';
+import {presses,glassRow,adjacentBars} from './facadeGlazing.js';
+import {sectionFor,remap,facadeMember,mqSpec} from './kitSections.js';
 
 export const chapters={
  glass:['Стеклопакет','Стёкла и камеры','Дистанционная рамка отделяет стёкла друг от друга.','spacer'],
@@ -46,10 +46,12 @@ export function snapshot({geo,sys,c,cuts,cell,facade,door}){
  const accessory=(field,fallback)=>horizontal.length?one([...new Set(horizontal.map(b=>b[field]).filter(Boolean))]):one(fallback);
  const cap=accessory('cap_sku',p.cap),press=accessory('press_sku',p.press);
  const seal=sys?.code==='GF50-STD'?glassRow(one(depths))?.rail:'';
- const post=profileSpec(sys?.code,'post',one(nearby('v'))||one(p.post)),rail=profileSpec(sys?.code,'rail',one(nearby('h'))||one(p.rail));
+ const postId=one(nearby('v'))||one(p.post),railId=one(nearby('h'))||one(p.rail);
+ const post=profileSpec(sys?.code,'post',postId)||mqSpec(postId,'post'),rail=profileSpec(sys?.code,'rail',railId)||mqSpec(railId,'rail');
  const joint=p.joint.length?jointDetail(rail?.sku,c.extras.gf50_joint):null;
  const frame=one([...new Set((cuts||[]).filter(x=>x.role==='frame').map(x=>x.sku).filter(Boolean))]);
- return {cap,press,seal,glassOnly:c.item==='glass',w:+c.width,h:+c.height,sys:sys?.name||'',frame,post,rail,joint,facade,door,pvc:sys?.material==='pvc',
+ const skus=[...new Set([post?.sku,rail?.sku,press,cap,frame,...(cuts||[]).map(x=>x.sku)].map(x=>sectionFor(x)?.sku).filter(Boolean))];
+ return {cap,press,seal,skus,glassOnly:c.item==='glass',w:+c.width,h:+c.height,sys:sys?.name||'',frame,post,rail,joint,facade,door,pvc:sys?.material==='pvc',
    formula:one(forms),mm:one(depths)||0,depths:depths.join(' / '),count:gs.length,scope:cell?'Ячейка':'Изделие',selected:cell?.path,
    bars:geo?.facade_bars?.length||0,glassW:gs.length===1?+gs[0].w:0,glassH:gs.length===1?+gs[0].h:0};
 }
@@ -64,6 +66,7 @@ export function choose(s,prev){
  if(s.cap!==prev.cap||s.press!==prev.press)return 'glazing';
  if(s.joint?.type!==prev.joint?.type)return 'intersection';
  for(const k of ['rail','post'])if(s[k]?.sku!==prev[k]?.sku)return k;
+ if(s.frame!==prev.frame&&s.pvc)return 'pvc';
  if(s.w!==prev.w||s.h!==prev.h||s.bars!==prev.bars)return s.facade?'assembly':s.door?(s.pvc?'pvcDoor':'door'):s.pvc?'sash':'glass';
  return '';
 }
@@ -74,9 +77,11 @@ export function geometry(id,s,t,manual){
  const tube=(key,x,y,z,w,d,h,k=2)=>{
   b(key,x,y,z,w,d,k);b(key,x,y,z+h-k,w,d,k);for(let a of [y,y+d-k])b(key,x,a,z+k,w,k,h-2*k)
  };
- const post=s.post||samplePost,rail=s.rail||sampleRail;
- const profile=(spec,x,y,z,len)=>{for(const a of walls(spec))spec.key==='post'?b('post',x+a.x,y+a.y,z,a.w,a.d,len):b('rail',x,y+a.y,z+a.x,len,a.d,a.w)};
+ const mq=[s.post?.sku,s.rail?.sku,s.press,s.cap].some(x=>x?.startsWith('MQ-MK50'));
+ const post=s.post||(mq?mqSpec('MQ-MK50100','post'):samplePost),rail=s.rail||(mq?mqSpec('MQ-MK5050','rail'):sampleRail);
+ const profile=(spec,x,y,z,len)=>{const part=facadeMember(spec,x,y,z,len);if(part){boxes.push(part);return}for(const a of walls(spec))spec.key==='post'?b('post',x+a.x,y+a.y,z,a.w,a.d,len):b('rail',x,y+a.y,z+a.x,len,a.d,a.w)};
  let yaw=-34,pitch=22,zoom=1,model='',space=0;
+ const options=(s.skus||[]).map(sectionFor).filter(Boolean);
  const pack=layers(s),mm=pack.reduce((v,n)=>v+n,0);
  function unit(x,Y,z,w,h,sign,gap=0){
   let y=Y;
@@ -97,7 +102,7 @@ export function geometry(id,s,t,manual){
   if(id==='glass'){
    const gap=e*12;unit(-76,0,0,152,140,1,gap);yaw=-55;pitch=19;
   }else{
-   const L=126,back=mm+7,cover=caps[s.cap]||16,plate=(presses[s.press]||10.6)-6.6;
+   const L=126,back=mm+7,plate=mq?2:(presses[s.press]||10.6)-6.6;
    profile(rail,-L,back-rail.nose,-25,L);
    for(let sign of [-1,1]){
     unit(-L,0,sign*(8+e*14),L,110,sign);
@@ -111,13 +116,10 @@ export function geometry(id,s,t,manual){
    const y=-7-plate-26*e;
    b('thermal',-L,-6-8*e,-3,L,mm+10,6);
    for(let i=0;i<mm;i+=5)b('thermal',-L,i-5-8*e,-5,L,1.4,10);
-   b('press',-L,y,-25,L,plate,50);
-   for(let sign of [-1,1]){
-    b('press',-L,y-4,sign>0?21:-24,L,4,3);
-    b('cap',-L,y-cover+2-e*24,sign>0?24:-26,L,cover-2,2);
-    b('cap',-L,y-4-e*24,sign>0?22:-24,L,2,2);
-   }
-   b('cap',-L,y-cover-e*24,-26,L,2,52);
+   const press=sectionFor(s.press)||sectionFor(mq?'MQ-MK50-YB-1':'GF50.6101.00'),cap=sectionFor(s.cap)||sectionFor(mq?'MQ-MK50-KG':'GF50.6203.XX');
+   const faceAt=-7-26*e;
+   b('press',-L,faceAt-press.H,-press.W/2,L,press.H,press.W,{sku:press.sku,rings:remap(press.rings,(u,v)=>[v,press.W-u])});
+   b('cap',-L,faceAt-6-cap.H-24*e,-cap.W/2,L,cap.H,cap.W,{sku:cap.sku,rings:remap(cap.rings,(u,v)=>[cap.H-v,cap.W-u])});
    for(const x of [-103,-38,-3]){
     b('bolt',x,y-4,-2,3,back-y+3,4);b('bolt',x-1,y-4,-4,5,4,8);
     for(let k=0;k<8;k++)b('bolt',x,back-k*2-1,-2.6,3,1,5.2)
@@ -127,83 +129,111 @@ export function geometry(id,s,t,manual){
  }else if(id==='post'||id==='rail'){
   const v=id==='post';profile(v?post:rail,0,0,0,122);yaw=v?-28-26*e:-60+24*e;pitch=v?48-22*e:20+15*e;
  }else if(id==='intersection'){
-  const detail=s.joint||jointDetail(rail.sku,'4001');
+  const detail=mq?null:s.joint||jointDetail(rail.sku,'4001');
   if(detail){
+   profile(post,-50,0,-54,108);profile(rail,86*e,0,-25,93);
    for(const q of jointScene({post,rail},detail,3)){
-    const delay=q.key==='rail'?1:q.key==='post'?0:q.key==='joint'?.27:.42;
+    if(q.key==='rail'||q.key==='post')continue;
+    const delay=q.key==='joint'?.27:.42;
     boxes.push({...q,x:q.x+86*e*delay});
    }
    yaw=-39;pitch=29;model=detail.sku;
-  }else boxes.push(...scene(id,{explode:e,profiles:{rail,post},joint:''}));
+  }else if(mq){
+   profile(post,-50,0,-85,170);profile(rail,75*e,0,-25,124);
+   b('joint',20*e,rail.depth-21.9-2,-22.8,30,21.9,45.6);
+   yaw=-39;pitch=29;
+  }else boxes.push(...scene(id,{explode:e,member:facadeMember,profiles:{rail,post},joint:''}));
  }else if(id==='thermal'){
   yaw=-58;pitch=22;
-  tube('metal',0,0,0,112,21,55);tube('metal',0,42+30*e,0,112,23,55);
-  for(const z of [9,42]){
-   b('thermal',0,19+15*e,z,112,25,3);
-   for(const y of [18,42])b('thermal',0,y+15*e,z-2,112,3,7)
+  const item=(s.skus||[]).map(sectionFor).find(q=>q?.thermal.length)||sectionFor('AWD65.03.04');
+  model=item.sku;
+  const {W,H}=item;
+  for(const half of [0,1]){
+   const r=item.rings.filter(path=>(path.reduce((n,p)=>n+p[1],0)/path.length>H/2?1:0)===half);
+   b('metal',-100,0,(half?-1:1)*17*e,100,W,H,{rings:remap(r,(u,v)=>[u,H-v])});
   }
+  b('thermal',-100,0,0,100,W,H,{rings:remap(item.thermal,(u,v)=>[u,H-v])});
  }else if(['door','pvcDoor','sash'].includes(id)){
-  const win=id==='sash',key=id==='door'?'dark':'plastic',H=216,W=Math.min(230,Math.max(72,H*(s.w&&s.h?s.w/s.h:win?.96:.48)));
-  const angle=e*1.08,side=win?7:9;
-  function frame(x,y,z,w,h,k,leaf){
-   const at=(xx,zz,ww,hh)=>b(key,xx,y,zz,ww,7,hh);
-   at(x,z,k,h);at(x+w-k,z,k,h);at(x+k,z+h-k,w-2*k,k);
-   b(leaf||win?key:'metal',x+k,y,z,w-2*k,7,k);
-   if(leaf){
-    b('glass',x+k,y+2,z+k,w-2*k,3,h-2*k);
-    for(let a of [x+k,x+w-k-1])b('rubber',a,y+1,z+k,1,3,h-2*k);
-    if(!win)at(x+k,z+62,w-2*k,9);
-    b('dark',x+w-k+1,y-2,H/2-7,k-2,2,16);
-    b('bolt',x+w-k/2-1,y-6,H/2,2,6,2);
-    b('bolt',x+w-k/2-13,y-7,H/2,14,2,2);
+  const win=id==='sash',pvc=id!=='door',key=pvc?'plastic':'dark';
+  const known=options.filter(a=>pvc?a.key==='plastic':a.key==='metal');
+  const outer=known.find(a=>/рама/i.test(a.name)&&(a.draft||/двер/i.test(a.name)!==win))||sectionFor(win?'PR 1.063':pvc?'PR 1.071':'AWD65.16.17');
+  const leaf=known.find(a=>/створка/i.test(a.name)&&a.series===outer.series&&(/двер|[ТZ]-створка/i.test(a.name)!==win))||
+    sectionFor(win?(outer.W===70?'PR 2.370':'PR 2.077'):pvc?(outer.W===70?'L 2.116.70':'PR 2.116'):outer.draft?outer.sku.slice(0,6)+'23':outer.series.endsWith('CS45')?'CS45.05':'AWD65.20.21');
+  model=outer.sku+' + '+leaf.sku;
+  const H=s.h|| (win?1450:2300),W=s.w||(win?1400:1000),angle=e*1.08;
+  const size=q=>pvc?q.H:q.W,depth=q=>pvc?q.W:q.H;
+  const k=size(outer),l=size(leaf),gap=4;
+  const w=W-2*(k+gap),h=H-k-gap-(win?k:20)-gap,base=win?k+gap:20+gap;
+  if(w>2*l&&h>2*l){
+   function frame(item,x,z,width,height,sill){
+    const A=size(item);
+    for(const loops of [item.rings,item.thermal]){
+     if(!loops.length)continue;
+     const part=loops===item.thermal?'thermal':key;
+     const shape=(op)=>remap(loops,(u,v)=>pvc?op(u,item.H-v):op(v,u));
+     for(const side of [0,1]){
+      b(part,x+(side?width-A:0),0,z,A,depth(item),height,{vertical:true,sku:item.sku,rings:shape((d,a)=>[side?A-a:a,d])});
+      if(side||!sill)b(part,x+A,0,z+(side?height-A:0),width-2*A,depth(item),A,{sku:item.sku,rings:shape((d,a)=>[d,side?A-a:a])});
+     }
+    }
+    if(sill)b('metal',x+A,0,z,width-2*A,depth(item),20);
    }
+   frame(outer,-k-gap,0,W,H,!win);
+   for(let z of win?[.13,.87]:[.1,.5,.9])b('hinge',-16,-16,H*z-50,32,28,100);
+   const n=boxes.length;
+   frame(leaf,0,base,w,h,false);
+   unit(l,Math.max(2,(depth(leaf)-mm)/2),base+l,w-2*l,h-2*l,1);
+   if(!win&&h>2*l+200)b(key,l,0,base+h*.31,w-2*l,depth(leaf),82);
+   b('dark',w-l*.7,-14,H/2-68,38,14,136);
+   b('bolt',w-l*.7+8,-60,H/2,22,52,22);
+   b('bolt',w-l*.7-100,-69,H/2,132,22,22);
+   for(let q of boxes.slice(n))q.spin=-angle;
+  }else{
+   model='условная схема';b(key,0,0,0,W,7,H);b('glass',0,-1-e*10,0,W,1,H);
   }
-  frame(-6,0,0,W+12,H,6,false);
-  for(let z of win?[25,181]:[15,102,185])b('hinge',-2,-3,z,4,4,12);
-  const n=boxes.length;frame(0,0,6,W,H-12,side,true);
-  for(let q of boxes.slice(n))q.spin=-angle;
   yaw=32;pitch=15;
  }else if(id==='threshold'){
   yaw=-62;pitch=17;
   tube('metal',-120,0,0,120,85,16);for(let j=0;j<7;j++)b('metal',-120,j*4,16,120,2,1);
   b('dark',-120,58,16,120,18,10);
-  tube(s.pvc?'plastic':'metal',-120,12,25+e*24,120,44,58);
+  const leaf=options.find(a=>/двер|[ТZ]-створка/i.test(a.name)&&/створка/i.test(a.name))||sectionFor(s.pvc?'PR 2.116':'AWD65.20.21');
+  model=leaf.sku;
+  for(const loops of [leaf.rings,leaf.thermal])if(loops.length)b(loops===leaf.thermal?'thermal':s.pvc?'plastic':'metal',-120,9,25+e*24,120,s.pvc?leaf.W:leaf.H,s.pvc?leaf.H:leaf.W,{rings:remap(loops,(u,v)=>s.pvc?[u,leaf.H-v]:[v,u]),sku:leaf.sku});
   for(let y of [16,49])b('seal',-120,y,16+e*24,120,5,9);
-  b('glass',-120,20,83+e*24,120,25,41)
+  unit(-120,20,25+(s.pvc?leaf.H:leaf.W)+e*24,120,49,1)
  }else if(id==='pvc'||id==='steel'||id==='bead'){
-  const exact=proplex(s.frame),item=exact?.polys&&/^Рама/.test(exact.name)?exact:proplex('PR 1.063');
-  model=item===exact?s.frame:'PR 1.063';yaw=-59;pitch=19;
-  const factor=64/item.h;
-  const rings=item.polys[0].map(r=>Array.from({length:r.length/2},(_,i)=>[r[2*i]*factor,64-r[2*i+1]*factor]));
-  const holes=rings.slice(1).map(r=>{const a=r.map(p=>p[0]),z=r.map(p=>p[1]);return [Math.min(...a),Math.min(...z),Math.max(...a)-Math.min(...a),Math.max(...z)-Math.min(...z)]}).sort((a,b)=>b[2]*b[3]-a[2]*a[3]);
-  const [y,z,d,h]=holes[0];
-  b('plastic',-99,0,0,99,0,0,{rings});
+  const exact=sectionFor(s.frame),item=exact?.key==='plastic'&&/рама/i.test(exact.name)?exact:sectionFor('PR 1.063');
+  model=item===exact?s.frame:item.sku;yaw=-59;pitch=19;
+  const {W,H}=item,rings=remap(item.rings,(u,v)=>[u,H-v]);
+  b('plastic',-99,0,0,99,W,H,{rings,sku:item.sku});
   const dx=id==='steel'?57*e:13*e;
-  tube('steel',-96+dx,y+3,z+2,96,d-6,h-4,1.6);
+  const steel=sectionFor('207');
+  if(id==='steel'&&item.sku!=='PR 1.063')return geometry(id,{...s,frame:'PR 1.063'},t,manual);
+  if(item.sku==='PR 1.063'){
+   b('steel',-96+dx,13.6,9.7,96,steel.W,steel.H,{rings:remap(steel.rings,(u,v)=>[u,steel.H-v]),sku:steel.sku});
+  }
   if(id==='bead'){
-   const D=64*item.w/item.h;
+   const D=W;
    unit(-99,13,41,99,78,1);
    b('seal',-99,10,52,99,3,8);
    tube('bead',-99,mm+16+e*26,40+e*8,99,Math.max(7,D-mm-16),20,1.7);
    b('seal',-99,mm+13+e*26,53+e*8,99,3,7);
   }
  }else if(id==='mullion'){
-  for(const y of [0,11,44]){const D=y===11?33:11;
-   for(const x of [-27,25])b('plastic',x,y,0,2,D,216);
-   for(const a of [y,y+D-2])b('plastic',-25,a,0,50,2,216);
-   tube('plastic',27+52*e,y,81,108,D,54,2);
-  }
-  b('joint',27+8*e,14,85,28,27,46);b('bolt',27+9*e,18,96,30,16,5);yaw=-32;pitch=32;
+  const item=(s.skus||[]).map(sectionFor).find(q=>q?.key==='plastic'&&/импост/i.test(q.name))||sectionFor('PR 3.082');
+  model=item.sku;
+  const {W,H,rings}=item;
+  b('plastic',-H/2,0,0,H,W,270,{vertical:true,rings:remap(rings,(u,v)=>[H-v,u]),sku:item.sku});
+  b('plastic',H/2+62*e,0,135-H/2,130,W,H,{rings:remap(rings,(u,v)=>[u,H-v]),sku:item.sku});
+  b('joint',H/2+12*e,W/2-10,125,24,20,20);b('bolt',H/2+12*e,W/2-3,132,32,6,6);yaw=-32;pitch=32;
  }else if(id==='weld'){
-  for(let i=0;i<2;i++)for(const y of [0,12,45]){
-   const d=y===12?33:12;
-   const band=(lo,hi,a,D)=>b('plastic',0,a,0,0,D,0,{mitre:[i,lo,hi,21*e]});
-   band(0,2,y,d);band(48,50,y,d);band(2,48,y,2);band(2,48,y+d-2,2);
-  }
-  if(e<.1)b('weld',0,-.45,0,1,.7,50,{shear:1});
+  const frame=sectionFor(s.frame),item=frame?.key==='plastic'&&/рама/i.test(frame.name)?frame:sectionFor('PR 1.063');
+  model=item.sku;
+  for(let i=0;i<2;i++)b('plastic',0,0,0,160,item.W,item.H,{miterCut:[i,21*e],rings:remap(item.rings,(u,v)=>[u,item.H-v]),sku:item.sku});
+  if(e<.1)b('weld',0,-.45,0,1,.7,item.H,{shear:1});
   yaw=-36;pitch=28;
  }else{
-  boxes.push(...scene(id,{explode:e,profiles:{post,rail},joint:s.joint?.type||'4001'}));
+  boxes.push(...scene(id,{explode:e,member:facadeMember,profiles:{post,rail},joint:s.joint?.type||'4001'}));
   if(['head','sill','slab','jamb'].includes(id))yaw=-62;
   if(id==='drainage'){
    const u=t*3%1;

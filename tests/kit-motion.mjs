@@ -17,7 +17,9 @@ for(const n of nodes)assert(chapters[n.id]);
 for(const id of Object.keys(chapters)){
  for(const t of [0,.22,.44,.65,1]){
   const g=geometry(id,one,t);
-  assert(g.boxes.length>1,id);
+  if(['post','rail'].includes(id)){
+   assert.equal(g.boxes.length,1);assert.equal(g.boxes[0].sku,one[id].sku);assert(g.boxes[0].rings.length>1);
+  }else assert(g.boxes.length>1,id);
   for(const q of g.boxes)assert([q.x,q.y,q.z,q.d,q.w,q.h].every(Number.isFinite),id);
  }
  if(['post','rail'].includes(id))assert.notEqual(geometry(id,one,0).pitch,geometry(id,one,.4).pitch);else assert.notDeepEqual(geometry(id,one,0).boxes,geometry(id,one,.4).boxes,id)
@@ -25,3 +27,64 @@ for(const id of Object.keys(chapters)){
 assert.equal(JSON.stringify(source),before);
 console.log('Kit OK: 26 scenes, 130 states, 12 facade nodes, glass, profile and door switches');
 
+
+// Catalog checks are independent of renderer scaling.
+import {sectionList,sectionFor,sectionModel} from '../client/js/kitSections.js';
+import {profileSpec} from '../client/js/facadeSections.js';
+import {caps,presses} from '../client/js/facadeGlazing.js';
+assert.equal(sectionList.length,101);
+assert.equal(sectionFor('XJ-75K'),null);
+assert.equal(sectionFor('PRNO 1.063'),sectionFor('PR 1.063'));
+for(const a of sectionList){
+ const {W,H,sku}=a;
+ assert(W>0&&H>0);
+ const shape=sectionModel(a,1);
+ assert.equal(shape.yaw,-90);assert.equal(shape.pitch,0);
+ const pts=shape.boxes.flatMap(b=>b.rings.flat());
+ for(const [i,size] of [W,H].entries()){
+  const v=pts.map(p=>p[i]);
+  assert(Math.abs(Math.min(...v))<1e-6&&Math.abs(Math.max(...v)-size)<1e-6,sku);
+ }
+ if(sku.startsWith('GF50.1')||sku.startsWith('GF50.2')){
+  const v=sku.startsWith('GF50.1'),spec=profileSpec('GF50-STD',v?'post':'rail',sku);
+  assert.deepEqual([spec.width,spec.depth],v?[W,H]:[H,W]);
+ }
+ if(caps[sku])assert.deepEqual([W,H],[50,caps[sku]]);
+ if(presses[sku])assert.deepEqual([W,H],[48.7,presses[sku]]);
+ if(sku.startsWith('AWD65.'))assert.equal(a.thermal.length,2);
+}
+const kit=geometry('glazing',{...one,press:'GF50.6101.00',cap:'GF50.6203.XX'},.5);
+assert.equal(kit.boxes.find(b=>b.key==='press').h,48.7);
+const pvc=geometry('steel',{frame:'PR 1.063'},0);
+const frame=pvc.boxes.find(q=>q.key==='plastic'),steel=pvc.boxes.find(q=>q.key==='steel');
+assert.deepEqual([frame.d,frame.h,steel.d,steel.h],[58,63,31.5,25]);
+const cavity=frame.rings[3];
+function inside(x,y){
+ let n=0;
+ for(let i=0;i<cavity.length;i++){
+  const [a,b]=cavity[i],[c,d]=cavity[(i+1)%cavity.length];
+  if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)n++;
+ }
+ return n%2;
+}
+for(const [i,[x,y]] of steel.rings[0].entries()){
+ const [a,b]=steel.rings[0][(i+1)%steel.rings[0].length];
+ for(let k=0;k<=60;k++)assert(inside(steel.y+x+(a-x)*k/60,steel.z+y+(b-y)*k/60),'207 clearance');
+}
+console.log('101 sections, GF50 dimensions, thermal inserts and 207 clearance OK');
+
+const mq=snapshot({...source,sys:{code:'AH-MQMK50-100',material:'alu'},geo:{...source.geo,facade_bars:[
+ {dir:'v',sku:'MQ-MK50100'},{dir:'h',sku:'MQ-MK5050',press_sku:'MQ-MK50-YB-1',cap_sku:'MQ-MK50-KG'}]}});
+assert.equal(mq.post.body,100);
+assert.equal(mq.rail.depth,61.8);
+for(const id of ['glazing','post','rail','intersection','assembly']){
+ const components=geometry(id,mq,.5).boxes;
+ assert(components.some(q=>q.sku?.startsWith('MQ-')));
+ assert(!components.some(q=>q.sku?.startsWith('GF50.')));
+}
+assert.equal(geometry('glazing',mq,.5).boxes.find(b=>b.key==='press').h,46.6);
+for(const prefix of ['XJ-65K','XJ-75K']){
+ const door=geometry('door',{...one,w:1000,h:2200,skus:[prefix+'01',prefix+'24']},.5);
+ assert(door.boxes.some(q=>q.sku===prefix+'24'&&q.spin));
+}
+console.log('AL HAUSE frame, door leaf, rail, post, pressure plate and cover OK');

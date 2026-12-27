@@ -1,5 +1,6 @@
 import {metrics,rankOptions} from '../aluNodes.js';
 import AluNodes from '../components/AluNodes.js';
+import FacadeWorkshop from '../components/FacadeWorkshop.js';
 import {referenceFor,showCorners} from '../aluReference.js';
 import {aluSuite} from '../aluSuite.js';
 import {reinforce,singleCut,extraPosts,gfPosts,layoutTrials} from '../aluOptimize.js';
@@ -106,7 +107,7 @@ function dealerApi(endClient) {
 
 export default {
   name: 'ConstructorView',
-  components: { AluNodes, JobBlank,
+  components: { AluNodes, FacadeWorkshop, JobBlank,
     SteelCheck:{
       props:['art','checked','locked'],emits:['toggle'],
       computed:{preview(){return expanderPreview(this.art,this.checked);}},
@@ -551,10 +552,16 @@ export default {
           </section>
         </dialog>
         <system-trial v-if="trial" v-bind="trial" @close="trial = null" @refresh="refreshAll(false)"/>
-        <dialog ref="workstation" class="fg-modal" :class="{'check-dialog':panel==='issues'}" @close="panel='size'" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
+        <dialog ref="workstation" class="fg-modal" :class="{'check-dialog':panel==='issues','facade-workshop-dialog':panel==='facadeNodes'}" @close="panel='size'" aria-labelledby="fg-title" @click.self="workstation.close()" @keydown.stop>
           <div class="fg-content">
-            <header><strong id="fg-title">{{panel==='issues'?'Что проверить':panel==='axes'?'Выбрать всю ось':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
-            <template v-if="panel==='issues'">
+            <header><strong id="fg-title">{{panel==='issues'?'Что проверить':panel==='axes'?'Выбрать всю ось':panel==='facadeNodes'?'Фасад · узлы и примыкания':isFacadeSystem?'Конструктор фасада':'Размеры и параметры'}}</strong><button type="button" class="btn btn--sm" @click="workstation.close()">Закрыть</button></header>
+            <template v-if="panel==='facadeNodes' && isFacadeSystem">
+              <facade-workshop :key="curSys?.code" :code="curSys?.code" :name="curSys?.name" :geo="geo" :cuts="result?.cuts" :extras="c.extras"
+                :pending="!!(stale||busy||error||!result)" :locked="orderLocked" :thickness="glassDepths"
+                @choose="(key,sku)=>{if(!orderLocked)c.extras[key]=sku}" @navigate="navigateFacade"/>
+              <manuals :key="'workshop'+curSys?.code" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
+            </template>
+            <template v-else-if="panel==='issues'">
           <div v-if="tech?.stops?.length" class="alert alert--error" role="alert">
             <b>До передачи в цех исправьте</b>
             <p v-for="msg in tech.stops" :key="msg">{{msg}}</p>
@@ -828,7 +835,12 @@ export default {
             title="Размеры от осей импостов. K05 отступает на 22 мм, K24 ещё на 21 мм. Низ створки на 15 мм выше низа блока. Проверьте перед резкой.">
             {{bay.reverse.sku}} · {{bay.reverse.width}} × {{bay.reverse.height}} → K24 · {{bay.sash.w}} × {{bay.sash.h}} мм · предварительно
           </small>
-          <button v-for="part in aluSections" :key="part.id" type="button" @click="inspectPart(part.id); workstation.close()" @dblclick.stop="inspectPart(part.id,true)" :class="{active:sectionPart?.id===part.id}">
+          <div v-if="isFacadeSystem" class="fac-step-strip">
+            <button type="button" @click="navigateFacade('grid')">Сетка</button>
+            <button type="button" @click="showPanel('facadeNodes')">Узлы и 3D</button>
+            <button type="button" @click="navigateFacade('review')">Проверка</button>
+          </div>
+          <button v-for="part in (isFacadeSystem ? [] : aluSections)" :key="part.id" type="button" @click="inspectPart(part.id); workstation.close()" @dblclick.stop="inspectPart(part.id,true)" :class="{active:sectionPart?.id===part.id}">
             {{ part.label }} <b>{{ part.dims ? part.dims+' мм' : part.sku }}</b>
           </button>
           <span v-if="glassDepths">СП <b>{{ glassDepths }} мм</b></span>
@@ -844,10 +856,10 @@ export default {
             <small>Дополнительно к норме системы, только по карте узла. На две детали с пропилом и торцовкой нужно {{geo.meeting_cut.pair}} мм из {{geo.meeting_cut.stock}} мм.</small>
           </div>
           <span v-if="geo?.facade_splices?.length" class="ag-check">Стыков стоек {{geo.facade_splices.length}} · проверить крепления</span>
-          <manuals v-if="isAluSystem" :key="'docs'+curSys?.code" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
+          <manuals v-if="isAluSystem && !isFacadeSystem" :key="'docs'+curSys?.code" :code="curSys?.code" :extras="c.extras" :bars="geo?.facade_bars" :thickness="glassDepths"/>
             <dora-catalog class="review-dora" v-if="curSys?.brand==='Dora'" :key="curSys.code" :code="curSys.code" :extras="c.extras" :locked="orderLocked" :cost="canCost" @choose="(key,sku)=>c.extras[key]=sku"></dora-catalog>
           <div v-if="isFacadeSystem && !orderLocked" class="ag-grid">
-            <small v-if="mqDesign && c.height>6000" class="ag-check">Укажите стыки по проекту. Проверьте опоры и статику.</small>
+            <small v-if="lineMode && c.height>6000" class="ag-check">Укажите стыки по проекту. Проверьте опоры и статику.</small>
             <label v-if="mqDesign && c.height>6000" class="mq-line">Стыки от низа, мм <input data-splice type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @input="saveDesign('levels',$event.target.value)"></label>
             <button type="button" v-if="c.root.split && !c.root.join" @click="editAxis">Сдвинуть ось без замены полей</button>
             <small v-if="spliceInfo">{{spliceInfo}}</small>
@@ -905,7 +917,8 @@ export default {
               <small>Выберите профиль или узел по координатам. X от левого края, Y от верха, вид изнутри. Глубина задаётся на всю ось. Индивидуальная настройка важнее общей. После изменения сетки проверьте привязки.</small>
               <small v-if="orphan" class="ag-check">Есть настройки прежних координат. Проверьте оси или сбросьте привязки.</small>
             </template>
-            <small>{{ 'Выберите глухое поле или несколько. Порядок задаёт деление сетки. Верхний ригель проходит над короткими стойками. Отступ до оси ригеля.' }}</small>
+            <label v-if="lineMode && !mqDesign" class="mq-line">Стыки стоек от низа, мм <input data-splice type="text" placeholder="По проекту, через пробел" :value="design.levels||''" @change="saveDesign('levels',$event.target.value)"></label>
+            <small>Порядок задаёт сквозные оси сетки. Отступ — до оси профиля. Узлы и опоры проверяются отдельно.</small>
           </div>
         </div>
 
@@ -1166,7 +1179,7 @@ export default {
               </div>
             </details>
             <small v-else-if="ctx.bar && ctx.move && lineMode">Для поперечины выберите точку между двумя глухими полями не ближе 230 мм от края каждого.</small>
-            <button v-if="ctx.bar && ctx.bar.dir==='v' && mqDesign" class="ctx__item" type="button" @click="ctxLevels">Стыки всех стоек по высоте…</button>
+            <button v-if="ctx.bar && ctx.bar.dir==='v' && lineMode" class="ctx__item" type="button" @click="ctxLevels">Стыки всех стоек по высоте…</button>
             <template v-if="ctx.mull">
               <button v-if="!isFacadeSystem" type="button" class="ctx__item" @click="ctx.mull.inner?centerInner():centerMullion();ctx=null">Поставить по центру</button>
               <details @toggle="fitCtx"><summary class="ctx-remove">Удалить {{ctx.mull.inner?'внутренний импост':isFacadeSystem?(ctx.mull.dir==='v'?'стойку':'ригель'):'импост'}}…</summary>
@@ -5523,8 +5536,9 @@ export default {
       if(/добор|расширител|пилястр/i.test(w)&&!orderLocked.value)return ['addons','Проверить доборы'];
       if(/армирован/i.test(w)&&!isAluSystem.value&&!orderLocked.value)return ['glass','Выбрать армирование'];
       if(/уплотнител/i.test(w)&&!orderLocked.value)return ['seal','Проверить уплотнитель'];
+      if(isFacadeSystem.value && lineMode.value && /укажите отметки стыков|стойка .*длиннее хлыста/i.test(w))return ['levels','Настроить стыки стоек'];
       if(isFacadeSystem.value && /длиннее хлыста/i.test(w)){
-        if(mqDesign.value && /стойка /i.test(w))return ['levels','Настроить стыки стоек'];
+        if(lineMode.value && /стойка /i.test(w))return ['levels','Настроить стыки стоек'];
         return ['grid','Изменить сетку фасада'];
       }
       if(/раскро|хлыст/i.test(w))return ['cuts','Проверить раскрой'];
@@ -8101,7 +8115,8 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     const scopedOpt=k=>computed(()=>c.value?.extras?.[k]?.system===curSys.value?.code ? (c.value?.extras?.[k]||{}) : {});
     const design=scopedOpt('facade_design'), meeting=scopedOpt('meeting');
     function saveDesign(k,v) {
-      if (!orderLocked.value && mqDesign.value) c.value.extras.facade_design={...design.value,system:curSys.value.code,[k]:v};
+      if (!orderLocked.value && (mqDesign.value || (curSys.value?.code==='GF50-STD'&&!c.value?.root?.join&&['levels','cross'].includes(k))))
+        c.value.extras.facade_design={...design.value,system:curSys.value.code,[k]:v};
     }
     function saveMeeting(k,v) {
       if (!orderLocked.value) c.value.extras.meeting={...meeting.value,system:curSys.value.code,[k]:v};
@@ -8271,6 +8286,18 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       grid.note='';
       if (!workstation.value.open) workstation.value.showModal();
       nextTick(()=>{const body=workstation.value?.querySelector('.fg-content');if(body){body.scrollTop=0;if(which==='issues' && nodeSku.value)body.querySelector('.alu-tech')?.scrollIntoView({block:'start'});}});
+    }
+    function navigateFacade(action){
+      if(action==='review')return showPanel('issues');
+      showPanel('size');
+      nextTick(()=>{
+        const box=workstation.value;
+        if(!box)return;
+        const el=action==='splice'?box.querySelector('[data-splice]'):action==='profiles'?box.querySelector('.review-dora')||box.querySelector('.ag-grid'):box.querySelector('.fg-builder');
+        if(el?.tagName==='DETAILS')el.open=true;
+        el?.scrollIntoView({block:'start'});
+        if(action==='splice')el?.focus();
+      });
     }
     const dragAllowed=ref(true);
     watch([()=>c.value,()=>c.value?.system_id],()=>dragAllowed.value=true);
@@ -9636,6 +9663,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const tools=[
         split('v',2,'M12 3V21'),split('h',2,'M3 12H21'),
         ...(fac?[
+          tool('Узлы и примыкания · 3D','M12 2L22 7V17L12 22L2 17V7ZM2 7L12 12L22 7M12 12V22M7 4L17 9',true,'',()=>showPanel('facadeNodes'),undefined,''),
           tool('Оси стоек и ригелей',box+'M12 3V21M6 12H18M8 9L5 12L8 15M16 9L19 12L16 15',axisAllowed,'Сначала разделите фасад',editAxis),
           tool('Сделать пустой проём',box+'M6 20V6H18V20M10 12H14',fixed&&!editing,'Выберите глухое поле',()=>quickGrid('void'),!!hasVoid.value)
         ]:[split('v',3,'M9 3V21M15 3V21'),split('h',3,'M3 9H21M3 15H21')]),
@@ -9688,7 +9716,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       addonArt, steelOn, reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitOpening, kitsFor, setAluHw, doorPartCats, setDoorPart,
-      dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,resetFailedLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, sectionInfo, sectionDetails, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
+      dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,resetFailedLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,navigateFacade,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, sectionInfo, sectionDetails, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,
       OPEN_KINDS, openKinds, legacyJoint, hwFor, hwBlocked, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, autoAdapter, takesAdapters, joinArt, selJointArt, joinPair, jointPair, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, unjoin,

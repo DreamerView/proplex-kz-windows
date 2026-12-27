@@ -5,8 +5,9 @@ import { api } from '../api.js';
 import { money } from '../format.js';
 import ProfileSection from '../components/ProfileSection.js';
 import SettingsForm from '../components/SettingsForm.js';
+import FacadeWorkshop from '../components/FacadeWorkshop.js';
 
-const TABS = { params: 'Параметры', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Фурнитура', addons: 'Доборы', colors: 'Цвета' };
+const TABS = { facade: 'Узлы и 3D', params: 'Параметры', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Фурнитура', addons: 'Доборы', colors: 'Цвета' };
 /** Все параметры системы — в одном месте, по смыслу (раньше часть была только в «Правилах конструктора» и «Материалах»). */
 const PARAM_GROUPS = [
   { t: 'Профили', hint: 'Высоты профилей из технического каталога системы. Створка — полная высота профиля, вместе с наплавом (у ПВХ обычно 77, а не 57)', f: [
@@ -60,7 +61,7 @@ const CONN = { shtulp: 'Штульп', shtulp_lock: 'Задвижка штуль
  */
 export default {
   name: 'BasesView',
-  components: { AluSources, ProfileSection, SettingsForm },
+  components: { AluSources, ProfileSection, SettingsForm, FacadeWorkshop },
   template: `
     <div class="bases">
       <aside class="card bases__tree">
@@ -238,6 +239,15 @@ export default {
           </div>
 
           <section class="card">
+            <template v-if="tab === 'facade' && facade">
+              <facade-workshop :key="base.system.id" :code="base.system.code" :name="base.system.name" :cuts="facadeParts" reference/>
+              <div class="fac-step-strip">
+                <button class="btn btn--sm" @click="tab='profiles'">Профили</button>
+                <button class="btn btn--sm" @click="tab='glass'">Заполнения</button>
+                <button class="btn btn--sm" @click="tab='addons'">Соединители</button>
+                <button class="btn btn--sm" @click="tab='params'">Параметры и источники</button>
+              </div>
+            </template>
             <!-- Параметры -->
             <template v-if="tab === 'params'">
               <div class="bases__namerow">
@@ -249,7 +259,7 @@ export default {
                   <input type="checkbox" :checked="!!+base.system.seal_pulled" @change="saveSys({ seal_pulled: $event.target.checked ? 1 : 0 })"> протянутый уплотнитель</label>
                 <label class="check check--sm bases__chk" title="Уплотнители считаются только правилами комплекта (по раме, створкам, стеклопакетам — вкладка правил комплекта); общие уплотнители притвора и остекления не добавляются">
                   <input type="checkbox" :checked="!!+base.system.seal_rules" @change="saveSys({ seal_rules: $event.target.checked ? 1 : 0 })"> уплотнители по правилам</label>
-                <label class="check check--sm bases__chk" title="Штапик и уплотнитель остекления — парой по таблице «штапик × уплотнитель → толщина» (Правила конструктора → Штапики)">
+                <label v-if="!facade" class="check check--sm bases__chk" title="Штапик и уплотнитель остекления — парой по таблице «штапик × уплотнитель → толщина» (Правила конструктора → Штапики)">
                   <input type="checkbox" :checked="!!+base.system.bead_table" @change="saveSys({ bead_table: $event.target.checked ? 1 : 0 })"> штапик по таблице</label>
               </div>
               <p v-if="base.system.needs_source" class="alert">Высоты 63 / 77 / 82 мм взяты из стартовой базы. Сверьте их с каталогом серии 70 мм и укажите источник ниже.</p>
@@ -281,7 +291,7 @@ export default {
                     @focus="hl = f" @blur="hl = ''; flushParams()" @input="editParam(f, $event.target.value)" @keydown.enter="flushParams()"></label>
                   <label v-if="g.t === 'Алюминий'" title="В какой валюте задана цена за кг. Доллар и рубль пересчитываются в тенге по курсу из «Правил конструктора → Параметры расчёта»">Валюта цены за кг
                     <select :value="base.system.price_kg_cur || 'KZT'" @change="saveSys({ price_kg_cur: $event.target.value })"><option value="KZT">₸ тенге</option><option value="USD">$ доллар</option><option value="RUB">₽ рубль</option></select></label>
-                  <template v-if="g.t === 'Резка и сварка'">
+                  <template v-if="g.t === 'Резка и сварка' && !facade">
                     <label>Стыковка импоста<select :value="base.system.mullion_joint" @change="saveSys({ mullion_joint: $event.target.value })"><option value="mech">механическая</option><option value="weld">сварная</option></select></label>
                   </template>
                 </div>
@@ -302,7 +312,7 @@ export default {
               <div class="table-wrap"><table class="table table--dense bases__ptab">
                 <thead><tr><th>Профиль</th><th>Артикул</th><th>Наименование</th><th class="c">Цена</th><th class="c">Хлыст</th></tr></thead>
                 <tbody><template v-for="g in base.profiles" :key="g.role"><tr v-for="(a, i) in g.items" :key="a.id" :class="{ muted: !+a.active, 'is-first': i === 0 }">
-                  <td class="bases__prole">{{ i ? '' : g.label }}</td>
+                  <td class="bases__prole">{{ i ? '' : facade ? ({frame:'Стойка',mullion:'Ригель',fac_press:'Прижим',fac_cap:'Крышка'}[g.role]||g.label) : g.label }}</td>
                   <td class="bases__psku"><b>{{ a.sku }}</b></td><td>{{ a.name }} <span v-if="a.data_status === 'est'" class="pill pill--amber" :title="'Артикул-ориентир: нет в каталоге поставщика'">ориентир</span><small v-if="a.data_source" class="muted"> · {{ a.data_source }}</small></td><td class="c nowrap">{{ money(a.price) }}/{{ a.unit }}</td><td class="c nowrap muted small">{{ a.whip_len ? a.whip_len / 1000 + ' м' : '' }}</td></tr></template></tbody></table></div>
               <p v-if="base.profiles.some((g) => !g.items.length)" class="muted small bases__pnone">Нет профилей: {{ base.profiles.filter((g) => !g.items.length).map((g) => g.label).join(' · ') }}</p>
               <p class="bases__pnone"><router-link :to="'/catalog/articles?sys=' + base.system.id" class="btn btn--ghost btn--xs">Править цены и артикулы → «Материалы и цены»</router-link></p>
@@ -318,12 +328,12 @@ export default {
 
             <!-- Штапики и заполнения -->
             <template v-if="tab === 'glass'">
-              <h4 class="cx-h">Штапики</h4>
+              <h4 v-if="!facade || base.beads.length" class="cx-h">{{facade?'Элементы остекления':'Штапики'}}</h4>
               <table class="table table--dense"><tbody><tr v-for="a in base.beads" :key="a.id" :class="{ muted: !+a.active }"><td class="w-sku"><b>{{ a.sku }}</b></td><td>{{ a.name }}</td>
                 <td class="r">{{ a.glass_from !== null ? 'под ' + a.glass_from + '–' + a.glass_to + ' мм' : '' }}</td><td class="r nowrap">{{ money(a.price) }}/{{ a.unit }}</td></tr></tbody></table>
-              <h4 class="cx-h">Заполнения <small class="muted">подходит по толщине штапиков — можно; снимите галочку, чтобы запретить в этой системе</small></h4>
+              <h4 class="cx-h">Заполнения <small class="muted">{{facade?'Допустимые по настройкам системы; опоры и прижим сверить по каталогу':'подходит по толщине штапиков — можно; снимите галочку, чтобы запретить в этой системе'}}</small></h4>
               <div class="bases__checks">
-                <label v-for="g in base.glass" :key="g.id" class="check check--sm" :class="{ 'is-dim': !g.fits || !+g.active }" :title="g.fits ? '' : 'Не держат штапики системы: ' + g.thickness + ' мм'">
+                <label v-for="g in base.glass" :key="g.id" class="check check--sm" :class="{ 'is-dim': !g.fits || !+g.active }" :title="g.fits ? '' : (facade?'Не подходит по текущим настройкам системы: ':'Не держат штапики системы: ') + g.thickness + ' мм'">
                   <input type="checkbox" :checked="g.on && g.fits" :disabled="!g.fits" @change="g.on = $event.target.checked; dirty.glass = true"> {{ g.name }} <small class="muted">{{ g.thickness }} мм</small></label>
               </div>
               <button v-if="dirty.glass" class="btn btn--sm" @click="saveAccess({ glass_off: base.glass.filter((g) => !g.on).map((g) => g.id) })">Сохранить заполнения</button>
@@ -381,15 +391,25 @@ export default {
     const tab = ref('params');
     const term = ref('');
     const aluminum = computed(() => base.value?.system?.material === 'alu');
-    const systemTabs = computed(() => Object.fromEntries(Object.entries(TABS).filter(([k]) => k !== 'reinf' || !aluminum.value)));
+    const facade = computed(()=>aluminum.value&&base.value?.system?.kind==='facade');
+    const facadeParts = computed(()=>(base.value?.profiles||[]).flatMap(g=>g.items.filter(a=>+a.active).map(a=>({sku:a.sku,role:g.role}))));
+    const systemTabs = computed(() => Object.fromEntries(Object.entries(TABS)
+      .filter(([k]) => k==='facade'?facade.value:k==='reinf'?!aluminum.value:!facade.value||!['openings','hardware'].includes(k))
+      .map(([k,v])=>[k,facade.value?({profiles:'Стойки и ригели',glass:'Заполнения и остекление',addons:'Соединители и доборы'}[k]||v):v])));
     const groups = computed(() => {
       const words = term.value.trim().toLowerCase().replaceAll('ё','е').split(/\s+/);
-      return PARAM_GROUPS.filter(g => (!g.door || base.value?.system.kind === 'door') &&
-        (aluminum.value ? g.t !== 'Армирование' : g.t !== 'Алюминий')).filter(g =>
+      const filtered=PARAM_GROUPS.filter(g => (!g.door || base.value?.system.kind === 'door') &&
+        (aluminum.value ? g.t !== 'Армирование' : g.t !== 'Алюминий'));
+      const visible=facade.value?filtered.filter(g=>!['Фурнитура','Створки'].includes(g.t)).map(g=>{
+        if(g.t==='Профили')return {...g,t:'Каркас',hint:'Видимая ширина стоек и ригелей — из каталога серии.',f:g.f.filter(x=>['frame_h','mullion_h'].includes(x[0])).map(x=>[x[0],x[0]==='frame_h'?'Стойка, мм':'Ригель, мм',...x.slice(2)])};
+        if(g.t==='Резка и сварка')return {...g,t:'Обработка ригеля',hint:'Прибавку к резу сверяйте по конкретному узлу.',f:g.f.filter(x=>x[0]==='mullion_add').map(x=>[x[0],'Прибавка ригеля, мм',x[2]])};
+        return g;
+      }):filtered;
+      return visible.filter(g =>
         words.every(word => [g.t, g.hint, ...g.f.flat()].join(' ').toLowerCase().replaceAll('ё','е').includes(word)));
     });
     watch(() => base.value?.system?.id, () => { term.value = ''; });
-    watch(aluminum, (on) => { if (on && tab.value === 'reinf') tab.value = 'params'; });
+    watch([systemTabs,tab],()=>{if(base.value&&!systemTabs.value[tab.value])tab.value='params'});
     const error = ref(''), msg = ref('');
     const dirty = reactive({});
     const hwSys = ref({});
@@ -586,6 +606,23 @@ export default {
       };
       const has = (ok, yes, no, lvl = 'bad') => [ok ? 'ok' : lvl, ok ? yes : no];
       const priced = (list) => list.filter((a) => !(+a.price > 0) && !(alu && +a.weight_kg_m > 0 && +S.price_kg > 0));
+      if(fac){
+        const gl=b.glass.filter(g=>g.on&&g.fits&&+g.active), pf=['frame','mullion','fac_press','fac_cap'].map(r=>{
+          const label={frame:'Стойки',mullion:'Ригели',fac_press:'Прижимы',fac_cap:'Крышки'}[r];
+          return has(prof(r).length,label+': '+prof(r).length,'Не заданы: '+label,r==='fac_cap'?'warn':'bad');
+        });
+        const np=priced(b.profiles.flatMap(g=>g.items).filter(a=>+a.active));
+        return [
+          step('params','Геометрия и источник','Проверьте данные конкретной серии.',[
+            has(n(S.frame_h)&&n(S.mullion_h),'Стойка '+S.frame_h+' · ригель '+S.mullion_h+' мм','Не задана видимая ширина профилей'),
+            has(!S.needs_source&&S.data_status!=='est','Источник отмечен в карточке; сверить рабочие узлы','Данные предварительные','warn')
+          ],{tab:'params'}),
+          step('profiles','Каркас и прижим','Выберите артикулы стойки, ригеля, прижима и крышки.',pf,{tab:'profiles'}),
+          step('facade','Узлы и крепления','Сверьте в атласе стык ригеля, стык стойки и примыкания.',[['warn','Наличие моделей не подтверждает крепёж, статику и опирание.']],{tab:'facade'}),
+          step('glass','Заполнения','Проверьте толщину, уплотнители, термовставки и опоры.',[has(gl.length,'Допущено настройками: '+gl.length,'Нет допустимого заполнения'),['warn','Опоры и прижим сверяются по каталогу серии.']],{tab:'glass'}),
+          step('prices','Цены','Проверка заполненности цен, не технологической готовности.',[has(!np.length,'Цены профилей указаны','Позиции без цены: '+np.length,'warn')],{to:['/catalog/articles?sys='+S.id,'Артикулы и цены']})
+        ];
+      }
       const out = [];
       out.push(step('params', 'Параметры', 'Вид системы, материал и видимые высоты профилей из техкаталога — по ним считаются размеры, раскрой и стекло.', [
         has(!!S.kind && !!S.material, 'вид: ' + ({ window: 'оконная', door: 'дверная', facade: 'фасад' }[S.kind] || S.kind) + ', ' + (alu ? 'алюминий' : 'ПВХ'), 'не задан вид или материал'),
@@ -770,7 +807,7 @@ export default {
       for (const f of Object.keys(SHARED)) if ((o[f] === null || o[f] === '' || o[f] === undefined) && sharedVal(f)?.v != null) o[f] = sharedVal(f).v;
       return o;
     });
-    return { limitField, groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    return { facade, facadeParts, limitField, groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money, wiz, wizSteps, wizBad };
   },
 };

@@ -1,0 +1,39 @@
+name: Facade workshop checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'client/js/facadeWorkshop.js'
+      - 'client/js/components/FacadeWorkshop.js'
+      - 'client/js/views/ConstructorView.js'
+      - 'client/js/views/BasesView.js'
+      - 'client/js/facadeGrid.js'
+      - 'server/Calc/Engine.php'
+      - 'tests/facade-*.mjs'
+      - 'tests/facade-templates.cjs'
+      - '.github/workflows/facade-workshop-check.yml'
+  pull_request:
+    paths:
+      - 'client/js/facadeWorkshop.js'
+      - 'client/js/components/FacadeWorkshop.js'
+      - 'client/js/views/ConstructorView.js'
+      - 'client/js/views/BasesView.js'
+      - 'client/js/facadeGrid.js'
+      - 'server/Calc/Engine.php'
+      - 'tests/facade-*.mjs'
+      - 'tests/facade-templates.cjs'
+      - '.github/workflows/facade-workshop-check.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Facade and grid checks without database
+        run: |
+          for f in facade-workshop facade-grid facade-axes glass-area glass-tools mullion-group; do node "tests/$f.mjs"; done
+      - name: Compile Vue templates
+        run: |
+          npm install --prefix /tmp/facade-vue --no-save --ignore-scripts @vue/compiler-dom@3.5.13
+          NODE_PATH=/tmp/facade-vue/node_modules node tests/facade-templates.cjs

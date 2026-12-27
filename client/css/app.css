@@ -9422,3 +9422,57 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .ctor .ctor-side :is(.qc-sides,.qc-fold-buttons,.qc-view-dock,.qc-doc-row,.qc-commit-actions,.qc-secondary,.qc-object-row,.fg-tools) button{min-height:36px}
  .ctor .ctor-side .qc-primary-grid button{min-height:48px}
 }
+
+/* Живой вид для клиента. Размеры в пикселях поверх холста сохраняют контраст при любом фоне. */
+.photo3d .photo3d__dims{z-index:2}
+.photo3d .photo3d__dims>g:not(.lv-measure){filter:drop-shadow(0 0 1.5px white)}
+.photo3d .photo3d__dims .lv-measure rect{fill:#123e35;fill-opacity:.92;stroke:#fff;stroke-opacity:.9;stroke-width:1}
+.photo3d .photo3d__dims .lv-measure text{font:600 12px system-ui,sans-serif;font-variant-numeric:tabular-nums;fill:white;stroke:none}
+.photo3d .photo3d__dims .lv-index rect{fill:#fff;stroke:#155345}
+.photo3d .photo3d__dims .lv-index text{fill:#123e35}
+.lv-dialog .lv-caption,.lv-dialog .lv-confirm{display:block;margin:13px 0 6px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.lv-dialog .lv-caption input{display:block;margin-top:5px;font-size:16px;font-weight:400;color:#183c32}
+.window-preview .lv-top{display:flex;flex:none;justify-content:space-between;gap:10px}
+.lv-top .lv-order{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;min-width:0;overflow-wrap:anywhere}
+.lv-top .lv-order strong{line-height:1.25}
+.lv-top .lv-order span{white-space:nowrap}
+.lv-top .lv-controls{flex:none;display:flex;align-items:center;gap:6px}
+.lv-top .lv-controls button{min-height:34px;font-size:13px;padding:7px 11px;margin:0}
+.lv-top .lv-controls button[aria-haspopup]{background:#ffffff16;color:white;border:1px solid #ffffff65}
+.lv-top .lv-controls button[aria-haspopup]:hover{background:#ffffff30}
+.lv-sizes{width:min(328px,calc(100vw - 24px));max-height:90dvh;max-width:none;inset:0 14px 0 auto;margin:auto 0;border:none;padding:0;border-radius:16px;background:#fff;color:#153d34;font:14px system-ui;box-shadow:0 14px 52px #0a282e40}
+.lv-sizes::backdrop{background:#0d271e38}
+.lv-sizes section{display:flex;flex-direction:column;max-height:88dvh;padding:14px 16px}
+.lv-sizes :is(header,.lv-size-head,button){display:flex;align-items:center;justify-content:space-between}
+.lv-sizes header strong{font-size:16px}
+.lv-sizes button{cursor:pointer;border:0;background:none;font:inherit;color:inherit}
+.lv-sizes header button{width:32px;height:32px;justify-content:center;font-size:20px;border-radius:50%;background:#eff4f2}
+.lv-size-caption{overflow-wrap:anywhere;color:#526961;font-size:12px;margin:4px 0 12px}
+.lv-sizes svg{display:block;width:100%;height:clamp(88px,23dvh,174px);flex:none}
+.lv-sizes svg rect{fill:#e7f3ef;stroke:#4e8071;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.lv-sizes svg text{fill:#163e34;font-weight:650}
+.lv-sizes .lv-chosen rect{fill:#11644e}
+.lv-sizes .lv-chosen text{fill:white}
+.lv-sizes small{margin:5px 0 10px;text-align:center;color:#526961}
+.lv-size-head{font-size:12px;color:#526961;padding:6px 8px}
+.lv-size-list{overflow:auto;min-height:40px;overscroll-behavior:contain}
+.lv-size-list button{padding:8px;min-height:38px;width:100%;border-top:1px solid #e3ece8;font-variant-numeric:tabular-nums}
+.lv-size-list button:is(:hover,[aria-pressed=true]){background:#e3f3ed}
+@media(max-width:600px){
+ .window-preview .lv-top{padding-inline:10px;gap:6px}
+ .lv-top .lv-order{display:grid;gap:4px}
+ .lv-top .lv-controls{flex-direction:column;align-items:stretch;gap:4px}
+ .lv-top .lv-controls button{padding:5px 8px;min-height:32px;font-size:12px}
+ .lv-sizes{inset:0;margin:auto}
+}
+@media(max-height:450px){
+ .lv-sizes section{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto minmax(40px,1fr);column-gap:12px}
+ .lv-sizes{width:min(540px,94vw)}
+ .lv-sizes header,.lv-size-caption{grid-column:1/-1}
+ .lv-sizes svg{grid-area:3/1/5/2;align-self:center}
+ .lv-sizes small{display:none}
+ .lv-size-list{grid-area:4/2}
+}
+@container live-window (max-width:325px){
+ .window-preview .photo3d .wp-photo-tools{top:7px;bottom:auto}
+}

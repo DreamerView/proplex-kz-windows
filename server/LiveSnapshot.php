@@ -18,6 +18,13 @@ final class LiveSnapshot
             if ($depth >= 12 || count($v)>2400) throw new HttpException('Слишком сложная модель', 422);
             $list = array_is_list($v);
             foreach ($v as $key => $value) {
+                // Только явная подпись верхнего уровня. Остальные строки модели по-прежнему ограничены.
+                if ($depth === 0 && $key === 'caption') {
+                    if (!is_string($value) || !preg_match('/^[\pL\pM\pN .,№#_+×()\/·:–—&«»"’\x27-]{1,64}$/uD', $value)) {
+                        throw new HttpException('Подпись до 64 знаков. Используйте буквы, цифры и обычные знаки препинания.', 422);
+                    }
+                    continue;
+                }
                 if (!$list && !isset($allowed[$key])) throw new HttpException('Недопустимые поля модели', 422);
                 if ($key === 'count' && (!is_numeric($value) || abs((float)$value)>200)) throw new HttpException('Проверьте заполнение',422);
                 self::check($value, $depth + 1);

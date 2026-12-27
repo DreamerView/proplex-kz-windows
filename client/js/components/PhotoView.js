@@ -1,3 +1,4 @@
+import { liveCells, placeLabels } from '../liveMeasures.js';
 import {glazingBars} from '../glazingBars.js';
 import {jointProfile,adapterProfile,jointMesh} from '../connectorSections.js';
 import { proplex, extrudeSection } from '../proplex.js';
@@ -94,6 +95,7 @@ export default {
     tree: Object,
     initialGarden: Boolean,
     saved: Object,
+    caption: String,
     view: { type: String, default: 'in' },
     /** Открытые створки: { путь: 'turn' | 'tilt' } — те же, что в «3D». */
     open: { type: Object, default: () => ({}) },
@@ -103,16 +105,22 @@ export default {
     <div class="photo3d" ref="wrap">
       <div v-if="loading" class="photo3d__msg">Готовим живой вид…</div>
       <div v-if="error" class="photo3d__msg photo3d__msg--err">{{ error }}</div>
-      <svg v-if="dims && showMeasures" class="photo3d__dims" aria-hidden="true">
+      <svg v-if="showMeasures && (dims || labels.length)" class="photo3d__dims" aria-hidden="true">
+        <g v-if="dims">
         <path :d="dims.lines" fill="none" stroke="#3b3b3b" stroke-width="1.2"/>
         <path :d="dims.heads" fill="#3b3b3b"/>
         <text v-if="dims.wOn" :x="dims.wx" :y="dims.wy" text-anchor="middle">{{ dims.tw }}</text>
         <text v-if="dims.hOn" :x="dims.lx" :y="dims.ly" text-anchor="middle" :transform="'rotate(-90 ' + dims.lx + ' ' + dims.ly + ')'">{{ dims.th }}</text>
+        </g>
+        <g v-for="p in labels" :key="p.id" :transform="'translate('+p.x+' '+p.y+')'" class="lv-measure" :class="{'lv-index':p.marker}">
+          <rect :x="-p.w/2" :y="-p.h/2" :width="p.w" :height="p.h" :rx="p.marker?11:6"/>
+          <text v-for="(line,i) in p.lines" :key="i" :y="4+(i-(p.lines.length-1)/2)*15" text-anchor="middle">{{line}}</text>
+        </g>
       </svg>
       <button v-if="!saved && !loading && !error" class="lv-share" type="button" aria-label="Поделиться окном" title="Сохранить вид и отправить ссылку" @click="shareView">
         <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="5" cy="10" r="2.4"/><circle cx="15" cy="4.5" r="2.4"/><circle cx="15" cy="15.5" r="2.4"/><path d="M7 8.8l5.8-3.2M7 11.2l5.8 3.2"/></svg><span>Поделиться</span>
       </button>
-      <share-window v-if="!saved && sharing" :geometry="geometry" :tree="tree" :opened="open" :view="sharing" @close="sharing=null"/>
+      <share-window v-if="!saved && sharing" :geometry="geometry" :tree="tree" :opened="open" :view="sharing" :caption="caption" @close="sharing=null"/>
       <div v-if="!loading && !error" class="wp-photo-tools">
         <button type="button" title="Отдалить" aria-label="Отдалить" @click="zoomStep(1/1.18)">−</button>
         <button type="button" title="Вернуть исходный ракурс" aria-label="Вписать окно" @click="resetFrame"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/><path d="M6 6h8v8H6z"/></svg></button>
@@ -124,7 +132,7 @@ export default {
       <div class="photo3d__mode" role="group" aria-label="Вид">
         <button v-if="flat && !error" type="button" @click="switchSide()" :disabled="loading" :title="side==='in'?'Перейти на улицу':'Вернуться в комнату'">{{side==='in'?'Снаружи':'Изнутри'}}</button>
         <button v-if="!saved" type="button" aria-pressed="false" class="photo3d__drawing" title="Вернуться к чертежу" @click="$emit('drawing')"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 2.5v11M10 2.5v11M2.5 6h11M2.5 10h11"/></svg>Чертёж</button>
-        <button v-if="flat && !error" type="button" :class="{'is-active':showMeasures}" :aria-pressed="showMeasures" @click="showMeasures=!showMeasures" title="Показать или скрыть размеры">Размеры</button>
+        <button v-if="!error && (flat || geometry.cells?.length)" type="button" :class="{'is-active':showMeasures}" :aria-pressed="showMeasures" @click="showMeasures=!showMeasures" title="Показать или скрыть размеры">Размеры</button>
         <span v-if="flat && !error && !saved" class="photo3d__bg">
           <button type="button" class="photo3d__bg-btn" aria-haspopup="menu" :aria-expanded="bgMenu" :title="'Вид за окном: ' + bgName" :aria-label="'Вид за окном: ' + bgName" @click="bgMenu = !bgMenu"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14.5v-3M8 1.8l3.4 4.6H9.7l2.8 3.9H3.5l2.8-3.9H4.6z"/></svg><span class="photo3d__bg-name">{{ bgName }}</span></button>
           <div v-if="bgMenu" class="photo3d__bg-menu" role="menu" aria-label="Вид за окном">
@@ -169,7 +177,10 @@ export default {
     const savedBg = props.saved?.scenery || (props.initialGarden ? 'garden' : readBg());
     const previousBg = savedBg === 'birch' ? 'birchPhoto' : savedBg;
     const scenery = ref(BACKDROPS.some((b) => b.id === previousBg) ? previousBg : 'garden');
-    const showMeasures = ref(!!props.saved?.measures);
+    // Ссылки открываются с размерами даже у снимков, созданных с выключенной разметкой.
+    const showMeasures = ref(!!props.saved);
+    const labels = shallowRef([]);
+    let anchors = [];
     const bgMenu = ref(false);
     // Фасад с улицы: дом, квартира, магазин, зимний сад («Авто» — алюминию магазин, ПВХ — дом); выбор запоминается
     const readFac = () => { try { return localStorage.getItem('pv.fac'); } catch { return null; } };
@@ -347,7 +358,7 @@ export default {
     function shareView(){
       if (!controls || props.saved) return;
       const pose=camera.position.clone().sub(controls.target).divideScalar(baseDistance()).toArray();
-      sharing.value={pose,side:side.value,scenery:scenery.value,facade:facade.value,measures:showMeasures.value};
+      sharing.value={pose,side:side.value,scenery:scenery.value,facade:facade.value,measures:true};
     }
     function restoreView(){
       const a=props.saved.pose;
@@ -619,10 +630,25 @@ export default {
     }
     /** Размерные линии поверх фото: ширина над проёмом, высота слева. Сбоку (круче 60°) — без размеров. */
     function updateDims() {
-      if (!room || !camera || !vw || loading.value || error.value) { if (dims.value) dims.value = null; return; }
+      if (!showMeasures.value || !camera || !vw || !vh || loading.value || error.value) {
+        dims.value=null;
+        if(labels.value.length)labels.value=[];
+        return;
+      }
+      camera.updateMatrixWorld();
+      labels.value=placeLabels(anchors,(c,dx,dy)=>{
+        const p=tmpB.set(c.cx+dx*c.w,c.cy-dy*c.h,0);
+        if(c.matrix)p.applyMatrix4(c.matrix);
+        p.project(camera);
+        if(p.z < -1 || p.z > 1 || !Number.isFinite(p.x+p.y))return null;
+        return {x:(1+p.x)*vw/2,y:(1-p.y)*vh/2};
+      },vw,vh);
+      if (!room) { dims.value = null; return; }
       const o = tmpB.subVectors(camera.position, controls.target);
       if (Math.abs(o.z) < 0.5 * o.length()) { if (dims.value) dims.value = null; return; }
-      const { x0, x1, hy, vx, y0, y1 } = dimsGeom(), r1 = (n) => Math.round(n * 10) / 10;
+      const { x0, x1, hy:rawTop, vx:rawLeft, y0, y1 } = dimsGeom(), r1 = (n) => Math.round(n * 10) / 10;
+      // На узком экране оставляем подпись внутри холста при сохранённом приближении.
+      const hy=Math.max(23,rawTop), vx=Math.max(23,rawLeft);
       const g = props.geometry, tw = g.outer?.w ?? g.width, th = g.outer?.h ?? g.height;
       const key = [x0, x1, hy, vx, y0, y1, tw, th].join();
       if (dims.value?.key === key) return;
@@ -1520,6 +1546,11 @@ export default {
         const box = new T.Box3().setFromObject(root), mid = box.getCenter(new T.Vector3());
         focus = { x: mid.x, z: mid.z, w: box.max.x - box.min.x, near: (box.max.z - box.min.z) / 2, side: 0.05 };
       }
+      // Подписи закрепляем на ячейках рамы, включая смещение доборов и углы эркера.
+      anchors = liveCells(g).map(c=>{
+        const x=c.x+c.w/2,y=c.y+c.h/2;
+        return {...c,cx:X(x),cy:Y(y),matrix:blockOf ? blockOf(B.chainAt(x,y)).matrix : null};
+      });
       // Габариты деталей — для места вазы у окна; затем детали с общим материалом — одним мешем
       root.updateMatrixWorld(true);
       const obst = B.any ? [] : root.children.map((o) => new T.Box3().setFromObject(o));
@@ -2332,7 +2363,10 @@ export default {
       invalidate(2);
     }
     watch(showMeasures, () => {
-      if (room && camera && controls && !disposed && !loading.value && !touched.value) { frame(true); invalidate(2); }
+      if (!camera || !controls || disposed || loading.value) return;
+      if (room && !props.saved && !touched.value) frame(true);
+      dimsDue=true;
+      invalidate(2);
     });
     watch(() => props.geometry, rebuild);
     // «Изнутри / Снаружи»: у плоского изделия — облёт камеры на ту сторону (камера уже там — кнопка лишь догнала её);
@@ -2365,6 +2399,6 @@ export default {
       renderer?.domElement?.remove();
       renderer = scene = camera = controls = built = room = null;
     });
-    return { sharing,shareView,wrap, loading, error, touched, interior, zoomStep, resetFrame, helpOpen, switchSide, side, dims, showMeasures, hint, flat, scenery, bgMenu, bgName, setBg, backdrops: BACKDROPS, facade, facMenu, facName, setFac, facades: FACADES };
+    return { sharing,shareView,labels,wrap, loading, error, touched, interior, zoomStep, resetFrame, helpOpen, switchSide, side, dims, showMeasures, hint, flat, scenery, bgMenu, bgName, setBg, backdrops: BACKDROPS, facade, facMenu, facName, setFac, facades: FACADES };
   },
 };

@@ -203,6 +203,7 @@ export const api = {
   trial: (input) => request('POST', '/calc/trial', input),
   orderBlank: (id) => request('GET', `/orders/${id}/blank`),
   calc: (construction) => request('POST', '/calc', construction),
+  saveLiveView: model => request('POST', '/calc/live-view', model),
 
   listCalculations: (offset = 0) => request('GET', offset ? '/calculations?offset=' + Number(offset) : '/calculations'),
   getCalculation: (id) => request('GET', `/calculations/${id}`),

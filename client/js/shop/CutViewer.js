@@ -122,14 +122,14 @@ function fullBox(page, vw, vh) {
   const fixed = R.pad * 2 + R.px * 2 + R.no + R.tick + R.cg * 2;
   // Отрезки короче 300 мм не уменьшают всю страницу: их длина встаёт вертикально или мельче
   const min = Math.max(300, page.minLen);
-  const need = fixed + page.whip * ((String(Math.round(min)).length * 20 * 0.62 + 8) / min);
+  const need = fixed + page.whip * ((String(min).length * 20 * 0.62 + 8) / min);
   const cw = Math.round(clamp(need, vw, Math.max(vw * 1.6, 1100)));
   const f = vw / cw;
   return { cw, ch: Math.round(vh / f), f };
 }
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const isCtl = (t) => !!(t && t.closest && t.closest('button, a, input, select, [data-tick], .sx-cut__notes'));
+const isCtl = (t) => !!(t && t.closest && t.closest('button, a, input, select, [data-tick], .sx-cut__notes, .cbar__tiny'));
 
 /**
  * Вышли двойным тапом — просмотр уже убран, а браузер ещё пришлёт «щелчок» в ту же точку, по экрану под ним

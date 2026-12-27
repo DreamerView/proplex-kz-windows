@@ -8849,8 +8849,12 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
 /* Раскрой: низкий хлыст — длина и подпись в одну строку; длины коротких отрезков — строкой под хлыстом */
 .cbar__lbl--big.is-row { flex-direction: row; align-items: center; justify-content: center; gap: 6px; }
 .cbar__lbl--big.is-row small { flex: 0 1 auto; min-width: 0; }
-.cbar--tiny { margin-bottom: 13px; }
-.cbar__tiny { position: absolute; left: 0; top: 100%; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; line-height: 13px; font-weight: 600; color: var(--c-text); font-variant-numeric: tabular-nums; }
+.cbar--tiny { padding-top: var(--bar-h); }
+.cbar--tiny > .cbar__svg, .cbar--tiny > .cbar__labels { height: var(--bar-h); }
+.cbar--big .cbar__lbl--big.is-vert { padding: 0; }
+.cbar__tiny { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 10.5px; line-height: 14px; font-weight: 600; color: var(--c-text); font-variant-numeric: tabular-nums; }
+.cbar__tiny > span { flex: none; white-space: nowrap; }
+.cbar__tiny.is-shop { flex-wrap: nowrap; overflow-x: auto; touch-action: pan-x; scrollbar-width: thin; color: #141b23; font-size: 12px; line-height: 16px; }
 @media print { .cbar__tiny { color: #000; font-size: 9px; } }
 /* Бланк цеха в окне «Спецификация» конструктора и его печать (копия листа вне окна) */
 .spec-blank { display: grid; gap: 10px; }

@@ -46,6 +46,17 @@ function checkLabels(c, bar, barWidth) {
   });
 }
 
+// На бумаге и на планшете нужна та же длина, вплоть до десятых миллиметра.
+function checkMap(c,bar,height,width,print) {
+  const ctx = {...CutBar.methods,bar,big:true,print,height,scale:width/c.whip,whip:c.whip,kerf:c.kerf,trim:c.trim,tEnd:c.trim_end};
+  for (const k of ['layout','low','bigFs','bigLabels','tiny']) ctx[k]=CutBar.computed[k].call(ctx);
+  bar.pieces.forEach((p,i)=>{
+    const l=ctx.bigLabels[i];
+    const text=l.mode==='none' ? ctx.tiny.find(n=>n.start<=i+1 && n.end>=i+1)?.text : l.text;
+    assert.equal(text,String(p.len),c.sku);
+  });
+}
+
 export function checkPlan(items,cuts,total) {
   // Сверяем с деталями отдельных изделий до объединения, включая повторы и парные резы.
   const key = (c,no,p,label) => JSON.stringify([c.sku,c.whip,no,p.len,p.angle,label]);
@@ -63,6 +74,8 @@ export function checkPlan(items,cuts,total) {
       const used = b.pieces.reduce((s,p)=>s+p.len,0) + (b.pieces.length-1)*c.kerf;
       assert.ok(used <= c.whip-c.trim-c.trim_end+1e-6,c.sku);
       for (const width of [310,1325]) checkLabels(c,b,width);
+      checkMap(c,b,24,520,true);
+      checkMap(c,b,52,310,false);
       for (let i=0; i<b.rep; i++) for (const p of b.pieces) {
         actual.push(key(c,p.productNo,p,p.label));
         if (b.count === 2) actual.push(key(c,p.mateNo,p,p.mateLabel));

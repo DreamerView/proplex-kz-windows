@@ -1,6 +1,7 @@
 // Хлыст на карте раскроя: на низком хлысте (экран и печать раскроя в задании) длина видна у каждого отрезка —
 // в самом отрезке (вдоль, мельче или поперёк) либо строкой «короткие по порядку» под хлыстом.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import CutBar from '../client/js/components/CutBar.js';
 
 /** Вычисляемые поля компонента без Vue: каждое считается от уже посчитанных. */
@@ -21,22 +22,47 @@ assert.equal(L[0].mode, 'full');
 assert.match(L[0].lines[0].t, /0004\/1/);                     // длина и изделие — в одну строку
 assert.ok(L[0].fs <= 14);                                      // подпись мельче, чем на высоком хлысте
 // Каждый отрезок: длина в отрезке или в строке под хлыстом — ни одна не пропала
-const shown = L.filter((l) => l.mode !== 'none').map((l) => l.text);
-assert.deepEqual([...shown, ...low.tiny].sort(), pieces.map((p) => String(p.len)).sort());
-assert.ok(low.tiny.includes('45'));                            // 45 мм — 7 px на экране: только строкой
-assert.deepEqual(low.tiny, L.filter((l) => l.mode === 'none').map((l) => l.text)); // по порядку слева направо
+function checkNumbers(ctx) {
+  const notes=ctx.tiny, labels=ctx.bigLabels;
+  ctx.bar.pieces.forEach((p,i)=>{
+    const l=labels[i], note=notes.find(n=>n.start<=i+1 && n.end>=i+1);
+    assert.equal(l.mode==='none' ? note?.text : l.text, String(p.len));
+    assert.ok(l.title.includes(p.len+' мм'));
+    assert.equal(!!note,l.mode==='none');
+  });
+}
+checkNumbers(low);
+assert.deepEqual(low.tiny.at(-1),{start:6,end:7,text:'45'});
 // Число не шире своего отрезка (вдоль) и не выше хлыста (поперёк)
 for (const l of L) {
   const w = l.text.length * l.fs * 0.62;
   if (l.mode === 'full' || l.mode === 'num') assert.ok(w <= l.px, `${l.text}: ${w} > ${l.px}`);
   if (l.mode === 'vert') assert.ok(w <= 26 && l.fs * 1.2 <= l.px, `${l.text} поперёк`);
 }
-// Высокий хлыст (планшет цеха, 56 px) — как раньше: две строки под длиной, строки «короткие» нет
+// В цехе короткие резы занимают отдельную строку внутри высоты хлыста.
 const high = bar({ height: 56, scale, whip, bar: { pieces, free: 2000, remnant: true } });
-assert.equal(high.low, false);
-assert.deepEqual(high.tiny, []);
-assert.equal(high.bigLabels[0].lines.length, 2);
-console.log('Cut bar OK: low bar one-line labels, every length shown, tall bar unchanged');
+checkNumbers(high);
+assert.equal(high.bigFs.h,38);
+const roomy = bar({ height:56, scale, whip, bar:{pieces:pieces.slice(0,2)} });
+assert.deepEqual(roomy.tiny,[]);
+assert.equal(roomy.bigLabels[0].lines.length,2);
+const decimal = [2429.4, 45.5, 45.5, 839.4, 45.5, 45.6, 443, 443.1].map(len=>({len,angle:90,label:'Профиль'}));
+for (const [height,width,print] of [[22,520,true],[24,860,true],[26,290,false],[52,240,false],[56,1029,false],[100,1350,false]]) {
+  const x=bar({height,scale:width/whip,print,whip,bar:{pieces:decimal,free:2120.5}});
+  checkNumbers(x);
+  assert.equal(x.bigLabels.at(-1).text,'2120.5');
+  assert.ok(x.tiny.some(n=>n.start===2 && n.end===3 && n.text==='45.5'));
+  assert.ok(x.tiny.some(n=>n.start===5 && n.end===5 && n.text==='45.5'));
+}
+console.log('Cut bar OK: exact decimals, ordered short cuts, print and shop');
+
+// Прежний ключ складывал два числа, поэтому 955.4 + 90 совпадало с 1000.4 + 45.
+const view=readFileSync(new URL('../client/js/views/CuttingView.js',import.meta.url),'utf8');
+const grouped=new Function(view.slice(view.indexOf('    const groupCache ='),view.indexOf('    // Ключ профиля:'))+'return grouped;')();
+const block=(n,len,angle,label='Рама')=>({n:String(n),count:1,pieces:[{len,angle,label,mark:'0001/'+n}]});
+const rows=grouped({bars:[block(1,955.4,90),block(2,1000.4,45),block(3,1000.4,45),block(4,1000.4,45,'Створка')]});
+assert.deepEqual(rows.map(g=>[g.label,g.whips,g.bar.pieces[0].len]),[['1',1,955.4],['2–3',2,1000.4],['4',1,1000.4]]);
+assert.equal(rows[1].marks[0],'0001/2, 0001/3');
 
 // Быстрый расчёт: раньше любые отрезки короче 9,5% хлыста оставались без числа.
 const door = [

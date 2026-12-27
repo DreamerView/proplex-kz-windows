@@ -248,7 +248,7 @@ export default {
               </tr>
               <tr v-for="(p, j) in g.bar.pieces" :key="j">
                 <td colspan="4"></td>
-                <td class="c cxp-list__a">{{ ends(p.angle)[0] }}</td><td class="c"><b class="cxp-list__len">{{ Math.round(p.len * 10) / 10 }}</b></td><td class="c cxp-list__a">{{ ends(p.angle)[1] }}</td>
+                <td class="c cxp-list__a">{{ ends(p.angle)[0] }}</td><td class="c"><b class="cxp-list__len">{{ p.len }}</b></td><td class="c cxp-list__a">{{ ends(p.angle)[1] }}</td>
                 <td class="cxp-list__fig"><svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><polygon :points="shape(p.angle)"/></svg></td>
                 <td class="cxp-list__mk">{{ shortMark(p.markShown ?? p.markList ?? p.mark) }} <span>{{ p.label }}</span></td>
                 <td></td>
@@ -332,7 +332,7 @@ export default {
       if (groupCache.has(a)) return groupCache.get(a);
       const out = [];
       for (const b of a.bars) {
-        const key = b.count + '|' + b.pieces.map((p) => p.len + p.angle).join(',');
+        const key = JSON.stringify([b.count, b.free, b.remnant, b.pieces.map(p => [p.len, p.angle, p.label, p.mateLabel])]);
         const last = out[out.length - 1];
         if (last && last.key === key) { last.list.push(b); continue; }
         out.push({ key, list: [b] });

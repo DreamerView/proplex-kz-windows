@@ -1372,6 +1372,10 @@ final class Engine
     }
     /** Створки со своим цветом ручки (не как у изделия). */
     private array $handleOwn = [];
+    /** Ручек по цвету изделия: у пассивной створки и створки без фурнитуры ручки нет — и доплаты за её цвет нет. */
+    private int $handleN = 0;
+    /** Подоконники всех блоков, м² (доплата за цвет): у каждого блока своя глубина. */
+    private float $sillM2 = 0.0;
 
     /**
      * Москитная сетка на створку: рамка из профиля (4 отрезка 45° — в раскрой отдельной группой), 4 уголка,
@@ -1792,6 +1796,9 @@ final class Engine
         $area = self::edgesArea($glassE) / 1e6;
         $this->glassLimits($glass, $gw, $gh, $area);
         $billed = max($gw * $gh / 1e6, (float)$glass['min_area']); // фигурный стеклопакет — по габариту
+        // Опции стекла (закалка, плёнки…) — как у прямоугольного, площадь — по габариту, как у самого стеклопакета
+        $this->curGlassOpts = array_map('intval', (array)($this->c['root']['glass_opts'] ?? $this->c['glass_opts'] ?? []));
+        $opts = $this->glassOptions($glass, $gw * $gh / 1e6);
         $this->count['glass']++;
         $this->fillArea += $area;
         $own = (float)($this->c['glass_price_m2'] ?? 0);
@@ -1835,7 +1842,7 @@ final class Engine
             'sash_h' => (float)$s['sash_h'], 'mullion_h' => (float)$s['mullion_h'],
             'parts' => [['rect' => $rect, 'kg' => (float)$glass['weight_m2'] * $area,
                 'glass' => ['id' => (int)$glass['id'], 'w' => round($gw), 'h' => round($gh), 'formula' => $glass['formula'], 'name' => $glass['name'] . ' (фигурный)',
-                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3), 'opts' => [], 'shape' => $type,
+                    'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3), 'opts' => $opts, 'shape' => $type,
                     'shape_note' => self::shapeDims($type, mb_strtolower($names[$type] ?? $type), $glassE, $gw, $gh), 'sides' => self::sidesInfo($glassE),
                     'contour' => self::edgesPath(self::shiftEdges($glassE, -$gx, -$gy))]]],
             'glass' => ['id' => (int)$glass['id'], 'formula' => $glass['formula'], 'thickness' => (int)$glass['thickness'], 'w' => round($gw), 'h' => round($gh)]];
@@ -2340,7 +2347,11 @@ final class Engine
             : ['x1' => $from, 'y1' => $axis, 'x2' => $to, 'y2' => $axis, 'dir' => 'h', 'len' => round($bar), 'path' => $path, 'i' => $index, 't' => (float)$s['mullion_h']])
             + ($pg ? ['pilaster' => $pg] : []) + (isset($this->over['mullion']) ? ['art' => ['id' => (int)$this->over['mullion']['id'], 'sku' => $this->over['mullion']['sku']]] : [])
             + ($conn ? ['conn' => true] : []);
+        $this->mullionWeld[array_key_last($this->geo['mullions'])] = $weld;
     }
+
+    /** Импост на сварке? — по номеру в geo['mullions']: у блока своей системы соединение своё. */
+    private array $mullionWeld = [];
 
     /**
      * Пилястра на импост — усиление снаружи: пилястровый профиль (хлыст 6,5 м, ламинируется только снаружи)
@@ -2401,21 +2412,23 @@ final class Engine
     {
         $byAxis = [];
         $connAt = [];
-        foreach ($this->geo['mullions'] as $m) {
+        $weldAt = [];
+        foreach ($this->geo['mullions'] as $i => $m) {
             if (!empty($m['fac'])) continue; // фасад: стыки ригелей со стойками посчитаны в facadeBars
             foreach (['1', '2'] as $e) {
                 // Торец импоста лежит на кромке несущего импоста: сдвигаем на ½ импоста к его оси.
-                $half = $this->sys['mullion_h'] / 2;
+                $half = (float)($m['t'] ?? $this->sys['mullion_h']) / 2;
                 $dir = $e === '1' ? -1 : 1;
                 $px = $m['dir'] === 'h' ? $m["x$e"] + $dir * $half : $m["x$e"];
                 $py = $m['dir'] === 'v' ? $m["y$e"] + $dir * $half : $m["y$e"];
                 $byAxis[round($px) . ':' . round($py)][] = $m['dir'];
                 $connAt[round($px) . ':' . round($py)][] = !empty($m['conn']);
+                $weldAt[round($px) . ':' . round($py)] = $this->mullionWeld[$i] ?? $this->sys['mullion_joint'] === 'weld';
             }
         }
         foreach ($byAxis as $k => $dirs) {
             if (count($dirs) >= 2 && count(array_unique($dirs)) === 1) {
-                $key = $this->sys['mullion_joint'] === 'weld' ? 'joint_t_weld' : 'joint_t_mech';
+                $key = $weldAt[$k] ? 'joint_t_weld' : 'joint_t_mech';
                 $this->count[$key] -= 2;
                 $this->count['joint_cross']++;
                 // Оба импоста на соединителях — крест на соединителях (один из них на винтах — второй остаётся Т-стыком на соединителе)
@@ -2670,13 +2683,11 @@ final class Engine
             $cell['hw_codes'] = $awning ? [] : $this->sashOptions($node, $kind, $cell['sash'], $n, !!$passive);
             if ($this->hwKit) $cell['hw_kit'] = $this->hwKit;
             // Цвет ручки створки: свой (node.acc_handle) или изделия
-            if (!empty($node['acc_handle'])) {
-                $hc = $this->catalog->accColor('handle', (int)$node['acc_handle']);
-                if ($hc) {
-                    $cell['handle_hex'] = $hc['hex'];
-                    $this->handleOwn[] = $hc;
-                }
-            }
+            $hasHandle = !$noHw && !$awning && (!$passive || !empty($cell['sash']['handle']['passive']));
+            $hc = !empty($node['acc_handle']) ? $this->catalog->accColor('handle', (int)$node['acc_handle']) : null;
+            if ($hc) $cell['handle_hex'] = $hc['hex'];
+            if ($hasHandle && $hc) $this->handleOwn[] = $hc;
+            elseif ($hasHandle) $this->handleN++;
             if (($s['material']??'')!=='alu' && !empty($node['hardware_id']) && $kind !== 'door') $cell['hardware'] = $this->catalog->hardware((int)$node['hardware_id'])['name'] ?? null;
             if (empty($cell['awning']) && (!empty($node['mosquito']) || (!empty($this->c['extras']['mosquito_all']) && empty($node['no_net']) && $kind !== 'door'))) {
                 $this->hasMosquito = true;
@@ -4676,6 +4687,7 @@ final class Engine
         if (!empty($e['sill_depth'])) $this->sillM = $len / 1000;
         if (!empty($e['sill_depth'])) {
             $this->count['sill'] = 1;
+            $this->sillM2 = $len * (float)$e['sill_depth'] / 1e6;
             $this->add($this->catalog->generalArticle('sill'), $len * (float)$e['sill_depth'] / 1e6, "× {$e['sill_depth']} мм, L=" . round($len));
         }
         if (!empty($e['drip_depth'])) {
@@ -4692,6 +4704,7 @@ final class Engine
             if (!empty($us['sill_depth'])) {
                 $this->count['sill']++;
                 $this->sillM += $ul / 1000;
+                $this->sillM2 += $ul * (float)$us['sill_depth'] / 1e6;
                 $this->add($this->catalog->generalArticle('sill'), $ul * (float)$us['sill_depth'] / 1e6, "$label × {$us['sill_depth']} мм, L=" . round($ul));
             }
             if (!empty($us['drip_depth'])) {
@@ -5475,12 +5488,12 @@ final class Engine
         }
         $len = (float)($this->c['width'] ?? 0) + 2 * (float)$this->set['sill_overhang'];
         $qty = [
-            'handle' => max(0, $this->count['sash_window'] + $this->count['door_leaf'] - count($this->handleOwn)),
+            'handle' => $this->handleN,
             'handle_out' => $this->count['handle_out'],
             'hinge_cover' => $this->count['sash_window'],
             'seal' => $sealM,
-            'sill' => !empty($e['sill_depth']) ? $this->sillM * (float)$e['sill_depth'] / 1000 : 0,
-            'drip' => !empty($e['drip_depth']) ? $this->count['drip_m'] : 0,
+            'sill' => $this->sillM2,
+            'drip' => $this->count['drip_m'],
             'mosquito' => $this->count['mosq'] ?? 0,
             'slope' => $this->slopeM2,
         ];

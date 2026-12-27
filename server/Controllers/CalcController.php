@@ -54,6 +54,7 @@ final class CalcController
     public static function orderBlank(Request $r,array $p): array
     {
         if ((\App\Auth::user()['role']??'')==='dealer') throw new HttpException('Нет доступа',403);
+        CrmController::head((int)$p['id']);
         $q=Database::pdo()->prepare('SELECT * FROM '.Database::table('calculations').' WHERE order_id=? ORDER BY position,id');
         $q->execute([(int)$p['id']]);$rows=$q->fetchAll();$catalog=new Catalog();$items=[];$errors=[];
         foreach($rows as $row){
@@ -82,12 +83,19 @@ final class CalcController
     {
         $rows = Database::pdo()->query('SELECT id, order_id, name, client, quantity, total_cost, total_price, created_at, updated_at FROM '
             . Database::table('calculations') . ' WHERE order_id IS NULL ORDER BY updated_at DESC, id DESC LIMIT 200 OFFSET ' . max(0, (int)($r->query['offset'] ?? 0)))->fetchAll();
-        return ['data' => $rows];
+        return ['data' => array_map(\App\Auth::hideCost(...), $rows)];
+    }
+
+    /** Изделие чужого заказа (роль видит только свои) не открывается и не меняется; без заказа — общее. */
+    private static function own(mixed $orderId): void
+    {
+        if ((int)$orderId) CrmController::head((int)$orderId);
     }
 
     public static function show(Request $r, array $p): array
     {
         $row = self::find((int)$p['id']);
+        self::own($row['order_id']);
         $row['revision'] = self::revision($row);
         $row['construction'] = json_decode($row['construction'], true);
         $row['snapshot'] = null;
@@ -101,14 +109,19 @@ final class CalcController
 
     public static function store(Request $r): array
     {
-        $saved = self::saveItem($r->json());
+        $in = $r->json();
+        self::own($in['order_id'] ?? 0);
+        $saved = self::saveItem($in);
         http_response_code(201);
         return ['data' => $saved];
     }
 
     public static function update(Request $r, array $p): array
     {
-        return ['data' => self::saveItem($r->json(), (int)$p['id'])];
+        $in = $r->json();
+        self::own(self::find((int)$p['id'])['order_id']);
+        self::own($in['order_id'] ?? 0);
+        return ['data' => self::saveItem($in, (int)$p['id'])];
     }
 
     /**
@@ -172,6 +185,7 @@ final class CalcController
     {
         $id = (int)$p['id'];
         $gone = self::find($id);
+        if ((\App\Auth::user()['role'] ?? '') !== 'dealer') self::own($gone['order_id']); // дилера проверил его раздел
         if ($gone['order_id']) \App\Orders::assertUnlocked((int)$gone['order_id']);
         Database::pdo()->prepare('DELETE FROM ' . Database::table('calculations') . ' WHERE id = ?')->execute([$id]);
         if ($gone['order_id']) \App\Audit::log('calculations', $id, 'delete', 'Удалена позиция «' . $gone['name'] . '»', null, (int)$gone['order_id']);
@@ -187,6 +201,7 @@ final class CalcController
     public static function recalcOrder(Request $r, array $p): array
     {
         $oid = (int)$p['id'];
+        CrmController::head($oid);
         \App\Orders::assertUnlocked($oid);
         if (\App\Orders::isFrozen($oid)) {
             throw new HttpException('Спецификация заказа зафиксирована (договор) — цены позиций не пересчитываются. Состав и себестоимость для цеха — «Обновить по текущим справочникам» в заказе', 409);
@@ -237,6 +252,7 @@ final class CalcController
     public static function duplicate(Request $r, array $p): array
     {
         $row = self::find((int)$p['id']);
+        self::own($row['order_id']);
         if ($row['order_id']) \App\Orders::assertUnlocked((int)$row['order_id']);
         unset($row['id'], $row['created_at'], $row['updated_at']);
         $row['name'] .= ' (копия)';

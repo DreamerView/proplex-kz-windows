@@ -46,7 +46,7 @@ function mapPrices(data,rules,aliases={}){
       const path=group==='Профильные системы'&&s?[group,s.material==='alu'?'Алюминий':'ПВХ',label(s.brand),s.name]:group==='Монтаж'?[group,'Материалы']:group==='Заполнения'?[group,'Материалы стеклопакетов']:s?[group,label(s.brand),s.name]:[group,type||'Общие'];
       add(path,'price',r.unit,[type,s?.material==='alu'&&+r.weight_kg_m>0&&+s.price_kg>0?'При нуле — расчёт по массе':''].filter(Boolean).join(' · '));
     }
-    if(t==='reinf_catalog')add(['Армирование','Каталог металла'],'price','м','Для всех привязанных систем',r.currency||'KZT',[r.code,r.shape,r.dims,r.thickness_mm+' мм'].filter(Boolean).join(' · '));
+    if(t==='reinf_catalog')add(['Армирование','Каталог металла'],'price','м','Для всех привязанных систем',r.currency||'KZT',[r.code,r.shape,r.dims,r.thickness_mm?r.thickness_mm+' мм':''].filter(Boolean).join(' · '));
     if(t==='hw_articles'){
       const h=hw.get(+r.catalog_id);
       const brand=h?.brand||h?.name||'Общие';
@@ -171,7 +171,7 @@ export default {
     </template>
     <label>Наименование<input required v-model.trim="form.name" :readonly="form.fixedName"></label>
     <label v-if="form.unit!=null">Единица измерения<input required v-model.trim="form.unit" list="pt-units"></label>
-    <datalist id="pt-units"><option v-for="u in ['шт','м','м²','кг','г','компл']">{{u}}</option></datalist>
+    <datalist id="pt-units"><option v-for="u in ['шт','м','м²','кг','г','компл']" :key="u" :value="u"></option></datalist>
     <label v-if="form.supplier!==undefined">Поставщик<supplier-pick v-model="form.supplier" :empty="form.row&&supFromCat(form.row)?'как у каталога: '+supName(supOf(form.row)):'— не указан —'" :disabled="!canSup"/></label>
     <label v-if="form.active!=null"><input type="checkbox" v-model="form.active"> Активен</label>
     <template v-if="form.row?.eligible||!form.row">

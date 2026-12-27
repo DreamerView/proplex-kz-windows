@@ -83,6 +83,7 @@ final class PurchaseController
         $ids = array_values(array_filter(array_map('intval', explode(',', (string)($r->query['orders'] ?? '')))));
         if (!$ids) throw new HttpException('Выберите заказы', 422);
         $data = self::withStock(self::build($ids), $ids, ($r->query['use_stock'] ?? '0') === '1');
+        $data = self::hideSums($data);
         if (($r->query['format'] ?? '') === 'xlsx' && \App\Xlsx::available()) {
             self::xlsx($data, isset($r->query['supplier']) ? (int)$r->query['supplier'] : null);
         }
@@ -90,6 +91,32 @@ final class PurchaseController
             self::csv($data, (string)($r->query['part'] ?? 'materials'), isset($r->query['supplier']) ? (int)$r->query['supplier'] : null);
         }
         return ['data' => $data];
+    }
+
+    /** Цены и суммы закупки — только с правом «себестоимость» (и на странице, и в файлах). */
+    private static function hideSums(array $d): array
+    {
+        if (\App\Auth::can('cost')) return $d;
+        $walk = function (array $a) use (&$walk): array {
+            foreach ($a as $k => $v) {
+                if (is_array($v)) $a[$k] = $walk($v);
+                elseif (in_array($k, ['sum', 'buy_sum', 'total', 'price_out', 'price_in'], true)) $a[$k] = null;
+            }
+            return $a;
+        };
+        return $walk(\App\Auth::stripPrices($d));
+    }
+
+    /** Цены строк закупки по ключу строки (у стеклопакетов — за м²). */
+    public static function prices(array $orderIds): array
+    {
+        $out = [];
+        if (!$orderIds = array_values(array_filter($orderIds))) return $out;
+        foreach (self::build($orderIds)['suppliers'] as $s) {
+            foreach ($s['categories'] as $c) foreach ($c['lines'] as $l) $out[$l['key']] = (float)$l['price'];
+            foreach ($s['glass'] as $g) $out[$g['key']] = (float)$g['price_m2'];
+        }
+        return $out;
     }
 
     /** Потребность заказов (для списания по заданию в цех). */
@@ -203,16 +230,21 @@ final class PurchaseController
             }
             $stock = [];
             foreach ($res['cuts'] ?? [] as $cu) if (!empty($cu['stock_key'])) $stock[(int)$cu['article_id']] = $cu;
-            $tailOf = []; // москитный профиль → цвет в наименовании его строки: отрезки — к этой строке (раскрой по хлыстам)
+            // Профиль → пометка в наименовании его строки (цвет сетки, цвет в массе, протянутый уплотнитель):
+            // отрезки — к этой же строке, иначе она останется без раскроя и закупится по метрам вместо целых хлыстов
+            $tailOf = [];
             foreach ($res['bom'] as $b) {
                 $src = $b['src'] ?? ['type' => 'labor'];
+                // Товары без карточки в «Номенклатуре»: деталь набора фурнитуры, полотно сетки — тоже покупаем (это не работа)
+                $goods = $src['type'] === 'labor' ? (['hw_items' => 'Фурнитура', 'mosq_meshes' => 'Москитные сетки'][$src['to']['t'] ?? ''] ?? null) : null;
+                if ($goods) $src = ['type' => $src['to']['t'], 'id' => (int)$src['to']['id']];
                 // стеклопакеты — отдельным списком по размерам; материалы своей сборки (igu) — по раскрою рамок (iguLines), если включено
                 if (in_array($src['type'], ['labor', 'glass', 'igu'], true)) continue;
                 // Ламинация на стороне — отдельным заданием (по хлыстам на весь заказ), не строкой закупки
                 if ($src['type'] === 'color' && (string)($set['lam_outsource'] ?? '0') === '1') continue;
                 // Цвет комплектующего (например, москитный профиль, уголки, крепления, ручки) — отдельной строкой и в наименовании
                 $colorTail = preg_match('/\s(\((?:цвет|протянутый)[^)]+\))$/u', (string)$b['name'], $cm) ? $cm[1] : '';
-                if ($src['type'] === 'article' && $b['unit'] === 'м' && ($articles[$src['id']]['role'] ?? '') === 'mosq_profile') $tailOf[(int)$src['id']] ??= $colorTail;
+                if ($src['type'] === 'article' && $b['unit'] === 'м') $tailOf[(int)$src['id']] ??= $colorTail;
                 // Монтажная лента (v112): ширина — в наименовании строки расчёта; своя ширина изделия (не по умолчанию) — своей строкой
                 $tapeW = !empty($b['tape_w']) ? (int)$b['tape_w'] : 0;
                 $tapeTail = $tapeW && !empty($b['tape_own']) ? '|' . $tapeW . ' мм' : '';
@@ -233,6 +265,7 @@ final class PurchaseController
                     'hardware' => [$hwAll[$src['id']]['supplier_id'] ?? null, 'Фурнитура', 0.0],
                     'hw_article' => [$hwArts[$src['id']]['supplier_id'] ?? null, 'Фурнитура', (float)($hwArts[$src['id']]['pack_qty'] ?? 0)],
                     'color' => [null, 'Ламинация', 0.0],
+                    'hw_items', 'mosq_meshes' => [null, $goods, 0.0],
                     default => [null, 'Прочее', 0.0],
                 };
                 $lines[$key] ??= [
@@ -564,6 +597,7 @@ final class PurchaseController
         $gStyles = [0 => 'title'];
         $suppliers = array_values(array_filter($d['suppliers'], fn($s) => $supplier === null || (int)$s['id'] === $supplier));
         $grand = 0.0;
+        $money = fn($v) => $v === null ? '' : ['v' => (float)$v, 's' => 'money']; // null — цена скрыта (нет права «себестоимость»)
         foreach ($suppliers as $s) {
             $contact = implode(' · ', array_filter([$s['contact'] ?? '', $s['phone'] ?? '', $s['email'] ?? '']));
             if ($s['categories']) {
@@ -576,12 +610,12 @@ final class PurchaseController
                 foreach ($s['categories'] as $c) {
                     foreach ($c['lines'] as $l) {
                         $mat[] = [++$n, (string)$l['sku'], $l['name'], (float)$l['to_order'], $l['unit'],
-                            ['v' => (float)$l['price'], 's' => 'money'], ['v' => (float)$l['sum'], 's' => 'money']];
+                            $money($l['price']), $money($l['sum'])];
                         $sum += (float)$l['sum'];
                     }
                 }
                 $styles[count($mat)] = 'total';
-                $mat[] = ['', '', 'Итого по поставщику', '', '', '', ['v' => round($sum, 2), 's' => 'money']];
+                $mat[] = ['', '', 'Итого по поставщику', '', '', '', $s['sum'] === null ? '' : $money(round($sum, 2))];
                 $mat[] = [];
                 $grand += $sum;
             }
@@ -630,7 +664,7 @@ final class PurchaseController
             foreach ($d['lamination']['rows'] as $i => $l) {
                 $lr[] = [$i + 1, $l['sku'], $l['name'], (int)$l['whip'], $l['whips'], $l['whip_m'], $l['color_out'] ?? '—', $l['color_in'] ?? '—',
                     ['v' => $l['how'] . ($l['note'] !== '' ? ' (' . $l['note'] . ')' : ''), 's' => 'wrap'], $l['sides'],
-                    ['v' => $l['price_out'] + $l['price_in'], 's' => 'money'], ['v' => $l['sum'], 's' => 'money'], implode(', ', $l['orders'])];
+                    $l['sum'] === null ? '' : $money($l['price_out'] + $l['price_in']), $money($l['sum']), implode(', ', $l['orders'])];
             }
             if ($d['lamination']['panels']) {
                 $lr[] = [];
@@ -638,11 +672,11 @@ final class PurchaseController
                 $lr[] = ['№', 'Сэндвич-панель', '', 'Ширина, мм', 'Высота, мм', 'Штук', 'Цвет снаружи', 'Цвет изнутри', 'Площадь, м²', 'Сторон', '', 'Сумма', 'Заказы'];
                 foreach ($d['lamination']['panels'] as $i => $p) {
                     $lr[] = [$i + 1, $p['name'], '', $p['w'], $p['h'], $p['qty'], $p['color_out'] ?? 'белая', $p['color_in'] ?? 'белая', $p['area_m2'], $p['sides'], '',
-                        ['v' => $p['sum'], 's' => 'money'], implode(', ', $p['orders'])];
+                        $money($p['sum']), implode(', ', $p['orders'])];
                 }
             }
             $ls[count($lr)] = 'total';
-            $lr[] = ['', '', 'Итого', '', $d['lamination']['whips'], '', '', '', '', '', '', ['v' => $d['lamination']['sum'], 's' => 'money'], ''];
+            $lr[] = ['', '', 'Итого', '', $d['lamination']['whips'], '', '', '', '', '', '', $money($d['lamination']['sum']), ''];
             $lamSheet = ['name' => 'Ламинация', 'cols' => [5, 14, 34, 10, 10, 9, 18, 18, 40, 8, 14, 14, 26], 'rows' => $lr, 'styles' => $ls];
             if ($supplier === -1) $sheets = [$lamSheet]; else $sheets[] = $lamSheet;
         }
@@ -653,7 +687,7 @@ final class PurchaseController
     /** CSV для Excel: UTF-8 с BOM, разделитель «;». part = materials | glass. */
     private static function csv(array $d, string $part, ?int $supplier): never
     {
-        $num = fn($v) => str_replace('.', ',', (string)(0 + $v));
+        $num = fn($v) => $v === null ? '' : str_replace('.', ',', (string)(0 + $v));
         $rows = [];
         $title = 'zakaz-' . implode('_', $d['orders']);
         foreach ($d['suppliers'] as $s) {

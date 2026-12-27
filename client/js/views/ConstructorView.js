@@ -3204,7 +3204,8 @@ export default {
       const pe = priceEdit.value, b = result.value?.bom.find((x) => x.key === pe?.key);
       if (!pe || !b) return;
       if (orderLocked.value) { priceEdit.value = null; return; } // под замком цены не правим
-      const over = { ...(c.value.price_over || {}) };
+      const con = c.value; // изделие, у которого правят цену: пока сохраняем в справочник, могут открыть другое
+      const over = { ...(con.price_over || {}) };
       try {
         if (mode === 'item') {
           if (pe.value === null || pe.value === '' || +pe.value < 0) { pe.msg = 'Введите цену'; return; }
@@ -3221,7 +3222,7 @@ export default {
         } else {
           for(const key of pe.keys) delete over[key];
         }
-        c.value.price_over = Object.keys(over).length ? over : undefined;
+        con.price_over = Object.keys(over).length ? over : undefined;
         priceEdit.value = null;
         if (mode === 'catalog') { staleOthers(); recalc(true); } // изделие то же, а цена в справочнике новая
       } catch (e) {
@@ -7337,6 +7338,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       cellModal.value = false;
     }
     function undo() {
+      // Правка только что сделана и ещё не записана шагом (пауза 350 мс) — сначала записать, потом отменить именно её
+      const now = JSON.stringify(c.value);
+      if (!restoring && lastSnap !== null && now !== lastSnap) { past.value.push(lastSnap); lastSnap = now; future.value = []; }
       if (!past.value.length) return;
       clearTimeout(snapTimer);
       future.value.push(lastSnap ?? JSON.stringify(c.value));
@@ -8794,6 +8798,10 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         draftBase = hashStr(savedJson);
         draftRestored.value = false;
         if (!edited && target && (back || !orderId.value)) {
+          // изделие уже в заказе — отложенная запись черновика не должна вернуть его «несохранённым»
+          clearTimeout(draftTimer);
+          draftTimer = null;
+          draftOff = true;
           router.push(P(`/orders/${target}`));
           return;
         }
@@ -9603,6 +9611,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       touchProds();
       const objMk = objMarkup.value; // в объект: изделия без своей наценки — по наценке объектов
       let target = null, k = -1;
+      const sentNames = [];
       try {
         if (!t0 || t0 === 'new') {
           saveStep.value = 'Создаю заказ…';
@@ -9638,6 +9647,8 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           // Только в тело запроса; в изделие — после сохранения (сбой или замок не оставят её «своей»)
           const mk = objMk != null && noMk(con) && !(put && home != null && String(home) === String(target)) ? objMk : null;
           const payload = { name: p.name, construction: withMk(con, mk), order_id: Number(target) };
+          const submitted = JSON.stringify(payload.construction); // что ушло на сервер: за время запроса изделие могли поправить
+          sentNames[k] = p.name;
           if (put) p.revision = (await capi.updateCalculation(p.calcId, { ...payload, revision: p.revision })).data.revision;
           else {
             const created = (await capi.createCalculation(payload)).data;
@@ -9650,10 +9661,18 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           p.orderOf = target;
           p.home = target;
           if (on) calcHome.value = target;
-          p.saved = JSON.stringify(con);
+          p.saved = submitted;
           p.base = hashStr(p.saved);
           p.ver = verOf(p.saved);
           if (on) { saveConflict.value = false; revision = p.revision; savedJson = p.saved; draftBase = p.base; }
+        }
+        // Правили, пока шло сохранение, — остаёмся на странице, правки не теряем
+        stashActive();
+        if (list.some((p, i) => p.name !== sentNames[i] || JSON.stringify(p.c) !== p.saved)) {
+          saveOk.value = false;
+          saveMsg.value = 'Версия сохранена. Есть новые изменения, сохраните их ещё раз.';
+          queueDraft();
+          return;
         }
         draftOff = true;
         clearTimeout(draftTimer);
@@ -9898,7 +9917,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       fillLegend, profileChange, legendFlash, m2,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, shortProfiles, materials, quickIcons, switchMaterial, showTemplates, pricePanel, goPrice, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
       BAR_PATTERNS, barsDlg, openBars, setBarPat, applyBars, barsSummary,
-      cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
+      cellModal, cmBox, openCellModal, cmTab, cmTabs, cmTabNow, cmHwOn, cmSummary, cmOpen, axisNow, axisTitle, axisBtn, toggleAxis, multi, manyMode, targets, setAll, setSashAll,
       multiSel, selNodes, setFillAll, setSideAll, sashSideShown, isSashNode, isWinSash, isTurnSash, optGroups, effOpts, toggleOpt, effGlassOpts, toggleGlassOpt, ctx, openCtx, ctxSplit, ctxRemoveMullion, removeInner, shortName: (n) => String(n).split(' (')[0],
       canUndo, canRedo, undo, redo, mirrorAll, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
       select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty, onMoveBars, onResizeSash, selShtulp, shtulpToMullion, shopBlank, shopBlankPrint, printShopBlank, blankPending,blankMissing,blankError,loadBlank,retryBlank,photoIndex,materialAliases,doorHwShown,

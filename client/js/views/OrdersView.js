@@ -366,14 +366,17 @@ export default {
       catch(e){actErr.value=e.message}
       finally{creating67.value=false}
     }
+    let orderBusy = false; // двойной щелчок по клиенту — один заказ
     async function createOrder(client) {
+      if (orderBusy) return;
+      orderBusy = true;
       try {
         const { data } = await api.createOrder({ client_id: client?.id || null, object_address: client?.address || '' });
         router.push(`/orders/${data.id}`);
       } catch (e) {
         // ошибка создания — всплывающей строкой; список заказов остаётся на месте
         actErr.value = (e.errors && Object.values(e.errors).join('; ')) || e.message;
-      }
+      } finally { orderBusy = false; }
     }
 
     // ----- Меню строки: открыть, копия, замок, печать КП и счёта -----

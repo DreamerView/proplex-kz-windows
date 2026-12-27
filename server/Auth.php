@@ -394,9 +394,14 @@ final class Auth
 
     public static function hidePrices(array $d): array
     {
-        if (self::can('cost')) return $d;
+        return self::can('cost') ? $d : self::stripPrices($d);
+    }
+
+    /** Убрать закупочные цены всегда, без оглядки на права: для ссылок клиенту и для hidePrices. */
+    public static function stripPrices(array $d): array
+    {
         foreach ($d as $k => $v) {
-            if (is_array($v)) $d[$k] = self::hidePrices($v);
+            if (is_array($v)) $d[$k] = self::stripPrices($v);
             elseif (is_string($k) && in_array($k, self::PRICE_KEYS, true)) $d[$k] = null;
         }
         return $d;
@@ -412,6 +417,8 @@ final class Auth
             foreach ($d['totals']['breakdown'] ?? [] as $k => $b) $d['totals']['breakdown'][$k] = $strip($b, ['cost', 'cost_total']);
         }
         if (isset($d['bom']) && is_array($d['bom'])) $d['bom'] = array_map(fn($b) => $strip($b, ['price', 'cost', 'sale_factor']), $d['bom']);
+        // В составе комплекта фурнитуры (чертёж) лежат цены деталей и замен из справочника
+        if (isset($d['geometry']) && is_array($d['geometry'])) $d['geometry'] = self::stripPrices($d['geometry']);
         $d = $strip($d, ['items_cost', 'margin', 'profit', 'total_cost', 'costs_own', 'own_fix', 'own_pct', 'kit_cost']);
         return $d;
     }

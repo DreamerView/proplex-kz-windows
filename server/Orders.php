@@ -221,6 +221,13 @@ final class Orders
         }
     }
 
+    private static function numberOf(int $id): string
+    {
+        $q = Database::pdo()->prepare('SELECT number FROM ' . self::t('orders') . ' WHERE id = ?');
+        $q->execute([$id]);
+        return (string)$q->fetchColumn();
+    }
+
     /** $number — выдать номер сейчас (заказ переводят в рабочие), не дожидаясь производства. */
     public static function writeFields(int $id, array $fields, bool $number = false): void
     {
@@ -232,7 +239,16 @@ final class Orders
                 $set .= ", number = CASE WHEN number LIKE 'Ч-%' THEN ? ELSE number END";
                 $args[] = $next;
             }
-            Database::pdo()->prepare('UPDATE ' . self::t('orders') . " SET $set WHERE id = ?")->execute([...$args, $id]);
+            $pdo = Database::pdo();
+            $was = $next === null ? '' : self::numberOf($id);
+            $pdo->prepare('UPDATE ' . self::t('orders') . " SET $set WHERE id = ?")->execute([...$args, $id]);
+            // Черновик получил номер, а по нему уже есть отметки цеха («Ч-…/1»): переносим их на новый номер
+            if (str_starts_with($was, 'Ч-') && ($now = self::numberOf($id)) !== $was) {
+                foreach (['job_progress', 'shop_done'] as $t) {
+                    $pdo->prepare('UPDATE ' . self::t($t) . ' SET mark = CONCAT(?, SUBSTRING(mark, ?)) WHERE mark LIKE ?')
+                        ->execute([$now, mb_strlen($was) + 1, $was . '/%']);
+                }
+            }
         };
         if ($number || self::numbered($fields['status'] ?? '')) self::withNumber($write);
         else $write(null);

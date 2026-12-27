@@ -107,9 +107,9 @@ export default {
               <thead><tr><th class="po-n">№</th><th>Артикул</th><th>Наименование</th><th class="r">Кол-во</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
               <tbody><tr v-for="(l, i) in po.lines" :key="'p' + l.id"><td class="po-n">{{ i + 1 }}</td><td><b>{{ l.sku }}</b></td>
                 <td>{{ l.name }}<template v-if="l.kind === 'glass' && l.info"> — {{ l.info.w }}×{{ l.info.h }} мм</template></td>
-                <td class="r"><b>{{ num(l.qty, dec(l)) }}</b></td><td>{{ l.unit }}</td><td class="r">{{ money(l.price) }}</td>
-                <td class="r">{{ money(l.kind === 'glass' && l.info ? l.price * (l.info.area_m2 || 0) : l.price * l.qty) }}</td></tr></tbody>
-              <tfoot><tr><td colspan="6" class="r">Итого:</td><td class="r"><b>{{ money(po.total) }}</b></td></tr></tfoot>
+                <td class="r"><b>{{ num(l.qty, dec(l)) }}</b></td><td>{{ l.unit }}</td><td class="r">{{ l.price !== null ? money(l.price) : '—' }}</td>
+                <td class="r">{{ l.price !== null ? money(l.kind === 'glass' && l.info ? l.price * (l.info.area_m2 || 0) : l.price * l.qty) : '—' }}</td></tr></tbody>
+              <tfoot><tr><td colspan="6" class="r">Итого:</td><td class="r"><b>{{ po.total !== null ? money(po.total) : '—' }}</b></td></tr></tfoot>
             </table>
             <div class="po-sign"><span>Заказ составил: ____________________</span><span>Принял: ____________________</span></div>
           </div>

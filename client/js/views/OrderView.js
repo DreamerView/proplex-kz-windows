@@ -392,7 +392,7 @@ export default {
               <select v-model="pay.method" title="Способ оплаты"><option v-for="(l, k) in payMethods" :key="k" :value="k">{{ l }}</option></select>
               <input type="date" v-model="pay.paid_at" title="Дата оплаты">
               <input v-model.trim="pay.note" placeholder="комментарий" class="ov-payform__note">
-              <div class="ov-payform__go"><button class="btn btn--sm" :disabled="!pay.amount">Внести оплату</button>
+              <div class="ov-payform__go"><button class="btn btn--sm" :disabled="payBusy || !pay.amount">Внести оплату</button>
                 <button type="button" class="ov-link" @click="payOpen = false">отмена</button></div>
             </form>
             <button v-else-if="canPay" type="button" class="ov-add" @click="openPay()"><ico n="plus"/>Оплата</button>
@@ -530,8 +530,11 @@ export default {
     }
     const setClient = (c) => { pickClient.value = false; patch({ client_id: c.id, ...(o.value.object_address ? {} : { object_address: c.address || '' }) }); };
 
+    const payBusy = ref(false); // двойное нажатие не должно записать оплату дважды
     async function addPayment() {
-      await run(() => api.addPayment(id, pay));
+      if (payBusy.value) return;
+      payBusy.value = true;
+      try { await run(() => api.addPayment(id, pay)); } finally { payBusy.value = false; }
       if (!error.value) { Object.assign(pay, { amount: null, note: '' }); payOpen.value = false; }
     }
     const removePayment = (p) => confirm(`Удалить оплату ${money(p.amount)}?`) && run(() => api.deletePayment(p.id));
@@ -896,7 +899,7 @@ export default {
       kitSum, kitEdit, canPick, kitPick, kitFree, kitBusy, openKitPick, addKitArt, addKitFree, saveKit, removeKit, pickKit, qtyText,
       canDelete, mayDelete, canCalc, canPay, locked, isWork, canLock, canTerms, locking, toggleLock, copying, copyOrder, lockTitle, prepayPct, setStatus, area, initials, digits, days, when, soon, plural, scrollTo, clientSub, mods,
       team, history, loadHistory, canEdit, refreshing, refreshMsg, refreshSpec, next, canCost, canDealers: computed(() => can('users')),
-      o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, paidPct, sections, SECTIONS,
+      o, show, statuses, orderStages, confirm: (m) => window.confirm(m), payMethods, costKinds, stages, taxDefault, riskDefault, profitPct, apply, error, saved, pickClient, payOpen, pay, payBusy, paidPct, sections, SECTIONS,
       objTexts, termsOpen, sched, termsSum, addRiskReserve, pctText, setObject, TERM_FIELDS, TERM_SRC, termErr, termEls, termVal, termInput, takeTerm, termBlur, saveTerm, hasInstall,
       DATES, dateEdit, dateEls, openDate, noteOpen, noteEl, toggleNote, settingsFor:(w,it)=>can('catalog')?issueSettings(w,it.snapshot,it.snapshot?.system_id,it.snapshot?.hardware_id):[], warnOpen, calcOpen, econOpen, payAmount, openPay, docsRef, closeDd,
       load, patch, setClient, addPayment, removePayment, duplicate, removeItem, removeOrder,

@@ -9541,3 +9541,16 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
  .lv-top .lv-controls .lv-icon{display:none}
  .lv-top .lv-controls{flex-direction:column}
 }
+
+/* ===== Телефон: страница не шире экрана — широкие таблицы и бланки листаются внутри себя ===== */
+@media screen and (max-width: 700px) {
+  .ov-head, .jb-list { grid-template-columns: minmax(0, 1fr); }
+  :is(.stk__t, .po-list, .po-lines, .hist-table) { display: block; overflow-x: auto; }
+  :is(.kp, .jb, .msp) { max-width: 100%; min-width: 0; overflow-x: auto; }
+  .kp { grid-template-columns: minmax(0, 1fr); }
+  .cx-sum__btns { flex-wrap: wrap; }
+  .fold > summary { white-space: normal; overflow-wrap: anywhere; }
+  .kp__head { flex-wrap: wrap; gap: 8px 20px; }
+  .gc-maps { grid-template-columns: minmax(0, 1fr); }
+  .list__row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+}

@@ -633,6 +633,7 @@ final class CrmController
         if (!empty($in['refresh_spec'])) {
             \App\Orders::assertUnlocked($id);
             $res = \App\Orders::refresh($id);
+            if (!\App\Auth::can('cost')) $res['changed'] = array_map(fn($c) => ['name' => $c['name']], $res['changed']);
             return self::order($r, $p) + ['refresh' => $res];
         }
         $d = self::cleanOrder($in);
@@ -970,7 +971,7 @@ final class CrmController
                 array_filter($o['costs'] ?? [], fn($c) => (int)$c['billable'] === 1)))]
             + ['client' => $o['client'] ? array_intersect_key($o['client'], array_flip(['name', 'contact_person', 'phone', 'type'])) : null,
                'items' => array_map(fn($it) => array_intersect_key($it, array_flip(['id', 'name', 'quantity', 'total_price'])) + ['snapshot' => $it['snapshot'] ? [
-                   'description' => $it['snapshot']['description'] ?? [], 'geometry' => $it['snapshot']['geometry'] ?? null,
+                   'description' => $it['snapshot']['description'] ?? [], 'geometry' => is_array($it['snapshot']['geometry'] ?? null) ? \App\Auth::stripPrices($it['snapshot']['geometry']) : null,
                    // материал системы и признак ламинации — для текста КП («из алюминиевого профиля», срок на ламинацию)
                    'system' => ['material' => $it['snapshot']['system']['material'] ?? null],
                    'totals' => ['laminated' => !empty($it['snapshot']['totals']['laminated']),

@@ -435,7 +435,7 @@ final class OrderArchive
         $q->execute($month ? [$month . '/%'] : []);
         $rows = $q->fetchAll();
         if (!$rows) throw new HttpException('В архиве пока нет заказов' . ($month ? ' за этот месяц' : ''), 404);
-        $tmp = BASE_PATH . '/storage/archive/zip_' . bin2hex(random_bytes(5)) . '.zip';
+        $tmp = dirname(self::dir()) . '/zip_' . bin2hex(random_bytes(5)) . '.zip';
         $zip = new \ZipArchive();
         if ($zip->open($tmp, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) throw new HttpException('Не удалось создать ZIP', 500);
         $list = [['Заказ', 'Дата заказа', 'Клиент', 'Статус', 'Файл', 'PDF создан', 'Примечание']];

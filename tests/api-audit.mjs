@@ -211,7 +211,7 @@ const docIds = [];
   await mk({ type: 'invoice', mode: 'custom', amount: 0 }, 422);
   await mk({ type: 'invoice', mode: 'bogus' }, 422);
   await mk({ type: 'contract', template_id: 999999 }, 422);
-  await mk({ type: 'act' }, 422);
+  await mk({ type: 'act' }); // акт — и без договора: основание «Заказ №»
   await mk({ type: 'invoice', mode: 'full', doc_date: '29.11.2026' }, 422);
   if (i1 && i2 && +i2.number !== +i1.number + 1) fail('Нумерация счетов', `${i1.number} → ${i2.number}`);
   const g1 = i1 && (await req('GET', `/documents/${i1.id}`)).data?.data;

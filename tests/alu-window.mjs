@@ -13,7 +13,7 @@ const facade=systems.find(s=>s.kind==='facade'&&/GF50/.test(s.name))||systems.fi
 const win=systems.find(s=>s.kind==='window' && /65/.test(s.name))||systems.find(s=>s.kind==='window');
 assert(facade&&win);
 const facades=ALU_TEMPLATES.filter(t=>t.group==='facade');
-assert.equal(new Set(facades.map(t=>t.id)).size,14);
+assert.equal(new Set(facades.map(t=>t.id)).size,15);
 for(const t of facades){
  const c=newConstruction(catalog,t);c.system_id=facade.id;
  const r=calc(c);

@@ -152,6 +152,12 @@ final class AdminController
         'shop_stations.rate_per' => ['item', 'sash', 'pane', 'm2'],
     ];
 
+    /** Правки, которые можно отменить из истории: справочники, настройки, дилеры, обучение. Оплаты, сотрудники, склад — нет. */
+    public static function undoable(string $entity): bool
+    {
+        return isset(self::TABLES[$entity]) || in_array($entity, ['dealers', 'price_rules', 'lessons', 'tests'], true);
+    }
+
     /** Какое право нужно, чтобы менять таблицу (для настроек — по группе настройки). */
     public static function capsFor(string $table, ?string $settingGrp = null): array
     {

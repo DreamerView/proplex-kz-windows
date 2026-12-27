@@ -305,7 +305,9 @@ final class ProductionController
             }
         }
         // Статус задания по факту выполнения
-        $done = (int)$pdo->query('SELECT COUNT(*) FROM ' . self::t('job_progress') . ' WHERE job_id = ' . $job['id'])->fetchColumn();
+        // Считаем отметки только нынешних изделий и этапов: старые (изделие убрали, этап удалили) готовности не прибавляют
+        $have = $pdo->query('SELECT mark, stage FROM ' . self::t('job_progress') . ' WHERE job_id = ' . (int)$job['id'])->fetchAll();
+        $done = count(array_filter($have, fn($x) => in_array($x['mark'], $valid, true) && in_array($x['stage'], $codes, true)));
         $total = count($valid) * count($codes);
         $status = $done === 0 ? 'new' : ($done >= $total ? 'done' : 'in_work');
         $pdo->prepare('UPDATE ' . self::t('jobs') . ' SET status = ? WHERE id = ?')->execute([$status, $job['id']]);

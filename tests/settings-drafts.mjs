@@ -15,7 +15,7 @@ const setup=new Function('api',`
   const router={replace(){}},tree={value:{profile:[]}},open={},tab={value:'glass'},sel={};
   const base={value:null},dirty={},error={},live={},NULLABLE=new Set(['step']);
   const flash=()=>{},fail=e=>error.value=e.message,loadTree=()=>{};
-  let paramTimer;
+  let paramTimer; const requestedSys=0, requestedField='';
   ${between(source,'    let generation','    async function pickHw')}
   ${between(source,'    function saveSys','    function setDefaultHw')}
   ${between(source,'    let pending = null','    // Шаг саморезов армирования')}
@@ -70,7 +70,7 @@ assert.equal(await mayLeave(),false);
 const ctor=view('Constructor');
 new Function('assert',`
   const ref=value=>({value}),onMounted=()=>{},onBeforeUnmount=()=>{};
-  const c={value:{width:1000}},meta={name:'Новое'},orderLocked=ref(false),multiSave=ref(false);
+  const c={value:{width:1000}},meta={name:'Новое'},orderLocked=ref(false),multiSave=ref(false),emptyOrder=ref(false);
   const draftKey=()=>'a',draftRestored=ref(false),localStorage=new Map();
   localStorage.setItem=localStorage.set;
   localStorage.removeItem=localStorage.delete;

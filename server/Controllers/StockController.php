@@ -110,7 +110,7 @@ final class StockController
                 (SELECT COUNT(*) FROM ' . self::t('po_lines') . ' l WHERE l.po_id = p.id) line_count,
                 (SELECT GROUP_CONCAT(o.number ORDER BY o.id SEPARATOR \', \') FROM ' . self::t('po_orders') . ' x JOIN ' . self::t('orders') . ' o ON o.id = x.order_id WHERE x.po_id = p.id) order_numbers
             FROM ' . self::t('purchase_orders') . ' p LEFT JOIN ' . self::t('suppliers') . ' s ON s.id = p.supplier_id ORDER BY p.id DESC LIMIT 500')->fetchAll();
-        return ['data' => Auth::hidePrices(array_map(fn($p) => $p + ['status_label' => self::PO_STATUSES[$p['status']] ?? $p['status']], $rows)), 'statuses' => self::PO_STATUSES];
+        return ['data' => Auth::hidePrices(array_map(fn($p) => (Auth::can('cost') ? [] : ['total' => null]) + $p + ['status_label' => self::PO_STATUSES[$p['status']] ?? $p['status']], $rows)), 'statuses' => self::PO_STATUSES];
     }
 
     private static function findPo(int $id): array
@@ -133,6 +133,7 @@ final class StockController
         $po['orders'] = $o->fetchAll();
         $po['status_label'] = self::PO_STATUSES[$po['status']] ?? $po['status'];
         $po['company'] = Database::pdo()->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE skey IN ('company_name', 'company_phone', 'company_address', 'company_email')")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        if (!Auth::can('cost')) $po['total'] = null;
         return ['data' => Auth::hidePrices($po), 'statuses' => self::PO_STATUSES];
     }
 
@@ -148,6 +149,8 @@ final class StockController
         $s->execute(["ЗП-$year-%"]);
         $number = sprintf('ЗП-%s-%04d', $year, (int)$s->fetchColumn() + 1);
         $sid = !empty($in['supplier_id']) ? (int)$in['supplier_id'] : null;
+        // Сотруднику без права «себестоимость» цены не показаны, и в запросе их нет — берём их из расчёта закупки
+        $prices = Auth::can('cost') ? [] : PurchaseController::prices(array_map('intval', (array)($in['order_ids'] ?? [])));
         $pdo->beginTransaction();
         $pdo->prepare('INSERT INTO ' . self::t('purchase_orders') . ' (number, supplier_id, status, expected_date, notes, created_by) VALUES (?, ?, ?, ?, ?, ?)')
             ->execute([$number, $sid, 'draft', self::date($in['expected_date'] ?? null), trim((string)($in['notes'] ?? '')) ?: null, Auth::user()['name'] ?? null]);
@@ -157,7 +160,7 @@ final class StockController
         foreach ($lines as $l) {
             $kind = ($l['kind'] ?? 'item') === 'glass' ? 'glass' : 'item';
             $qty = round((float)$l['qty'], 3);
-            $price = round((float)($l['price'] ?? 0), 2);
+            $price = round((float)($l['price'] ?? $prices[(string)$l['item_key']] ?? 0), 2);
             $ins->execute([$id, mb_substr((string)$l['item_key'], 0, 190), $kind, $l['category'] ?? null, $l['sku'] ?? null, mb_substr((string)$l['name'], 0, 255),
                 $l['unit'] ?? 'шт', $qty, $price, mb_substr((string)($l['note'] ?? ''), 0, 255) ?: null, isset($l['info']) ? json_encode($l['info'], JSON_UNESCAPED_UNICODE) : null]);
             $total += $kind === 'glass' && isset($l['info']['area_m2']) ? (float)$l['info']['area_m2'] * $price : $qty * $price;
@@ -210,6 +213,31 @@ final class StockController
     /** Приёмка: по строкам сколько пришло (материалы — на склад), статус — «принят» или «частично». */
     public static function receive(Request $r, array $p): array
     {
+        self::locked('purchase_orders', (int)$p['id'], fn() => self::receiveRows($r, $p));
+        return self::po($r, $p);
+    }
+
+    /**
+     * Приёмка и списание — целиком или никак, и по одной: строка заказа (задания) занята до конца записи.
+     * Второй такой же запрос (двойное нажатие, два сотрудника) ждёт и видит уже новый статус.
+     */
+    private static function locked(string $table, int $id, \Closure $do): mixed
+    {
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('SELECT id FROM ' . self::t($table) . ' WHERE id = ? FOR UPDATE')->execute([$id]);
+            $res = $do();
+            $pdo->commit();
+            return $res;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    private static function receiveRows(Request $r, array $p): void
+    {
         $po = self::findPo((int)$p['id']);
         if (in_array($po['status'], ['received', 'cancelled'], true)) throw new HttpException('Заказ уже закрыт', 409);
         $in = $r->json();
@@ -234,7 +262,6 @@ final class StockController
         $pdo->prepare('UPDATE ' . self::t('purchase_orders') . ' SET status = ?, received_at = ? WHERE id = ?')
             ->execute([$status, $status === 'received' ? date('Y-m-d H:i:s') : null, $po['id']]);
         Audit::log('purchase_orders', (int)$po['id'], 'receive', "{$po['number']}: принято позиций — $got" . ($status === 'received' ? ', заказ закрыт' : ''));
-        return self::po($r, $p);
     }
 
     public static function deletePo(Request $r, array $p): array
@@ -268,6 +295,11 @@ final class StockController
 
     /** Списать со склада материалы задания в цех (по потребности его заказов: профиль — хлыстами по раскрою). */
     public static function issueJob(Request $r, array $p): array
+    {
+        return self::locked('jobs', (int)$p['id'], fn() => self::issueRows($r, $p));
+    }
+
+    private static function issueRows(Request $r, array $p): array
     {
         $pdo = Database::pdo();
         $q = $pdo->prepare('SELECT * FROM ' . self::t('jobs') . ' WHERE id = ?');

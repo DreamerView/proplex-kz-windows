@@ -41,3 +41,6 @@ Thumbs.db
 /storage/.archive
 /storage/.provision
 /storage/.provision.lock
+
+# Кэш справочника и раскроя — создаётся при работе
+/storage/win-*

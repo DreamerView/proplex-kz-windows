@@ -190,9 +190,20 @@ final class SystemController
     public static function audit(Request $r): array
     {
         // История заказа — с правом на заказы; справочники и всё подряд — администратору, технологу
-        if (!empty($r->query['order_id'])) Auth::need('orders', 'orders.view');
-        else Auth::need('catalog', 'rules', 'users');
-        return ['data' => Audit::list($r->query)];
+        if (!empty($r->query['order_id'])) {
+            Auth::need('orders', 'orders.view');
+            // Удалённого заказа уже нет — его историю видят только те, кто видит все заказы
+            if (!Auth::allOrders()) CrmController::head((int)$r->query['order_id']);
+        } else Auth::need('catalog', 'rules', 'users');
+        $rows = Audit::list($r->query);
+        // «Спецификация обновлена» хранит себестоимость было / стало — без права «себестоимость» её не показываем
+        if (!Auth::can('cost')) foreach ($rows as &$row) {
+            if (($row['action'] ?? '') === 'refreeze' && is_array($row['changes']['changed'] ?? null)) {
+                $row['changes']['changed'] = array_map(fn($c) => ['name' => $c['name'] ?? ''], $row['changes']['changed']);
+            }
+        }
+        unset($row);
+        return ['data' => $rows];
     }
 
     public static function undo(Request $r, array $p): array
@@ -201,6 +212,7 @@ final class SystemController
         $q->execute([(int)$p['id']]);
         $entity = (string)$q->fetchColumn();
         if ($entity === 'unified_prices') return UnifiedPriceController::undo((int)$p['id']);
+        if ($entity !== '' && !AdminController::undoable($entity)) throw new HttpException('Отменить отсюда можно только правку справочника', 422);
         Auth::need(...AdminController::capsFor($entity));
         return Audit::undo((int)$p['id']);
     }

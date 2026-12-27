@@ -23,6 +23,7 @@ final class DocumentController
 
     public static function index(Request $r, array $p): array
     {
+        CrmController::head((int)$p['id']); // чужой заказ (роль видит только свои) — 404
         $s = Database::pdo()->prepare('SELECT id, type, number, doc_date, amount, title, created_at, sent_at FROM ' . self::t('documents') . ' WHERE order_id = ? ORDER BY doc_date, id');
         $s->execute([(int)$p['id']]);
         $templates = Database::pdo()->query('SELECT id, name, client_type, is_default FROM ' . self::t('doc_templates') . " WHERE type = 'contract' AND active = 1 ORDER BY id")->fetchAll();
@@ -39,6 +40,7 @@ final class DocumentController
         $s = Database::pdo()->prepare('SELECT * FROM ' . self::t('documents') . ' WHERE id = ?');
         $s->execute([(int)$p['id']]);
         $doc = $s->fetch() ?: throw new HttpException('Документ не найден', 404);
+        CrmController::head((int)$doc['order_id']); // документы чужого заказа не открываются
         $doc['payload'] = json_decode($doc['payload'], true);
         return ['data' => $doc];
     }
@@ -217,6 +219,10 @@ final class DocumentController
         $s->execute([$p['token']]);
         $doc = $s->fetch() ?: throw new HttpException('Ссылка недействительна', 404);
         $doc['payload'] = json_decode($doc['payload'], true);
+        // Клиенту — только то, что печатается в документе: без внутренних заметок, источника, второго телефона
+        if (is_array($doc['payload']['client'] ?? null)) {
+            $doc['payload']['client'] = array_intersect_key($doc['payload']['client'], array_flip(['name', 'type', 'bin_iin', 'contact_person', 'phone', 'email', 'address']));
+        }
         $doc['public'] = true;
         return ['data' => $doc];
     }

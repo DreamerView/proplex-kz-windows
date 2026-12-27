@@ -2,9 +2,12 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
-import { money, num, date, STATUS_TONE } from '../format.js';
+import { money as fmt, num, date, STATUS_TONE } from '../format.js';
 import PurchasePicker from '../components/PurchasePicker.js';
 import { SupplierNew } from '../components/SupplierPick.js';
+
+// null — цена скрыта (нет права «себестоимость»)
+const money = (v) => (v === null || v === undefined ? '—' : fmt(v));
 
 export default {
   name: 'PurchaseView',

@@ -137,6 +137,13 @@ final class CuttingController
             $legend[$mark] = $it['name'] . ' — ' . ($res['description']['size'] ?? '') . ($qty > 1 ? ", $qty шт" : '');
             // Цветное изделие: отрезки, которые ламинируются иначе (рама двери наружу, штапик снаружи, штульп) — свои хлысты
             $colored = !empty($res['lamination']['out']) || !empty($res['lamination']['in']);
+            // Профиль, окрашенный в массе: белые и коричневые отрезки из одного хлыста не режутся (цвет — из строки спецификации)
+            $massOf = [];
+            foreach ($res['bom'] ?? [] as $b) {
+                if (($b['src']['type'] ?? '') === 'article' && ($b['unit'] ?? '') === 'м' && preg_match('/\((?:цвет: )([^,()]+(?:\([^()]*\))?[^,()]*)(?:, протянутый уплотнитель)?\)$/u', (string)$b['name'], $m)) {
+                    $massOf[(int)$b['src']['id']] = trim($m[1]);
+                }
+            }
             foreach ($res['cuts'] as $cut) {
                 $a = $articles[$cut['article_id'] ?? 0] ?? ['sku' => $cut['sku'], 'name' => $cut['name'], 'role' => $cut['role'] ?? '', 'whip_len' => null];
                 $stock = !empty($cut['stock_key']);
@@ -151,7 +158,7 @@ final class CuttingController
                 for ($k = 1; $k <= $qty; $k++) {
                     foreach (CutOptimizer::pieces($cut) as $p) {
                         // Москитный профиль — по цвету: белые и коричневые рамки не режутся из одного хлыста
-                        $color = $role === 'mosq_profile' ? self::pieceColor($p) : ($cut['finish'] ?? '');
+                        $color = $role === 'mosq_profile' ? self::pieceColor($p) : (($cut['finish'] ?? '') ?: ($massOf[(int)($cut['article_id'] ?? 0)] ?? ''));
                         $var = $colored ? \App\Calc\Engine::lamVariant($p) : '';
                         $key = $a['sku'] . ($color !== '' ? '|' . $color : '') . ($var !== '' ? '|lam:' . $var : '');
                         if ($stock) $key .= '|' . $cut['stock_key'];

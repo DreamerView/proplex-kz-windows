@@ -104,8 +104,10 @@ for(const code of ['GF50-STD',catalog.systems.find(s=>s.code.startsWith('AH-MQMK
  console.log('Groups',code,'ok');
 }
 
-const manuals=await import('data:text/javascript;charset=utf-8,'+encodeURIComponent(
- (await import('node:fs')).readFileSync('client/js/components/Manuals.js','utf8').replace(/^import .*;$/gm,'')));
+// Модуль страницы — с настоящими подключениями; вход и загрузка файлов (им нужен браузер) заменены заглушками
+const clientUrl=new URL('../client/js/',import.meta.url).href;
+const manuals=await import('data:text/javascript;charset=utf-8,'+encodeURIComponent('const can=()=>false,uploadFile=()=>{};'+
+ (await import('node:fs')).readFileSync('client/js/components/Manuals.js','utf8').replace(/^import .*(auth|upload)\.js';\r?$/gm,'').replaceAll("from '../","from '"+clientUrl)));
 const {glazing,joint}=manuals.default.computed;
 assert.equal(glazing.call({thickness:'32'})[0].supports,'GF50.5004.00 / GF50.5111.00');
 assert.equal(glazing.call({thickness:'34'})[0].supports,'GF50.5005.00 / GF50.5102.00 / GF50.5112.00');

@@ -13,7 +13,9 @@ assert.equal(resizeSide(left[0],2101,2100),null);
 assert.equal(sideFrames(geometry,tree,true).left[0].frame.path,'1');
 assert.equal(sideFrames({...geometry,mullions:[{dir:'h'}]},tree,false),null);
 for(const [sku,[source,data]] of sections){
-  assert.ok(materialPhoto(sku).kind.includes(source));
+  // Фото из каталога; у части профилей Dora вместо него — своя схема
+  const kind=materialPhoto(sku).kind;
+  assert.ok(kind.includes(source)||kind.endsWith('без масштаба'),sku+': '+kind);
   assert.equal(Buffer.from(data,'base64').toString('ascii',8,12),'WEBP');
 }
 for(const key of ['L 1.063','FN-58-R','S-552.01'])assert.match(materialPhoto(key,false,'Рама').kind,/Схема/);

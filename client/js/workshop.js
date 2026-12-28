@@ -46,12 +46,15 @@ export function shopPages(list,separate){
 // Part numbers always refer to the original sheet order, before sorting or filtering.
 export const partCode=(prefix,job,item,instance,index)=>[prefix+job,item,instance,index+1].join('-').replace(/[^\x20-\x7e]/g,'');
 export const partGroups={profile:'Профиль',reinf:'Армирование',bead:'Штапик',mosq:'Сетки',glass:'Заполнение'};
-export function markSheets(products,job,plan,kind='',only=''){
-  const pages=[];
+export function hasInstanceCodes(p,job){
   const valid=id=>/^[1-9]\d*$/.test(String(id));
+  return valid(job)&&valid(p.item_id)&&Array.isArray(p.instances)&&p.instances.length===+p.qty&&p.instances.length>0&&p.instances.every(x=>x!=null&&String(x).trim())&&new Set(p.instances.map(String)).size===p.instances.length;
+}
+export function markSheets(products,job,plan,kind='',only='',instance=''){
+  const pages=[];
   for(const p of products){
     if(only && p.mark!==only)continue;
-    const ready=valid(job)&&valid(p.item_id)&&Array.isArray(p.instances)&&p.instances.length===+p.qty&&p.instances.length>0&&p.instances.every(x=>x!=null&&String(x).trim())&&new Set(p.instances.map(String)).size===p.instances.length;
+    const ready=hasInstanceCodes(p,job);
     const parts=[];
     for(const [i,b] of (p.bars||[]).entries()){
       const group=pieceType(b)||'mosq';
@@ -65,6 +68,7 @@ export function markSheets(products,job,plan,kind='',only=''){
     }
     if(!parts.length)continue;
     for(const [k,mark] of (ready?p.instances:[p.mark]).entries()){
+      if(instance && (!only || !ready || String(mark)!==String(instance)))continue;
       const rows=parts.map(row=>({...row,
         code:ready?partCode(row.prefix,job,p.item_id,k+1,row.i):'',
         cart:ready&&row.prefix==='P'?plan?.byPiece?.get(pieceKey(mark,row.i))?.address:''

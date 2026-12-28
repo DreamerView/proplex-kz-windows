@@ -44,3 +44,26 @@ $merge=new ReflectionMethod(ProductionController::class,'mergeJobOptions');
 verify($merge->invoke(null,['batch_cut'=>true],[],null)===['batch_cut'=>true]);
 verify($merge->invoke(null,[],[],null)===[]);
 echo "Batch cutting checks OK, including 300 random maps\n";
+
+// A shared SKU spread over 100 orders. Verify every original mark after joint/pair packing.
+$pieces=$ids=[];
+for ($i=0;$i<60000;$i++) {
+    $mark='M'.$i;
+    $ids[$mark]=intdiv($i,600);
+    $pieces[]=['mark'=>$mark,'len'=>[1400,1300,655.5,420][$i%4],'angle'=>45];
+}
+$start=hrtime(true);
+$joint=C::plan($pieces,6500,4,10,300,true);
+$big=C::batch($joint,$pieces,$ids,6500,4,10,300,true,null,[]);
+$elapsed=(hrtime(true)-$start)/1e6;
+verify(!$big['oversize']&&$big['batch']['orders']===100&&$big['batch']['delta']>=0);
+foreach ($big['bars'] as $bar) foreach ($bar['pieces'] as $x) {
+    $marks=explode(' + ',$x['mark']);
+    verify(count($marks)===$bar['count']);
+    foreach ($marks as $id) {
+        verify(isset($ids[$id]));
+        unset($ids[$id]);
+    }
+}
+verify(!$ids);
+printf("100 orders, 60000 cuts, %d bars, %.1f ms, no missing marks\n",$big['whips'],$elapsed);

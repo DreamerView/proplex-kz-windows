@@ -3,7 +3,7 @@ import { num, date } from '../format.js';
 import { cartRanges } from '../productionCarts.js';
 import WindowDrawing from './WindowDrawing.js';
 import Barcode from './Barcode.js';
-import {shopFills,shopPages,markSheets,partGroups,assemblySheet} from '../workshop.js';
+import {shopFills,shopPages,markSheets,partGroups,assemblySheet,hasInstanceCodes} from '../workshop.js';
 import { blankRows, deg, rfCode } from '../jobBlank.js';
 
 /**
@@ -29,7 +29,8 @@ export default {
         <label class="check check--sm"><input type="checkbox" v-model="assembly" @change="marking=false"> Карта сборки</label>
         <template v-if="marking||assembly">
           <select v-if="marking" v-model="kind" aria-label="Вид деталей"><option value="">Все детали</option><option v-for="(label,k) in partGroups" :key="k" :value="k">{{label}}</option></select>
-          <select v-model="only" aria-label="Позиция задания"><option value="">Все изделия</option><option v-for="p in sheets.products" :key="p.mark" :value="p.mark">{{p.mark}} · {{p.name}}</option></select>
+          <select v-model="only" @change="instance=''" aria-label="Позиция задания"><option value="">Все изделия</option><option v-for="p in sheets.products" :key="p.mark" :value="p.mark">{{p.mark}} · {{p.name}}</option></select>
+          <select v-if="copies.length>1" v-model="instance" aria-label="Экземпляр в печать"><option value="">Все экземпляры</option><option v-for="x in copies" :key="x" :value="String(x)">{{x}}</option></select>
           <small v-if="assembly">Карт · {{maps.length}}</small>
           <small v-else>В печать · {{markedCount}} шт. по выбранным фильтрам</small>
         </template>
@@ -197,9 +198,13 @@ export default {
   setup(props) {
     const printed = new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const compact=ref(false),separate=ref(false),marking=ref(false),kind=ref(''),only=ref('');
-    const assembly=ref(false);
-    const maps=computed(()=>assembly.value?markSheets(props.sheets.products||[],props.job.id,props.cartPlan,'',only.value).map(assemblySheet):[]);
-    const marked=computed(()=>marking.value?markSheets(props.sheets.products||[],props.job.id,props.cartPlan,kind.value,only.value):[]);
+    const assembly=ref(false),instance=ref('');
+    const copies=computed(()=>{
+      const p=only.value&&props.sheets.products?.find(p=>p.mark===only.value);
+      return p&&hasInstanceCodes(p,props.job.id)?p.instances:[];
+    });
+    const maps=computed(()=>assembly.value?markSheets(props.sheets.products||[],props.job.id,props.cartPlan,'',only.value,instance.value).map(assemblySheet):[]);
+    const marked=computed(()=>marking.value?markSheets(props.sheets.products||[],props.job.id,props.cartPlan,kind.value,only.value,instance.value):[]);
     const markedCount=computed(()=>marked.value.reduce((n,m)=>n+m.rows.length*m.qty,0));
     const pages=computed(()=>shopPages(positions.value,separate.value&&!!props.job.id));
     const positions = computed(() => (props.sheets.products || []).map((p) => {
@@ -214,7 +219,7 @@ export default {
         pos: String(p.mark).split('/').pop(), kind: (KIND[g.kind] || 'Изделие') + (open ? ' · ' + open : '') };
     }));
     const total = computed(() => (props.sheets.products || []).reduce((a, p) => ({ qty: a.qty + (+p.qty || 0), area: a.area + (+p.area || 0) * (+p.qty || 0) }), { qty: 0, area: 0 }));
-    return { assembly,maps,marking,kind,only,partGroups,marked,markedCount,compact,separate,pages, total, printed, num, date, deg, rfCode };
+    return { instance,copies,assembly,maps,marking,kind,only,partGroups,marked,markedCount,compact,separate,pages, total, printed, num, date, deg, rfCode };
   },
 };
 

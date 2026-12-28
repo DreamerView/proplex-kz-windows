@@ -2674,6 +2674,7 @@ final class Engine
             // Алюминий: фурнитура створки — одним комплектом по виду открывания (pw_hw_kits); комплекта нет — как раньше, по набору
             $doorBundle = null;
             $doorDefaults = [];
+            $this->sashArticles = [];
             if ($kind === 'door' && !$noHw && !$passive && ($pullType = $this->pullType($node))) {
                 $cell['door_pick'] = $this->pickDoorPull($node, $sash, $n, $pullType);
             }
@@ -2741,6 +2742,7 @@ final class Engine
             if (!$passive && $kind === 'door' && !$noHw && ($this->doorCloserOn($node) || in_array('closer', array_column($this->hwKit['items'] ?? [], 'slot'), true))) $cell['sash']['closer'] = true;
             $cell['hw_codes'] = $awning ? [] : $this->sashOptions($node, $kind, $cell['sash'], $n, !!$passive, isset($cell['door_pick']));
             if ($this->hwKit) $cell['hw_kit'] = $this->hwKit;
+            if ($this->sashArticles) $cell['hw_articles']=$this->sashArticles;
             if ($kind === 'door' && !$noHw) $this->doorVisual($cell, $node, $doorBundle, $doorDefaults);
             // Цвет ручки створки: свой (node.acc_handle) или изделия
             $hasHandle = !$noHw && !$awning && (!$passive || !empty($cell['sash']['handle']['passive']));
@@ -3773,6 +3775,16 @@ final class Engine
     }
 
     /** Детали фурнитуры текущей створки (для правки в окне ячейки). */
+    private array $sashArticles = [];
+
+    // Non-rule positions are kept separate so they don't affect substitutions or the hinge diagram.
+    private function recordKitArticle(array $k, string $name, float $qty, string $unit, bool $bundle=false): void
+    {
+        $this->sashArticles[] = ['sku'=>(string)($k['sku']??''),'name'=>$name,'qty'=>$qty,'unit'=>$unit,
+            'slot'=>$bundle?'bundle':substr($k['opening'],5),'bundle'=>$bundle,
+            'range'=>['kg_to'=>$k['kg_to']??null],'estimated'=>($k['data_status']??'ok')!=='ok'];
+    }
+
     private ?array $hwKit = null;
 
     /** Коды опций, детали которых считает набор фурнитуры створки (цена и общий состав опции тогда не добавляются). */
@@ -4169,6 +4181,7 @@ final class Engine
             $key='hwk_'.$k['id'].($black?'_b':'');
             $name=trim(($k['brand']??'').' '.$k['name']);
             $this->line($key,'Фурнитура',(string)($k['sku']??''),$name,$unit,(float)$k[$field],$q,$q,43);
+            $this->recordKitArticle($k,$name,$q,$unit);
             $this->to($key,'hw_kits',(int)$k['id'],$field);
             if(($k['data_status']??'ok')==='est')$this->estArts[$name]=true;
             $this->doorPartCheck($k,$cat,$sash,$n,$glassId,(float)$sash['h']-$this->falzDeduct($hw));
@@ -4275,7 +4288,8 @@ final class Engine
             if ($hinge && in_array($hingeColor, ['black','silver'], true)) $nm .= $partBlack ? ' (цвет: чёрный)' : ' (цвет: серебро)';
             $this->line('hwk_' . $k['id'] . ($partBlack ? '_b' : ''), 'Фурнитура', (string)($k['sku'] ?? ''), $nm, 'шт',
                 $partBlack && (float)$k['price_black'] > 0 ? (float)$k['price_black'] : (float)$k['price'], $q, $q, 41);
-                $this->to('hwk_' . $k['id'] . ($partBlack ? '_b' : ''), 'hw_kits', (int)$k['id'], $partBlack && (float)$k['price_black'] > 0 ? 'price_black' : 'price');
+                $this->recordKitArticle($k,$nm,$q,'шт');
+            $this->to('hwk_' . $k['id'] . ($partBlack ? '_b' : ''), 'hw_kits', (int)$k['id'], $partBlack && (float)$k['price_black'] > 0 ? 'price_black' : 'price');
             if (($k['data_status'] ?? 'ok') === 'est') $this->estArts[$nm] = true;
             // Доводчик и петли с нагрузкой («до кг»): створка тяжелее — предупредить
             $leafKg = $this->sashKgEstimate($sash, $glassId);
@@ -4309,6 +4323,7 @@ final class Engine
             $name .= " · {$pair['handle']} · {$pair['lock']} (сверить состав)";
         }
         $this->line($key, 'Фурнитура', (string)($kit['sku'] ?? ''), $name, 'компл', $price, 1, 1, 40);
+        $this->recordKitArticle($kit,$name,1,'компл',true);
         $this->to($key, 'hw_kits', (int)$kit['id'], $black && (float)$kit['price_black'] > 0 ? 'price_black' : 'price');
         if (($kit['data_status'] ?? 'ok') === 'est') $this->estArts[trim(($kit['brand'] ?? '') . ' ' . $kit['name'])] = true;
         return true;

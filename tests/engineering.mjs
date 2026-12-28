@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {jointAudit,fittingTrial,windRows,gravityRow,inspection,thermal,bending,leafStatus,scalar,transoms,transomTest,beamReactions,envelope,postReactions,passport} from '../client/js/engineering.js';
+import {fittingRows,jointAudit,fittingTrial,windRows,gravityRow,inspection,thermal,bending,leafStatus,scalar,transoms,transomTest,beamReactions,envelope,postReactions,passport} from '../client/js/engineering.js';
 const demo={area:1.96,profile_r:0.81,fills:[{area:0.76,r:0.78,edge:3.74},{area:0.59,r:0.78,edge:3.35}]};
 const t=thermal(demo,{psi:'0,07'});
 assert.equal(t.r0.toFixed(2),'0.66');
@@ -152,3 +152,15 @@ assert.equal(jointAudit(facade).issues.length,0);
 facade.geometry.facade_bars[2].w=1400;
 assert.match(jointAudit(facade).issues[0].text,/Справа/);
 assert.equal(jointAudit({geometry:{connectors:[{h:1000,dir:'v',sku:'A',adapter:true}]},bom:jointCase.bom}).issues.length,1);
+
+{
+ const rows=fittingRows({hw_kit:{w:600,h:1450,items:[
+   {sku:'VHS',mount:'frame',range:{w_to:600},qty:2},
+   {sku:'VHS',mount:'sash',range:{h_from:1451},qty:1,edited:'swap'},
+   {sku:'AGB',len:290,mount:'sash'},
+   {sku:'Futurus',mount:'frame',range:{kg_to:80}}
+ ]},hw_articles:[{name:'HOPO',sku:'HP',bundle:true,range:{kg_to:90}}]},85);
+ assert.deepEqual(rows.map(x=>x.attention),[false,true,false,true,false]);
+ assert.deepEqual(rows.map(x=>x.group),['Рама','Створка','Створка','Рама','Комплект']);
+ assert.match(rows[1].info,/замена/);assert.match(rows[4].info,/без разбивки/);
+}

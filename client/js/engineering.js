@@ -418,3 +418,26 @@ export function jointAudit(result){
  if(posts.length&&!used.has('mount'))flag('Крепление стоек','Сверьте кронштейны и анкеры с проектом.');
  return {rows,issues};
 }
+
+// One row per actual position, including repeated SKUs on different sides.
+export function fittingRows(cell,kg){
+ const kit=cell?.hw_kit;
+ const list=[...(kit?.items||[]),...(cell?.hw_articles||[])];
+ return list.map(it=>{
+   const notes=[],data=[],a=it.range||{};
+   const group=it.bundle?'Комплект':it.mount==='frame'?'Рама':it.mount==='sash'?'Створка':'По позициям';
+   if(!String(it.sku||'').trim())notes.push('нет артикула');
+   if(it.estimated)notes.push('уточнить данные');
+   if(it.edited) data.push(it.edited==='swap'?'замена':'вручную');
+   if(it.len>0)data.push('L '+it.len+' мм');
+   for(const [k,label,v] of [['w','Ш',kit?.w],['h','В',kit?.h],['kg','кг',kg??kit?.kg]]){
+     const lo=scalar(a[k+'_from']),hi=scalar(a[k+'_to']);
+     if(!(lo>0||hi>0))continue;
+     data.push(label+' '+(lo>0&&hi>0?lo+'–'+hi:lo>0?'от '+lo:'до '+hi));
+     if(!(v>0))notes.push(label+' не проверено');
+     else if(lo>0&&v<lo||hi>0&&v>hi)notes.push(label+' вне диапазона');
+   }
+   if(it.bundle)data.push('без разбивки на детали');
+   return {...it,group,info:[group,...data,...notes].join(' · '),attention:notes.length>0};
+ });
+}

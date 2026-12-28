@@ -170,3 +170,8 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .spec-dlg__box .wb-eng th,.spec-dlg__box .wb-eng td{padding:4px 6px}
 .spec-dlg__box .wb-eng .wb-tools{gap:6px 12px}
 @media(max-width:680px){.spec-dlg__box .wb-eng .wb-switch button{padding:7px 6px}.spec-dlg__box .spec-dlg__tab{padding:7px 8px}}
+
+.wb-part-nav{display:flex;gap:4px;margin:5px 0}
+.wb-part-nav input,.wb-part-nav select{min-width:0;padding:4px 5px;font-size:12px}
+.wb-part-nav input{flex:1}
+.wb-fit .wb-detail>div span small{display:block;font-size:11px;line-height:1.35}

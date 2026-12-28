@@ -1,5 +1,5 @@
 import {computed,ref,nextTick,watch,onBeforeUnmount} from 'vue';
-import {envelope,fittingTrial} from '../engineering.js';
+import {envelope,fittingTrial,fittingRows} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 export default {components:{OpeningChart},
   name:'FittingDesk',
@@ -20,10 +20,14 @@ export default {components:{OpeningChart},
         w:w>0?w:null,h:h>0?h:null,kg:rule?.kg||k?.kg,handle:g?Number(g.center)+Number(g.offset):null};
     });
     const review=computed(()=>info.value.rule?envelope(info.value.rule,cell.value.hw_kit):null);
-    const parts=ref('');
+    const parts=ref(''),section=ref('');
+    watch(focus,()=>{section.value='';parts.value=''});
+    const allParts=computed(()=>p.pending?[]:fittingRows(cell.value,info.value.kg));
+    const groups=computed(()=>[...new Set(allParts.value.map(it=>it.group))]);
     const items=computed(()=>{
-      const list=cell.value?.hw_kit?.items||[],q=parts.value.trim().toLowerCase();
-      return q?list.filter(it=>[it.sku,it.name].join(' ').toLowerCase().includes(q)):list;
+      const q=parts.value.trim().toLowerCase();
+      return allParts.value.filter(it=>(!section.value||(section.value==='!'?it.attention:it.group===section.value))&&
+        (!q||[it.sku,it.name,it.info].join(' ').toLowerCase().includes(q)));
     });
     const trials=ref({}),running=ref(false);
     let revision=0;
@@ -50,9 +54,9 @@ export default {components:{OpeningChart},
       const test=trials.value[r.value];
       return {...r,test,reason,disabled:!!r.disabled||!!reason||!!test?.blocked};
     }).filter(r=>(!fits.value||!r.disabled)&&[r.label,r.sku,r.reason,r.detail].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())).sort((a,b)=>(a.test?.rank??2)-(b.test?.rank??2)));
-    function show(path){opened.value=true;parts.value='';query.value='';fits.value=false;focus.value=String(p.cells?.find(c=>c.path===path)?.path??p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
+    function show(path){section.value='';opened.value=true;parts.value='';query.value='';fits.value=false;focus.value=String(p.cells?.find(c=>c.path===path)?.path??p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
     function choose(row){if(!p.pending&&!row.disabled&&!p.locked)emit('choose',row.value)}
-    return {compare,running,clear,dlg,opened,info,cell,review,items,parts,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
+    return {compare,running,clear,dlg,opened,info,cell,review,items,parts,section,groups,allParts,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
   },
   template:`
     <div class="wb-fit-trigger">
@@ -91,11 +95,13 @@ export default {components:{OpeningChart},
               <div class="wb-pair" v-if="axis"><span>Паз</span><b>{{axis}} мм</b></div>
               <slot :cell="cell"/>
               <details v-if="info.rule" class="wb-detail"><summary>Диаграмма применимости · <span :class="{'wb-over':review.outside}">{{review.status}}</span></summary><opening-chart :row="info.rule" :review="review"/></details>
-              <details class="wb-detail" v-if="cell?.hw_kit?.items?.length&&!pending" :open="product">
-                <summary>Состав створки №{{cell.sash.n}} · {{parts.trim()?items.length+' из ':''}}{{cell.hw_kit.items.length}} поз.</summary>
-                <input type="search" v-model="parts" class="wb-part-search" aria-label="Найти деталь створки" placeholder="Артикул или название детали">
-                <small v-if="!items.length">В этой створке совпадений нет.</small>
-                <div v-for="(it,i) in items" :key="i"><span>{{it.name}}</span><span>{{it.sku||'—'}}</span><b>{{it.qty}} {{it.unit}}</b></div>
+              <details class="wb-detail" v-if="allParts.length" :open="product||!!cell?.hw_articles?.length">
+                <summary>Состав створки №{{cell.sash.n}} · {{items.length}} из {{allParts.length}} поз.</summary>
+                <label class="wb-part-nav"><select v-model="section" aria-label="Место установки">
+                  <option value="">Все</option><option v-for="g in groups" :key="g">{{g}}</option><option value="!">Проверить</option>
+                </select><input type="search" v-model="parts" aria-label="Найти деталь створки" placeholder="Артикул или деталь"></label>
+                <small v-if="!items.length">Совпадений нет.</small>
+                <div v-for="(it,i) in items" :key="i"><span>{{it.name}}<small :class="{'wb-over':it.attention}">{{it.info}}</small></span><span>{{it.sku||'—'}}</span><b>{{it.qty}} {{it.unit}}</b></div>
               </details>
             </div>
           </div>

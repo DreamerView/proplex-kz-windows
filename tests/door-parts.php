@@ -109,6 +109,9 @@ function pullCalculation(array $rows, string $mat, array $n, $black=false, $back
     else callp($e,'doorHardware',$s,1,$n,0,'door_l',true);
     $bom=getp($e,'bom');
     foreach(['dhw_lock','dhw_handle','hwk_88','hwk_88_b'] as $key)ok(!isset($bom[$key]),'old component '.$key);
+    $articles=getp($e,'sashArticles');
+    foreach($articles as $a)ok(!isset($a['price']) && $a['qty']>0 && $a['sku']!=='','public article');
+    ok(count($articles)===count(array_filter(array_keys($bom),fn($k)=>str_starts_with($k,'hwk_'))),'each priced kit reported once');
     return [$pick,$bom];
 }
 $catalogRows=array_merge($rows,[

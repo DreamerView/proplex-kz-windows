@@ -17,3 +17,27 @@ export function remnantList(list,query,minLength){
  const isCode=/^R\d+$/.test(codeOf(query)),q=isCode?codeOf(query):String(query||'').trim().toUpperCase();
  return list.filter(r=>+r.len>=(+minLength||0)&&(isCode?'R'+r.id===q:q.split(/\s+/).every(w=>[r.sku,r.color,r.name,r.source,r.place,r.len,'R'+r.id].join(' ').toUpperCase().includes(w))));
 }
+
+export function shopFills(fills){
+ const groups=new Map();
+ for(const f of fills||[]){
+   const name=f.kind==='panel'?f.name:(f.formula||f.name);
+   const opts=(f.opts||[]).map(o=>typeof o==='object'?o?.name||o?.label||o?.sku:o).filter(Boolean);
+   const t=[name,f.thickness?f.thickness+' мм':'',...opts].filter(Boolean).join(' · ');
+   const key=JSON.stringify([f.kind,f.id,f.name,f.formula,f.thickness,f.w,f.h,f.opts||[]]);
+   if(!groups.has(key))groups.set(key,{t,w:f.w,h:f.h,n:0,cells:[]});
+   const row=groups.get(key);
+   row.n++;
+   if(f.cell!=null)row.cells.push(String(f.cell)+(f.part?'.'+f.part:''));
+ }
+ return [...groups.values()];
+}
+export function shopPages(list,separate){
+ return list.flatMap(s=>{
+   const p=s.p,n=+p.qty;
+   const ready=/^[1-9]\d*$/.test(String(p.item_id))&&p.instances?.length===n&&n>0;
+   if(!ready||!separate&&n>1)return [{...s,key:p.mark,qty:n,code:''}];
+   return p.instances.map((mark,k)=>({...s,key:p.mark+'#'+(k+1),qty:1,
+     code:'W'+p.item_id+'-'+(k+1),instance:mark,index:k+1}));
+ });
+}

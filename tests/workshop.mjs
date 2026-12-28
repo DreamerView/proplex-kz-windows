@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {stations,stationOff,checkCode,remnantList} from '../client/js/workshop.js';
+import {shopFills,shopPages,stations,stationOff,checkCode,remnantList} from '../client/js/workshop.js';
 const tabs=['blank','cut','hw','weld','kit','glass','mesh'].map(k=>({k}));
 assert.ok(stationOff(tabs,stations[0][1]).includes('glass'));
 assert.equal(stationOff(tabs,null).length,0);
@@ -21,3 +21,16 @@ assert.equal(codeOf(']C1P00-00-0-0')===scannerSample,false);
 assert.equal(code128(scannerSample).width,165);
 assert.ok(checkCode(m,new Set(),']C0P1-2-1-9').ok);
 assert.equal(remnantList(pieces,']C0К20',0)[0].id,20);
+
+const fill={formula:'4-16-4',w:540,h:900,kind:'glass',opts:['И'],cell:1};
+const grouped=shopFills([fill,{...fill,cell:2},{...fill,opts:['Тонировка'],cell:3}]);
+assert.deepEqual(grouped.map(r=>r.n),[2,1]);
+assert.deepEqual(grouped[0].cells,['1','2']);
+const group=[{p:{item_id:45,qty:3,mark:'A',instances:['A1','A2','A3']}}];
+assert.deepEqual(shopPages(group,true).map(s=>s.code),['W45-1','W45-2','W45-3']);
+assert.equal(shopPages(group,false)[0].qty,3);
+assert.equal(shopPages(group,true).reduce((sum,r)=>sum+r.qty*grouped[0].n,0),6);
+assert.equal(shopPages(group,false)[0].code,'');
+group[0].p.instances=[];
+assert.equal(shopPages(group,true)[0].qty,3);
+console.log('Instance labels and distinct glass options OK');

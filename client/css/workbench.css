@@ -142,3 +142,20 @@ dialog.wb-fit::backdrop{background:#0a23454f}
  .wb-review li span{grid-area:2 / 1 / auto / -1}
  .wb-review li button{grid-area:1 / 2}
 }
+
+.jb-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;font-size:12px}
+.jb-list .jb__head .bcode{display:flex;flex-direction:column;align-items:center;color:#111;background:white;font-size:10px}
+.jb-list.jb-dense .jb{gap:4px;font-size:11px}
+.jb-dense .jb__order,.jb-dense .jb__props{padding:3px 6px;line-height:1.25}
+.jb-dense .jb__dwg .drawing{max-height:245px}
+.jb-dense .jb-t td,.jb-dense .jb-t th{padding:1px 4px}
+.jb-list .jb-t td.w,.jb-list .jb-t td.l{white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip}
+@media screen and (max-width:720px){.jb-list .jb__head{flex-wrap:wrap}.jb-list .jb__top{grid-template-columns:1fr}.jb-list .jb__dwg{grid-row:1}}
+@media print{
+ .jb-list .jb-controls{display:none!important}
+ .jb-list.jb-dense .jb{gap:1mm;font-size:8pt}
+ .jb-dense .jb__dwg .drawing{max-height:62mm}
+ .jb-dense .jb-t td,.jb-dense .jb-t th{padding:.18mm .9mm}
+ .jb-list .jb__head,.jb-list .jb__top{break-inside:avoid}
+ .jb-list .jb-t thead{display:table-header-group}
+}

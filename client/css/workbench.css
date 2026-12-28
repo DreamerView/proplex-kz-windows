@@ -217,3 +217,7 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .wp-axis-edit input{display:block;width:100%;min-width:0;padding:5px;border-radius:5px;border:1px solid var(--c-border);font-size:13px;font-weight:600}
 .wp-axis-edit .ctx__item{width:auto;flex:none}
 .ctx .ctx__tile:disabled{opacity:.55;cursor:default}
+
+.wb-part-choice{display:grid;gap:3px;font-size:12px;border-top:1px solid var(--c-border);padding:5px 0;overflow-wrap:anywhere}
+.wb-part-choice select{width:100%;min-width:0;font:inherit;padding:4px}
+.wb-part-choice aside{display:grid;gap:4px;padding:6px;background:var(--c-primary-soft);border-radius:5px}

@@ -476,3 +476,26 @@ export function steelRows(list,loads){
    return {...r,id:'steel'+i,need,state,text:[...errors,...notes].join(' · ')||'По заданным параметрам'};
  });
 }
+
+const slotGroups={hinge_top:'Петли',hinge_bottom:'Петли',hinge_mid:'Петли',door_hinge:'Петли',hinge:'Петли',
+ scissors:'Ножницы',scissors_drive:'Прижимы',mid_lock:'Прижимы',mid_press:'Прижимы'};
+export function fittingChoices(cell){
+ const list=[...(cell?.hw_kit?.items||[]),...(cell?.hw_articles||[])];
+ const ids=new Set(list.map(it=>+it.id));
+ return list.filter(it=>Object.hasOwn(slotGroups,it.slot)&&+it.qty>0).map(it=>({
+   category:slotGroups[it.slot],it,
+   options:it.edited==='add'?[]:(it.alts||[]).filter(a=>+a.active===1&&!a.bad&&a.sku&&+a.id>0&&!ids.has(+a.id))
+ }));
+}
+export function reviewSwap(calc,path,original,to){
+ const cell=calc.geometry?.cells?.find(c=>c.path===path&&c.sash);
+ const row=cell&&calc.engineering?.leaves?.find(r=>r.n===cell.sash.n);
+ const after=cell?.hw_kit?.items?.filter(i=>+i.id===+to&&i.qty>0)||[];
+ const chosen=after[0];
+ if(!row||after.length!==1||chosen.slot!==original.slot||chosen.mount!==original.mount||
+    +(chosen.from||chosen.id)!==+(original.from||original.id))return {error:'Замена не подтверждена расчётом.'};
+ const check=envelope(row,cell.hw_kit);
+ if(check.errors.length)return {error:check.errors.join(' · ')};
+ const notes=[...check.notes,...(calc.warnings||[]).filter(w=>/петл|прижим|ножниц|планк|фурнитур/i.test(w))];
+ return {label:[chosen.sku,chosen.name,chosen.qty+' '+(chosen.unit||'шт.')].join(' · '),note:[...new Set(notes)].join(' · ')};
+}

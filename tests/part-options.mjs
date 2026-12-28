@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {fittingChoices,reviewSwap} from '../client/js/engineering.js';
+const a={active:1,sku:'H',id:4},it={slot:'hinge_top',id:1,mount:'sash',qty:1,alts:[a,{...a,id:3},{...a,id:5,active:0},{...a,id:6,bad:'kg'}]};
+const c={path:'',sash:{n:1},hw_kit:{w:600,h:1200,items:[it,{slot:'scissors',id:3,qty:1},{slot:'mid_press',qty:2}]}};
+const rows=fittingChoices(c);
+assert.deepEqual(rows.map(x=>x.category),['Петли','Ножницы','Прижимы']);
+assert.deepEqual(rows[0].options,[a]);
+const calc={geometry:{cells:[c]},engineering:{leaves:[{n:1,kind:'tilt_turn',kg:76,w:630,h:1230}]}};
+const run=()=>reviewSwap(calc,'',it,4);
+assert.ok(run().error);
+const alt={...it,...a,from:1,name:'Test',range:{kg_to:75}};
+c.hw_kit.items=[alt];assert.ok(run().error);
+alt.range.kg_to=80;assert.ok(run().label);
+c.hw_kit.items.push(alt);assert.ok(run().error);
+console.log('Fitting choices, load, duplicates and swap verification OK');

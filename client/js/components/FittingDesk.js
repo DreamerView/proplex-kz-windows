@@ -1,9 +1,9 @@
 import {computed,ref,nextTick,watch,onBeforeUnmount} from 'vue';
-import {envelope,fittingTrial,fittingRows} from '../engineering.js';
+import {envelope,fittingTrial,fittingRows,fittingChoices,reviewSwap} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 export default {components:{OpeningChart},
   name:'FittingDesk',
-  props:{trial:Function,product:Boolean,rows:Array,current:[Number,String],cells:Array,checks:Array,system:String,scope:String,axis:[String,Number],locked:Boolean,pending:Boolean,opening:String},
+  props:{previewPart:Function,trial:Function,product:Boolean,rows:Array,current:[Number,String],cells:Array,checks:Array,system:String,scope:String,axis:[String,Number],locked:Boolean,pending:Boolean,opening:String},
   emits:['choose'],
   setup(p,{emit}){
     const query=ref(''),fits=ref(false),focus=ref(''),dlg=ref(null),opened=ref(false);
@@ -32,7 +32,26 @@ export default {components:{OpeningChart},
     const trials=ref({}),running=ref(false);
     let revision=0;
     function cancel(){revision++;running.value=false}
-    function clear(){cancel();trials.value={}}
+    const choices=computed(()=>p.pending?[]:fittingChoices(cell.value));
+    const swap=ref(null);
+    function clear(){cancel();trials.value={};swap.value=null}
+    async function tryPart(it,to){
+      swap.value=null;
+      if(!to||!p.previewPart||p.locked||p.pending||running.value)return;
+      const token={},path=cell.value.path;
+      swap.value={it:it.id,token,loading:true};
+      const state=swap.value;
+      try{
+        const {calc,apply}=await p.previewPart(path,it,to);
+        if(swap.value!==state)return;
+        swap.value={it:it.id,apply,...reviewSwap(calc,path,it,to)};
+      }catch{if(swap.value===state)swap.value={it:it.id,error:'Расчёт изменён или замена недоступна.'}}
+    }
+    function applyPart(){
+      if(!swap.value?.apply||swap.value.error||p.locked||p.pending||running.value)return;
+      if(swap.value.apply())clear();
+      else swap.value={error:'Выберите деталь заново.'};
+    }
     watch([focus,opened,()=>p.pending,()=>p.checks,()=>p.current],clear);
     onBeforeUnmount(cancel);
     async function compare(){
@@ -56,7 +75,7 @@ export default {components:{OpeningChart},
     }).filter(r=>(!fits.value||!r.disabled)&&[r.label,r.sku,r.reason,r.detail].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())).sort((a,b)=>(a.test?.rank??2)-(b.test?.rank??2)));
     function show(path){section.value='';opened.value=true;parts.value='';query.value='';fits.value=false;focus.value=String(p.cells?.find(c=>c.path===path)?.path??p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
     function choose(row){if(!p.pending&&!row.disabled&&!p.locked)emit('choose',row.value)}
-    return {compare,running,clear,dlg,opened,info,cell,review,items,parts,section,groups,allParts,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
+    return {choices,swap,tryPart,applyPart,compare,running,clear,dlg,opened,info,cell,review,items,parts,section,groups,allParts,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
   },
   template:`
     <div class="wb-fit-trigger">
@@ -95,6 +114,22 @@ export default {components:{OpeningChart},
               <div class="wb-pair" v-if="axis"><span>Паз</span><b>{{axis}} мм</b></div>
               <slot :cell="cell"/>
               <details v-if="info.rule" class="wb-detail"><summary>Диаграмма применимости · <span :class="{'wb-over':review.outside}">{{review.status}}</span></summary><opening-chart :row="info.rule" :review="review"/></details>
+              <details class="wb-detail" v-if="choices.length">
+                <summary>Петли, ножницы и прижимы · {{choices.length}} поз.</summary>
+                <section v-for="({it,category,options},i) in choices" :key="i" class="wb-part-choice">
+                  <b>{{category}} · {{it.sku||'—'}} × {{it.qty}}</b> {{it.name}}
+                  <select v-if="previewPart&&options.length" :aria-label="'Проверить замену '+it.sku" :disabled="locked||pending||running" @change="tryPart(it,+$event.target.value);$event.target.value=''">
+                    <option value="">Сравнить замену · {{options.length}}</option>
+                    <option v-for="a in options" :value="a.id" :key="a.id">{{a.sku}} · {{a.name}}</option>
+                  </select>
+                  <aside v-if="swap&&swap.it===it.id" aria-live="polite">
+                    <b v-if="swap.loading">Пересчёт…</b><b class="wb-over" v-else-if="swap.error">{{swap.error}}</b>
+                    <template v-else><b>{{swap.label}}</b><small>{{swap.note}}</small>
+                    <button type="button" class="btn btn--sm" :disabled="locked||pending||running" @click="applyPart">Применить замену</button></template>
+                  </aside>
+                </section>
+                <small v-if="!previewPart">Показан состав расчёта. Отдельные замены доступны в настройках створки при наличии аналогов.</small>
+              </details>
               <details class="wb-detail" v-if="allParts.length" :open="product||!!cell?.hw_articles?.length">
                 <summary>Состав створки №{{cell.sash.n}} · {{items.length}} из {{allParts.length}} поз.</summary>
                 <label class="wb-part-nav"><select v-model="section" aria-label="Место установки">

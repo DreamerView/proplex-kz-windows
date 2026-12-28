@@ -208,26 +208,16 @@ final class CuttingController
             $trimEnd = $alu ? (float)($opt['trim_end_alu'] ?? $opt['trim_end'] ?? $trim) : ($opt['trim_end'] ?? null);
             // Деловые остатки склада этого артикула: самые длинные отрезки — в подходящий остаток (по наименьшему излишку)
             $remUsed = [];
+            $stockPlan=null;
+            $pairsOn = (bool)($opt['pairs'] ?? true);
+            $paired=$pairsOn && CutOptimizer::pairedRole($set, $g['pair_role'] ?? $g['role'], $g['sid'] ?? null);
             // Москитный профиль — остатки только своего цвета (ключ sku|цвет); остальные артикулы — по sku, как раньше
             $gk = $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : '');
             $remTag = $g['color'] !== '' ? ['name' => $g['name'] . ' · ' . $g['color'], 'color' => $g['color']] : ['name' => $g['name']];
             if (!empty($stockRem[$gk])) {
-                $rems = array_map(fn($x) => $x + ['free' => $x['len'] - $trim, 'cuts' => []], $stockRem[$gk]);
-                usort($g['pieces'], fn($a, $b) => $b['len'] <=> $a['len']);
-                $left = [];
-                foreach ($g['pieces'] as $p) {
-                    $best = null;
-                    foreach ($rems as $i => $x) if ($x['free'] + 1e-6 >= $p['len'] && ($best === null || $x['free'] < $rems[$best]['free'])) $best = $i;
-                    if ($best === null) { $left[] = $p; continue; }
-                    $rems[$best]['cuts'][] = array_diff_key($p, ['pp' => 0]);
-                    $rems[$best]['free'] -= $p['len'] + $kerf;
-                }
-                foreach ($rems as $x) {
-                    if (!$x['cuts']) continue;
-                    $remUsed[] = ['id' => $x['id'], 'place'=>$x['place']??null, 'len' => $x['len'], 'pieces' => $x['cuts'], 'free' => (int)max(0, round($x['free'])),
-                        'used' => round(array_sum(array_column($x['cuts'], 'len')), 1)];
-                }
-                $g['pieces'] = $left;
+                $stockPlan=CutOptimizer::fromStock($g['pieces'],$stockRem[$gk],$g['whip'],$kerf,$trim,$minTail,$paired,$trimEnd,$patterns,$pairsOn);
+                $remUsed=$stockPlan['used'];
+                $g['pieces']=$stockPlan['left'];
                 // Взятый остаток — не предлагать другой группе того же артикула (москитный профиль другого цвета)
                 $taken = array_column($remUsed, 'id');
                 $stockRem[$gk] = array_values(array_filter($stockRem[$gk], fn($x) => !in_array($x['id'], $taken, true)));
@@ -240,15 +230,12 @@ final class CuttingController
                 $remnants[$rk] ??= ['sku' => $g['sku']] + $remTag + ['len' => $x['free'], 'qty' => 0];
                 $remnants[$rk]['qty']++;
             }
-            if (!$g['pieces']) {
-                $sum['pieces'] += array_sum(array_map(fn($x) => count($x['pieces']), $remUsed));
-                continue;
-            }
+            $sum['pieces'] += array_sum(array_map(fn($x) => count($x['pieces']), $remUsed));
+            if (!$g['pieces']) continue;
             // «Резать парами» у задания / страницы выключено — всё по одному хлысту (выбор изделий тоже);
             // включено — роли из настройки cut_pairs парами, а свой выбор изделия (pp у отрезка) сильнее
-            $pairsOn = (bool)($opt['pairs'] ?? true);
             $toCut = $pairsOn ? $g['pieces'] : array_map(fn($p) => array_diff_key($p, ['pp' => 0]), $g['pieces']);
-            $r = CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $minTail, $pairsOn && CutOptimizer::pairedRole($set, $g['pair_role'] ?? $g['role'], $g['sid'] ?? null), $trimEnd, $patterns);
+            $r = $stockPlan['plan'] ?? CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $minTail, $paired, $trimEnd, $patterns);
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
                 if (!$b['remnant']) continue;
@@ -312,6 +299,8 @@ final class CuttingController
             'remnants' => array_values($remnants),
             // Что режется из деловых остатков склада (id остатков — списать при сохранении раскроя)
             'from_remnants' => $fromRem,
+            'stock_pieces'=>array_sum(array_map(fn($g)=>array_sum(array_map(fn($b)=>count($b['pieces']),$g['bars'])),$fromRem)),
+            'stock_net_m'=>round(array_sum(array_map(fn($g)=>array_sum(array_column($g['bars'],'used')),$fromRem))/1000,3),
             'remnants_used' => array_merge(...array_map(fn($g) => array_column($g['bars'], 'id'), $fromRem ?: [['bars' => []]])),
             'mesh_cloth' => $meshCloth,
         ];

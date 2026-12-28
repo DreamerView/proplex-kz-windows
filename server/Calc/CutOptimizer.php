@@ -66,6 +66,51 @@ final class CutOptimizer
      * @param list<array{len: float}> $pieces отрезки (можно с label, angle, mark, pp)
      * @return array{bars: list<array>, oversize: list<array>, algo: string, whips: int, paired: bool}
      */
+    // Stock is already separated by SKU and finish. Account for one clean-up
+    // cut on a remnant, and leave a saw kerf before any reusable tail.
+    public static function fromStock(array $pieces,array $stock,float $whip,float $kerf,float $trim,
+        float $minimum,bool $paired,?float $end,bool $patterns,bool $pairsOn): array
+    {
+        $stock=array_values(array_column($stock,null,'id'));
+        usort($stock,fn($a,$b)=>[$a['len'],$a['id']]<=>[$b['len'],$b['id']]);
+        usort($pieces,fn($a,$b)=>$b['len']<=>$a['len']);
+        $best=null;
+        $modes=count($pieces)<=160 && count($stock)<=150 ? [0,1,2,3] : [0];
+        foreach ($modes as $mode) {
+            $bins=$stock; $left=[];
+            foreach ($bins as &$bin) {$bin['room']=$bin['len']-$trim;$bin['cuts']=[];}
+            unset($bin);
+            // Try the shortest pieces first as well as closing the gaps in larger stock.
+            $order=$mode===1?array_reverse($pieces):$pieces;
+            foreach ($order as $piece) {
+                $target=null;
+                foreach ($bins as $i=>$bin) {
+                    if ($bin['room']+1e-6<$piece['len']) continue;
+                    if ($target===null || ($mode===2 ? $bin['room']>$bins[$target]['room'] : $bin['room']<$bins[$target]['room'])) $target=$i;
+                    if ($mode===3) break;
+                }
+                if ($target===null) {$left[]=$piece;continue;}
+                $bins[$target]['cuts'][]=array_diff_key($piece,['pp'=>0]);
+                $bins[$target]['room']-=$piece['len']+$kerf;
+            }
+            $used=[]; $net=0; $loss=0;
+            foreach ($bins as $bin) {
+                if (!$bin['cuts']) continue;
+                $length=array_sum(array_column($bin['cuts'],'len'));
+                $free=(int)max(0,floor($bin['room']+1e-6));
+                $net+=$length;
+                $loss+=$bin['len']-$length-($minimum>0&&$free>=$minimum?$free:0);
+                $used[]=['id'=>$bin['id'],'place'=>$bin['place']??null,'len'=>$bin['len'],'pieces'=>$bin['cuts'],'free'=>$free,'used'=>round($length,1)];
+            }
+            $plan=self::plan($pairsOn?$left:array_map(fn($p)=>array_diff_key($p,['pp'=>0]),$left),
+                $whip,$kerf,$trim,$minimum,$paired,$end,$patterns);
+            foreach ($plan['bars'] as $bar) $loss+=($whip-$bar['used']-($bar['remnant']?$bar['free']:0))*$bar['count'];
+            $score=[count($plan['oversize']),$plan['whips'],round($loss,4),-$net,count($used)];
+            if (!$best || $score<$best['score']) $best=compact('left','used','score','plan','mode');
+        }
+        return $best;
+    }
+
     public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false, ?float $trimEnd = null, bool $patterns = true): array
     {
         $two = $one = [];

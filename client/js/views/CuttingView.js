@@ -137,7 +137,7 @@ export default {
             <button type="button" class="btn btn--ghost btn--xs" :disabled="loading" @click="resetOpt">Вернуть</button></li>
         </ul>
         <section v-if="d.from_remnants && d.from_remnants.length" class="card card--tight">
-          <h4 class="cx-h">Режется из деловых остатков склада <small class="muted">{{ d.remnants_used.length }} шт — возьмите их со склада первыми</small></h4>
+          <h4 class="cx-h">Режется из деловых остатков склада <small class="muted">{{ d.remnants_used.length }} ост. · {{d.stock_pieces}} дет. · {{d.stock_net_m}} м нетто</small></h4>
           <div v-for="g in d.from_remnants" :key="'fr' + g.sku + '|' + (g.color || '')" class="rem-used">
             <b>{{ g.sku }}{{ g.color ? ' · ' + g.color : '' }}</b> <span class="muted small">{{ g.name }}</span>
             <div v-for="b in g.bars" :key="b.id" class="rem-used__bar"><span class="pill pill--teal">R{{b.id}} · {{ b.len }} мм · {{b.place || 'без адреса'}}</span>

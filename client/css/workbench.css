@@ -273,3 +273,13 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .wp-tech button,.wp-tech select{max-width:100%;padding:4px 9px;border:1px solid #94b8ca;background:#f3f9ff;color:#164b74;border-radius:5px;cursor:pointer}
 .wp-tech :disabled{opacity:.55;cursor:default}
 .wp-tech article{margin:8px 0;padding:8px;border-left:3px solid #238573;background:#edf9f6;color:#163849}
+
+.jb-summary{padding:3mm;background:white;color:#141e27;font-size:12px;line-height:1.32;overflow-wrap:anywhere;border-bottom:1px dashed #788795;break-inside:avoid}
+.jb-summary header{padding-bottom:2mm;border-bottom:1px solid #637780}
+.jb-summary__body{display:grid;grid-template-columns:34% minmax(0,1fr);gap:3mm;margin:2mm 0}
+.jb-summary__body .drawing,.jb-summary__body svg{max-height:60mm;max-width:100%}
+.jb-summary__kit{columns:2;column-gap:4mm;margin:1mm 0}
+.jb-summary__kit div,.jb-summary tr{break-inside:avoid}
+.jb-summary footer{margin-top:2mm;border-top:1px solid #788795;padding-top:1mm}
+@media screen and (max-width:700px){.jb-summary__body{display:block}.jb-summary__kit{columns:1}}
+@media print{.jb-summary{max-width:190mm;padding:2mm 0;font-size:8pt}.jb-summary .jb-t :is(td,th){font-size:8pt;padding:.35mm}}

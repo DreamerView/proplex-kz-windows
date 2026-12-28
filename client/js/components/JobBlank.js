@@ -26,13 +26,15 @@ export default {
     <div class="jb-list" :class="{'jb-dense':compact}">
       <div class="no-print jb-controls" v-if="job.id">
         <label class="check check--sm"><input type="checkbox" v-model="compact"> Компактный А4</label>
-        <label class="check check--sm"><input type="checkbox" v-model="marking" @change="assembly=false"> Ведомость маркировки</label>
-        <label class="check check--sm"><input type="checkbox" v-model="assembly" @change="marking=false"> Карта сборки</label>
-        <template v-if="marking||assembly">
+        <label class="check check--sm"><input type="checkbox" v-model="marking" @change="assembly=false;summary=false"> Ведомость маркировки</label>
+        <label class="check check--sm"><input type="checkbox" v-model="assembly" @change="marking=false;summary=false"> Карта сборки</label>
+        <label class="check check--sm"><input type="checkbox" v-model="summary" @change="marking=false;assembly=false"> Сводка А4</label>
+        <template v-if="marking||assembly||summary">
           <select v-if="marking" v-model="kind" aria-label="Вид деталей"><option value="">Все детали</option><option v-for="(label,k) in partGroups" :key="k" :value="k">{{label}}</option></select>
           <select v-model="only" @change="instance=''" aria-label="Позиция задания"><option value="">Все изделия</option><option v-for="p in sheets.products" :key="p.mark" :value="p.mark">{{p.mark}} · {{p.name}}</option></select>
-          <select v-if="copies.length>1" v-model="instance" aria-label="Экземпляр в печать"><option value="">Все экземпляры</option><option v-for="x in copies" :key="x" :value="String(x)">{{x}}</option></select>
-          <small v-if="assembly">Карт · {{maps.length}}</small>
+          <select v-if="!summary&&copies.length>1" v-model="instance" aria-label="Экземпляр в печать"><option value="">Все экземпляры</option><option v-for="x in copies" :key="x" :value="String(x)">{{x}}</option></select>
+          <small v-if="summary">Количество на весь тираж позиции · размеры в мм</small>
+          <small v-else-if="assembly">Карт · {{maps.length}}</small>
           <small v-else>В печать · {{markedCount}} шт. по выбранным фильтрам</small>
         </template>
         <template v-else>
@@ -40,7 +42,34 @@ export default {
         <small>Бланков · {{pages.length}}. Для позиций без номеров экземпляров сохраняется общий бланк.</small>
         </template>
       </div>
-      <template v-if="assembly&&job.id">
+      <template v-if="summary&&job.id">
+        <section class="jb-summary" v-for="s in positions.filter(x=>!only||x.p.mark===only)" :key="s.p.mark">
+          <header><b>{{job.number}} · {{s.p.mark}} · {{s.p.name}} × {{s.p.qty}} шт.</b> · {{s.p.system}} · {{s.p.geometry?.width}}×{{s.p.geometry?.height}} мм · {{s.p.description?.color}} {{s.p.description?.lam}} · {{s.kind}}</header>
+          <div class="jb-summary__body">
+            <div>
+              <window-drawing v-if="s.p.geometry?.cells?.length" :geometry="s.p.geometry" sheet big-dims hide-edge-axes/>
+              <b v-else>Чертёж отсутствует</b>
+              <div v-if="s.p.weight">Масса 1 шт. · {{num(s.p.weight,1)}} кг</div>
+              <div v-for="f in s.fills">{{f.t}} · <b>{{f.w}}×{{f.h}} × {{f.n*s.p.qty}}</b></div>
+            </div>
+            <div>
+              <table class="jb-t">
+                <thead><tr><th>Артикул</th><th>Длина</th><th>Углы</th><th>Шт.</th><th>Армирование / мм</th></tr></thead>
+                <tbody><tr v-for="r in [...s.rows.prof,...s.rows.bead]">
+                  <td>{{r.sku||'—'}} {{r.o}}</td><td>{{r.len}} <small v-if="r.r">R{{r.r}}</small></td>
+                  <td>{{r.a1}} / {{r.a2}}</td><td>{{r.n*s.p.qty}}</td><td>{{r.rf?r.rf.sku+' / '+r.rf.len:'—'}}</td>
+                </tr></tbody>
+              </table>
+              <div v-for="t in s.carts">{{t.text}}</div>
+            </div>
+          </div>
+          <b>Комплектация на {{s.p.qty}} шт. · общие позиции см. в ведомости задания</b>
+          <div class="jb-summary__kit"><div v-for="a in s.p.shop_kit"><b>{{a.sku||'Без артикула'}}</b> {{a.name}} · {{+a.qty.toFixed(3)}} {{a.unit}}</div></div>
+          <div v-for="w in s.warn">⚠ {{w}}</div>
+          <footer>Сборка ______________　 ОТК ______________　 {{printed}}</footer>
+        </section>
+      </template>
+      <template v-else-if="assembly&&job.id">
         <p v-if="!maps.length" role="status">Нет деталей для карты сборки.</p>
         <article v-for="(m,i) in maps" :key="m.code||m.p.mark" class="jb jb-marks jb-assembly">
           <header class="jb__head">
@@ -201,7 +230,7 @@ export default {
   setup(props) {
     const printed = new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const compact=ref(false),separate=ref(false),marking=ref(false),kind=ref(''),only=ref('');
-    const assembly=ref(false),instance=ref('');
+    const summary=ref(false),assembly=ref(false),instance=ref('');
     const copies=computed(()=>{
       const p=only.value&&props.sheets.products?.find(p=>p.mark===only.value);
       return p&&hasInstanceCodes(p,props.job.id)?p.instances:[];
@@ -222,7 +251,7 @@ export default {
         pos: String(p.mark).split('/').pop(), kind: (KIND[g.kind] || 'Изделие') + (open ? ' · ' + open : '') };
     }));
     const total = computed(() => (props.sheets.products || []).reduce((a, p) => ({ qty: a.qty + (+p.qty || 0), area: a.area + (+p.area || 0) * (+p.qty || 0) }), { qty: 0, area: 0 }));
-    return { instance,copies,assembly,maps,marking,kind,only,partGroups,marked,markedCount,compact,separate,pages, total, printed, num, date, deg, rfCode };
+    return { summary,positions,instance,copies,assembly,maps,marking,kind,only,partGroups,marked,markedCount,compact,separate,pages, total, printed, num, date, deg, rfCode };
   },
 };
 

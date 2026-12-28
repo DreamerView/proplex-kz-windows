@@ -509,12 +509,18 @@ final class ProductionController
                 if (!$cell['sash']) continue;
                 $sashes[] = self::sashInfo($cell, $res);
             }
+            $perItem=[];
             foreach ($res['bom'] as $b) {
                 if (!in_array($b['group'], ['Соединения и крепёж', 'Фурнитура: крепёж и аксессуары', 'Комплектующие и расходники', 'Фурнитура', 'Уплотнитель', 'Москитные сетки'], true)) continue;
                 if (($b['count'] ?? 'item') === 'none') continue;
                 // swap — только в расчётах, зафиксированных версией 310 (см. PurchaseController)
                 if (!empty($b['swap']) && ($b['qty'] = max(0.0, round((float)$b['qty'] - (float)$b['swap'], 3))) <= 0) continue;
                 $k = $b['group'] . '|' . $b['sku'] . '|' . $b['name'];
+                if (($b['count']??'item')==='item') {
+                    $key=json_encode([$b['group'],$b['sku'],$b['name'],$b['unit']]);
+                    $perItem[$key]??=array_intersect_key($b,array_flip(['sku','name','unit','group']))+['qty'=>0];
+                    $perItem[$key]['qty']+=round($b['qty']*$qty,3);
+                }
                 $kit[$k] ??= ['group' => $b['group'], 'sku' => $b['sku'], 'name' => $b['name'], 'unit' => $b['unit'], 'qty' => 0.0, 'po' => []];
                 if (($b['count'] ?? 'item') === 'order') $kit[$k]['po'][$it['order_number']] = max($kit[$k]['po'][$it['order_number']] ?? 0, (float)$b['qty']);
                 else $kit[$k]['qty'] += $b['qty'] * $qty;
@@ -531,7 +537,7 @@ final class ProductionController
             }
             $products[] = [
                 'mark' => $base, 'qty' => $qty, 'name' => $it['name'], 'order_number' => $it['order_number'], 'client' => $it['client_name'],
-                'item_id' => (int)$it['id'], 'seal' => $seal,
+                'item_id' => (int)$it['id'], 'seal' => $seal,'shop_kit'=>array_values($perItem),
                 // Бланк задания: комментарий заказа, площадь одного изделия, профильная система
                 'order_notes' => trim((string)($it['order_notes'] ?? '')), 'area' => round((float)($res['totals']['area_m2'] ?? 0), 3),
                 'system' => (string)($res['system']['name'] ?? ''),

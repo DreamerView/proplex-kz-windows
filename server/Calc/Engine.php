@@ -2383,7 +2383,9 @@ final class Engine
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
         $insert = $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
         if ($insert) $this->steelByBar[count($this->geo['mullions'])] = [
-            'sku'=>$insert['sku'] ?? '', 'j'=>Section::stiffness($insert)];
+            'sku'=>$insert['sku'] ?? '', 'j'=>Section::stiffness($insert), 'article'=>$insert,
+            'profile'=>$this->pick('mullion'), 'length'=>$bar-2*(float)($this->sys['reinf_inset_mullion']??20),
+            'floor'=>$this->reinfNeed($bar)];
         $this->count['mullion']++;
         $this->checkDoroMullion();
         $this->count[$weld ? 'joint_t_weld' : 'joint_t_mech'] += 2; // оба торца — Т-стыки (кресты уточняются в resolveCrosses)
@@ -5256,7 +5258,16 @@ final class Engine
                 'sku'=>$alu?($a['sku'] ?? ''):$steel['sku'],'j'=>$I!==null?$I/1e4:null,
                 'source'=>!$alu?'steel':((float)($a['j_cm4'] ?? 0)>0 ?
                     (str_contains((string)($a['data_source'] ?? ''),'J по аналогам')?'analog':'catalog'):'box')];
-            if (!$alu || $p <= 0 || $I === null) continue;
+            if (!$alu) {
+                if ($p>0 && $I!==null && $I>0 && 5*$p*1e-6*$trib*$L**4/(384*210000*$I)>$L/$div) {
+                    $sel='m:'.($mu['path']??'').':'.($mu['i']??0);
+                    $text='Импост №'.($barNo+1).' · '.$steel['sku'].' — расчётный прогиб вкладыша от ветра выше L/'.$div.'. Проверьте усиление в разделе «Нагрузки и тепло».';
+                    $this->warnings[]=$text;
+                    $this->issues[]=['sel'=>$sel,'text'=>$text];
+                }
+                continue;
+            }
+            if ($p <= 0 || $I === null) continue;
             $q = $p * 1e-6 * $trib;                                      // Н/мм
             $f = 5 * $q * $L ** 4 / (384 * 70000 * $I);
             $lim = $L / $div;
@@ -5334,6 +5345,52 @@ final class Engine
                 'options'=>$options,'check'=>$req['check'],'dims'=>str_replace('x',' × ',AluReview::dims($req['current'])),
                 'wall'=>(float)($req['current']['thickness_mm']??0),'kg'=>(float)($req['current']['weight_kg_m']??0)];
         }
+    }
+
+    // Interactive preview only. Never attach alternative costs to saved calculations or public links.
+    public function windOptions(bool $cost): array
+    {
+        if ($this->unitSystems || !$this->beamInputs) return [];
+        $sets=[]; $out=[]; $fac=$this->isFacade();
+        $price=function(array $a) use ($cost): ?float {
+            if (!$cost || ($a['unit']??'')!=='м') return null;
+            $p=(float)($a['price']??0);
+            $currency=$p>0?($a['currency']??'KZT'):($this->sys['price_kg_cur']??'KZT');
+            if (($currency==='USD' && !($this->catalog->usdRate()>0)) || ($currency==='RUB' && !($this->catalog->rubRate()>0))) return null;
+            if ($p>0) return $p;
+            if (($this->sys['material']??'')!=='alu' || !($this->sys['price_kg']??0) || !($a['weight_kg_m']??0)) return null;
+            return round($a['weight_kg_m']*$this->priceKgTenge(),2);
+        };
+        foreach ($this->beamInputs as $b) {
+            $index=$b['no']-1;
+            $mu=$this->geo['mullions'][$index];
+            $steel=$this->steelByBar[$index]??null;
+            $role=$steel?'reinf_mullion':($fac && $b['dir']==='v'?'frame':'mullion');
+            $key=$role.':'.($steel['profile']['id']??0);
+            if (!isset($sets[$key])) {
+                $sets[$key]=[];
+                foreach ($this->roles[$role]??[] as $a) {
+                    if (empty($a['sku']) || (int)($a['system_id']??0)!==(int)$this->sys['id'] || (isset($a['active']) && !$a['active'])) continue;
+                    $fit='Сверить узлы и вычеты';
+                    if ($steel) {
+                        if (empty($steel['profile'])) continue;
+                        [$ok,$fit]=Section::fits($a,$steel['profile']);
+                        if (!$ok || $fit==='размеры не заданы') continue;
+                    }
+                    $j=(float)($a['j_cm4']??0);
+                    $estimate=$j<=0 || str_contains((string)($a['data_source']??''),'по аналог');
+                    if ($steel && $j<=0) $j=Section::stiffness($a);
+                    if (!($j>0)) continue;
+                    $sets[$key][]=['sku'=>$a['sku'],'name'=>$a['name']??'', 'j'=>$j,'estimate'=>$estimate,'fit'=>$fit,
+                        'price'=>$price($a),'stock'=>(float)($a['whip_len']??0)];
+                }
+            }
+            $current=$steel['article']??null;
+            if (!$current) foreach ($this->roles[$role]??[] as $a) if (($a['sku']??'')===$b['sku']) {$current=$a;break;}
+            $out[$b['no']]=['group'=>$key,'length'=>$steel['length']??($mu['len']??null),'floor'=>$steel['floor']??0,
+                'price'=>$current?$price($current):null,'derived'=>$steel && empty($current['j_cm4']), 'facade'=>$fac];
+        }
+        return ['sets'=>$sets,'bars'=>$out];
     }
 
     private array $facadeChoices=[];
@@ -5467,7 +5524,7 @@ final class Engine
         $id = ($this->sys['kind'] ?? '') === 'door'
             ? ((int)($this->c['reinf']['door_' . $key] ?? 0) ?: (int)($this->c['reinf'][$key] ?? 0))
             : (int)($this->c['reinf'][$key] ?? 0);
-        $profile = $this->roles[$key][0] ?? null; // профиль, в который вставляется армирование
+        $profile = $this->over[$key] ?? $this->roles[$key][0] ?? null; // профиль, в который вставляется армирование
         $need = $len > 0 ? $this->reinfNeed($len) : 0.0;
         $fmt = fn($v) => str_replace('.', ',', rtrim(rtrim(number_format((float)$v, 2, '.', ''), '0'), '.'));
         foreach ($this->roles[$role] ?? [] as $a) {

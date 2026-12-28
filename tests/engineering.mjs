@@ -126,3 +126,12 @@ assert.equal(gravityRow(bar,{offset:'100',beam1:{...input,offset:'bad'}},true).t
 assert.equal(check({bars:[gravityRow(bar,{},false)],transfer:{orphan:1}}).count,2);
 assert.equal(check({bars:[gravityRow(bar,{beam1:{...input,limit:0.001}},false)]}).failed,3);
 console.log('Inspection, gravity inheritance and end selection OK');
+
+const upgrades={bars:{1:{group:'steel',length:1900,price:100}},sets:{steel:[
+ {sku:'short',j:40,stock:1800},{sku:'low',j:17},{sku:'best',j:18,price:125},{sku:'est',j:17.9,estimate:true}]}};
+const suggested=windRows(cases,wind,setup,upgrades)[0].upgrade;
+assert.deepEqual(suggested.choices.map(x=>x.sku),['best','est']);
+assert.equal(suggested.choices[0].delta,47.5);
+assert.ok(suggested.choices[0].deflection<10);
+assert.equal(windRows(cases,wind,{pressure:''},upgrades)[0].upgrade.choices.length,0);
+assert.ok(windRows(cases,wind,{j1:''},upgrades)[0].upgrade.required>17);

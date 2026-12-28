@@ -249,7 +249,20 @@ export function passport(raw,x,y){
 
 // Keep the wind and gravity cases separate. Both the detailed tables and the
 // pre-production check use the same reactions and the same per-end limits.
-export function windRows(beams,wind,entries){
+export function reinforcement(b,pressure,divisor,options){
+ const meta=options?.bars?.[b.no], base=bending({...b,j:1},pressure,divisor);
+ if(!base)return {required:null,choices:[]};
+ const required=Math.max(base.need,meta?.floor||0);
+ const choices=[];
+ for(const a of options?.sets?.[meta?.group]||[]){
+   if(a.sku===b.sku||a.j<required||a.j<=b.j||a.stock>0&&meta.length>a.stock)continue;
+   const delta=meta.price>0&&a.price>0&&meta.length>0?(a.price-meta.price)*meta.length/1000:null;
+   choices.push({...a,delta,deflection:base.deflection/a.j});
+ }
+ choices.sort((a,b)=>Number(!!a.estimate)-Number(!!b.estimate)||a.j-b.j||a.sku.localeCompare(b.sku));
+ return {required,choices,derived:meta?.derived,facade:meta?.facade};
+}
+export function windRows(beams,wind,entries,options){
  const pressure=scalar(entries.pressure??wind.pressure);
  return beams.map(b=>{
    const value=entries['j'+b.no]??b.j,j=scalar(value);
@@ -257,7 +270,7 @@ export function windRows(beams,wind,entries){
    const n=pressure>0&&b.strip>0&&b.len>0?pressure*b.strip*b.len/2e6:null;
    const ends=supports(n,n,entries['support'+b.no],d.left,d.right);
    return {...b,value,j,key,d,pressure,force:ends.left.force,ends,
-     manual:entries['j'+b.no]!=null,test:bending({...b,j},pressure,wind.divisor)};
+     upgrade:reinforcement({...b,j},pressure,wind.divisor,options),manual:entries['j'+b.no]!=null,test:bending({...b,j},pressure,wind.divisor)};
  });
 }
 
@@ -297,6 +310,7 @@ export function inspection({checks,loads,bars,transfer,heat,complex,target,omitt
  for(const b of loads){
    const title=('Элемент №'+b.no+' '+(b.sku||'')).trim(),id='wind'+b.no;
    if(!b.j)add(missing,'wind',id,title,'Нет положительного J для ветра, см⁴.');
+   else if(!b.manual&&b.upgrade?.derived)add(missing,'wind',id,title,'J оценён по сечению вкладыша. Сверьте ориентацию и паспорт.');
    else if(!b.manual&&['analog','box'].includes(b.source))add(missing,'wind',id,title,
      (b.source==='box'?'Оценка по сечению':'По аналогу')+' · сверьте J с паспортом.');
    if(b.test?.ratio>1)add(failed,'wind',id,title,'Прогиб '+over(b.test.deflection,b.test.limit)+' мм · требуется J ≥ '+required(b.test.need)+' см⁴.');

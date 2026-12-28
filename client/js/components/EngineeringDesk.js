@@ -10,7 +10,7 @@ export default {components:{OpeningChart,BeamDesk},
     const fmt=(n,d=2)=>n==null||!Number.isFinite(+n)?'—':(+n).toLocaleString('ru',{maximumFractionDigits:d});
     const heat=computed(()=>thermal(model.value,entries.value));
     const wind=computed(()=>model.value.wind);
-    const loads=computed(()=>windRows(model.value.beams,wind.value,entries.value));
+    const loads=computed(()=>windRows(model.value.beams,wind.value,entries.value,model.value.options));
     // Editing one span or one passport must not rebuild its neighbours.
     const slots=computed(()=>transoms(p.result.geometry).map(b=>computed(()=>gravityRow(b,entries.value,model.value.steel))));
     const bars=computed(()=>slots.value.map(slot=>slot.value));
@@ -94,8 +94,21 @@ export default {components:{OpeningChart,BeamDesk},
           <div class="wb-tools"><label>Давление, Па <input inputmode="decimal" :value="entries.pressure??(wind.pressure||'')" data-review="pressure" placeholder="по проекту" @input="entries.pressure=$event.target.value"></label>
           <span v-if="wind.divisor">База {{fmt(wind.pressure)}} Па · {{wind.source}} · предел L/{{wind.divisor}}</span></div>
           <div class="wb-scroll" v-if="loads.length"><table><thead><tr><th>Элемент</th><th>Источник J</th><th>Пролёт, мм</th><th>Полоса, мм</th><th>J / нужно, см⁴</th><th>Прогиб / предел, мм</th><th>От предела</th></tr></thead>
-          <tbody><tr v-for="b in loads" :key="b.no" tabindex="-1" :data-review="'wind'+b.no"><td>№{{b.no}} · {{b.dir==='v'?'верт.':'гор.'}} {{b.sku}}</td><td>{{!b.j?'Нет данных':b.manual?'Вручную':names[b.source]}}</td><td>{{fmt(b.len)}}</td><td>{{fmt(b.strip)}}</td><td><input inputmode="decimal" :aria-label="'J элемента '+b.no" :value="b.value" placeholder="из паспорта" @input="entries['j'+b.no]=$event.target.value"> / {{fmt(b.test?.need,3)}}</td><td>{{fmt(b.test?.deflection)}} / {{fmt(b.test?.limit)}}</td>
+          <tbody><tr v-for="b in loads" :key="b.no" tabindex="-1" :data-review="'wind'+b.no"><td>№{{b.no}} · {{b.dir==='v'?'верт.':'гор.'}} {{b.sku}}</td><td>{{!b.j?'Нет данных':b.manual?'Вручную':names[b.source]}}</td><td>{{fmt(b.len)}}</td><td>{{fmt(b.strip)}}</td><td><input inputmode="decimal" :aria-label="'J элемента '+b.no" :value="b.value" placeholder="из паспорта" @input="entries['j'+b.no]=$event.target.value"> / {{fmt(b.upgrade.required==null?null:Math.ceil(b.upgrade.required*1000)/1000,3)}}</td><td>{{fmt(b.test?.deflection)}} / {{fmt(b.test?.limit)}}</td>
           <td :class="{'wb-alert':b.test?.ratio>1}">{{b.test?fmt(b.test.ratio*100,1)+' %'+(b.test.ratio>1?' · выше':''):b.j>0?'Укажите давление':'Укажите J'}}</td></tr></tbody></table></div>
+          <div v-if="loads.length" class="wk">
+            <h3>Подбор усиления по ветру</h3>
+            <small>По одному элементу. Учитывается минимум J из настроек вкладыша. Разница по прайсу за длину детали, без отходов, наценки и покрытия. Цены могут быть условными. Сверьте паспорт, ось J, соединения и вычеты. Выбор изделия сохраняется.</small>
+            <details v-for="b in loads" :key="b.no" :open="b.test?.ratio>1">
+              <summary>№{{b.no}} · {{b.sku}} · {{!b.upgrade.required?'Проверьте давление':b.j>=b.upgrade.required?'Жёсткости по этой проверке достаточно':!b.j?'Уточните J': 'Требуется усиление'}} · вариантов {{b.upgrade.choices.length}}</summary>
+              <div v-for="a in b.upgrade.choices" :key="a.sku" class="wk-line"><b>{{a.sku}} · {{a.name}}</b>
+                <span>J {{fmt(a.j,3)}} см⁴ · прогиб {{fmt(a.deflection,2)}} мм</span><span>{{a.estimate?'Оценка · ':''}}{{a.fit}}</span>
+                <span v-if="a.delta!=null">Разница {{a.delta>0?'+':''}}{{fmt(a.delta)}} ₸</span>
+              </div>
+              <small v-if="!b.upgrade.choices.length">Нет более жёсткого варианта по доступным данным. Сверьте J, посадку и пролёт.</small>
+              <small v-if="b.upgrade.facade">Для фасада подбор по J предварительный. Перед заменой проверьте весь узел и соседние ригели.</small>
+            </details>
+          </div>
           <p v-if="!loads.length">Нет элементов для оценки. Нужны пролёт от 500 мм, грузовая полоса и профиль или стальной вкладыш.</p>
           <p v-if="result.geometry.mullions?.length>loads.length" class="wb-alert">Вне оценки {{result.geometry.mullions.length-loads.length}} элементов. Проверьте длину, опоры, сечение и усиление.</p>
           <small>Две шарнирные опоры, равномерная нагрузка. Для алюминия E = 70 000 МПа, для ПВХ учитывается только стальной вкладыш с E = 210 000 МПа. J можно уточнить по паспорту в см⁴. Сверьте ось, опоры и расчётное давление по проекту. Вес стекла и реакции см. в разделе «Ригели и опоры».</small>

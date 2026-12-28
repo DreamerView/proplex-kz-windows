@@ -47,7 +47,10 @@ final class CalcController
 
     public static function calculate(Request $r): array
     {
-        return \App\Auth::hideCost((new Engine(new Catalog()))->calculate($r->json()));
+        $engine=new Engine(new Catalog());
+        $result=$engine->calculate($r->json());
+        if (isset($result['engineering'])) $result['engineering']['options']=$engine->windOptions(\App\Auth::can('cost'));
+        return \App\Auth::hideCost($result);
     }
 
     /** Saved order's production blank, read-only. Orders::result preserves frozen results. */

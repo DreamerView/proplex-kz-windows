@@ -35,6 +35,8 @@ foreach ([
     $node['sizes']=[400,2100];
     $node['children'][1]['sizes']=[800,800];
     $r=(new Engine($catalog))->calculate(['width'=>1600,'height'=>2500,'quantity'=>1,'system_id'=>1,'glass_id'=>1,'root'=>$node,'extras'=>['threshold'=>'alu']]);
+    $rev=$r['alu_review']['reverse'];
+    if(count($rev)!==4||in_array(false,array_column($rev,'ok'),true))throw new \Exception(json_encode($rev,JSON_UNESCAPED_UNICODE));
     $cuts=[];
     foreach ($r['cuts'] as $bar) {
         $cuts[$bar['sku']]=array_column($bar['list'],'len');

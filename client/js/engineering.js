@@ -370,6 +370,11 @@ export function jointAudit(result){
    rows.push({name,value:n+' / '+m,detail:'геометрия / расчёт'});
    if(n!==m)flag(name,'По геометрии '+n+', по расчёту '+m+'. Сверьте стыки.',true);
  };
+ for(const a of result.alu_review?.reverse||[]){
+   const name='Узел · '+a.sku;
+   rows.push({name,value:a.count+' шт. · '+(a.ok?'совпадает':'расхождение'),detail:a.ref+' · мм · '+a.expected});
+   if(!a.ok)flag(name,(a.missing?'Нет в спецификации. ':'')+'По схеме '+a.expected+'. В раскрое '+a.actual+'.',true);
+ }
  const skus=new Set(bom.filter(r=>r.qty>0&&r.sku).map(r=>r.sku));
  for(const [i,c] of (g.connectors||[]).entries()){
    const name='Соединитель №'+(i+1),len=c.dir==='v'?c.h:c.w;

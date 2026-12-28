@@ -19,6 +19,77 @@ final class AluReview
     {
         return !str_contains($message,'Превышен предел') && (bool)preg_match('/Фурнитура не включена|Соединения не включены|Смета неполная|нет длины Т-закладных|не включены нарезка/u',$message);
     }
+    // Check the single-product saw list, preserving repeated lengths and handed ends.
+    private static function reverseAudit(array $cells,array $cuts,array $net): array
+    {
+        $want=$have=$refs=[];
+        $key=static fn($len,$angle,$side='')=>round((float)$len,1).' × '.$angle.'°'.($side?' '.$side:'');
+        foreach ($cells as $i=>$cell) {
+            $rev=$cell['reverse']??[];
+            $sku=$rev['sku']??'';
+            $xj=in_array($sku,['XJ-65K05','XJ-75K05'],true);
+            if (!$xj && !in_array($sku,['CS45.10','CS45.11','4512'],true)) continue;
+            $s=$cell['sash']??null;
+            if (!$s) continue;
+            $leaf=$xj?substr($sku,0,-2).'24':$rev['leaf'];
+            $ref=$xj?(isset($rev['offset'])?'4102':'Проём с разворотом').' · '.($sku==='XJ-75K05'?'75K предварительно':'65K')
+                :'Лист '.$rev['sheet'].' · углы разворота уточнить';
+            $refs[$sku]=$refs[$leaf]=$ref;
+            foreach (['w','h'] as $d) for ($j=0;$j<2;$j++) $want[$leaf][]=$key($s[$d],45);
+            $next=$cells[$i+1]??[];
+            $paired=!$rev['right'] && ($next['reverse']['sku']??'')===$sku && empty($next['reverse']['left']);
+            if ($xj) {
+                $bay=isset($rev['offset']);
+                $height=$bay?$cell['h']-22:$cell['light']['h'];
+                $width=$bay?$cell['w']-44:$cell['light']['w']+($paired?$next['light']['w']:0);
+                if ($rev['left']) {
+                    $want[$sku][]=$key($height,$rev['bottom']?45:'90/45','лево');
+                    $want[$sku][]=$key($width,45,'верх');
+                    if ($rev['bottom']) $want[$sku][]=$key($width,45,'низ');
+                }
+                if ($rev['right']) $want[$sku][]=$key($height,$rev['bottom']?45:'45/90','право');
+                if ($bay) {
+                    $want['XJ-65K10'][]=$key($s['w']-60,90);
+                    $refs['XJ-65K10']=$ref;
+                }
+            } else {
+                $gold=$sku==='4512';
+                $want[$sku][]=$key($cell['h']-($gold?17.2:15.7),'?');
+                if ($rev['left']) {
+                    $span=$cell['w']+($paired?$next['w']:0);
+                    $want[$sku][]=$key($span-($gold?75.4:72.5),'?');
+                    $rail=$gold?'4520':'CS45.03';
+                    $sill=$gold?'2049':'CS45.07';
+                    $want[$rail][]=$key($span-($gold?83.8:82),90);
+                    $want[$sill][]=$key($span-($sku==='CS45.10'?192:158),90);
+                    $refs[$rail]=$refs[$sill]=$ref;
+                }
+            }
+        }
+        if (!$want) return [];
+        foreach ($cuts as $bar) {
+            $sku=$bar['sku'];
+            if (!isset($want[$sku])) continue;
+            foreach ($bar['list'] as $p) {
+                $side='';
+                if (in_array($sku,['XJ-65K05','XJ-75K05'],true)) $side=trim(explode('·',$p['label']??'')[1]??'');
+                $angle=in_array($sku,['CS45.10','CS45.11','4512'],true)?'?':($p['angle']??'');
+                $have[$sku][]=$key($p['len'],$angle,$side);
+            }
+        }
+        $rows=[];
+        foreach ($want as $sku=>$expected) {
+            $actual=$have[$sku]??[];
+            sort($actual);sort($expected);
+            $ok=$actual===$expected && ($net[$sku]??0)>0;
+            $fmt=static fn($list)=>implode(', ',array_map(static fn($s,$n)=>($n>1?$n.' шт. × ':'').$s,array_keys($list),$list));
+            $rows[]=['sku'=>(string)$sku,'ref'=>$refs[$sku],'ok'=>$ok,'count'=>count($actual),
+                'expected'=>$fmt(array_count_values($expected)), 'actual'=>$ok?'':($fmt(array_count_values($actual))?:'нет резов'),
+                'missing'=>!(($net[$sku]??0)>0)];
+        }
+        return $rows;
+    }
+
     public static function inspect(array $r, string $code, bool $mixed=false): array
     {
         $g=$r['geometry']; $net=$pieces=$stops=$notes=$checks=[];
@@ -165,7 +236,9 @@ final class AluReview
         if ($failed) $stops[]="Не пройдена оценка прогиба по ветру · $failed. Проверьте сечения и пролёты.";
         if ($estimated) $notes[]="Для $estimated проверок инерция оценочная. Запросите паспорт сечения.";
         if (!$r['bom']||!$r['cuts']) $stops[]='Не сформирована спецификация или раскрой.';
+        $reverse=$mixed?[]:self::reverseAudit(array_values($g['cells']),$r['cuts'],$net);
+        foreach ($reverse as $a) if (!$a['ok']) $stops[]=$a['sku'].' · проверьте раскрой и спецификацию разворота.';
         $stops=array_values(array_unique($stops));
-        return compact('code','wind','advice','reserve','reserveCost','stops','notes','checks','stock','maxKg','fills','est','failed','estimated')+['tested'=>count($stats)];
+        return compact('code','wind','reverse','advice','reserve','reserveCost','stops','notes','checks','stock','maxKg','fills','est','failed','estimated')+['tested'=>count($stats)];
     }
 }

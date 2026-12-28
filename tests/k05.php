@@ -38,4 +38,12 @@ $pair=door75(['split'=>'v','sizes'=>[925,925],'children'=>[['sash'=>'door_out_l'
 check75(count(array_column($pair['geometry']['cells'],'reverse'))===2,'pair');
 check75(reverseCuts($pair)==[1722,2216,2216],'shared header');
 if ($issues) throw new \Exception(implode("\n",array_keys($issues)));
+foreach([$pair,$r] as $test) {
+    $rows=$test['alu_review']['reverse'];
+    check75(count($rows)>=2 && !in_array(false,array_column($rows,'ok'),true),'reverse checks');
+    foreach($test['cuts'] as &$bar)if($bar['sku']==='XJ-75K05')$bar['list'][0]['angle']='45/90';
+    unset($bar);
+    $report=AluReview::inspect($test,'AH-XJ75K-D');
+    check75(in_array(false,array_column($report['reverse'],'ok'),true),'wrong end');
+}
 echo "K05 OK\n";

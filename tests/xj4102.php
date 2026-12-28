@@ -48,6 +48,8 @@ foreach([7,12] as $id){
     $sku=$id===7?'XJ-65K':'XJ-75K';
     foreach ([[900,2000,750],[1000,2100,700],[860,2050,680]] as [$w,$h,$b]){
         $r=runDoor($id,$b,$w,$h);
+        $report=$r['alu_review']['reverse'];
+        must4102(count($report)===3 && !in_array(false,array_column($report,'ok'),true),'reverse geometry');
         $cell=$r['geometry']['cells'][4];
         must4102($cell['inner_mullions'][0]['y1']==300+$h-$b,'level');
         $cuts=cuts4102($r);

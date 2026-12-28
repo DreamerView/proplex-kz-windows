@@ -36,7 +36,7 @@ export default {
       </details>
       <details class="card adm-fold" :open="fold.company" @toggle="setFold('company', $event.target.open)">
         <summary><b>Реквизиты компании</b><small class="muted">название, БИН, руководитель, банк — для КП, договора и счёта</small></summary>
-        <p class="muted small adm-about">В КП печатаются название, БИН / ИИН, адрес, контакты и ссылка на сайт. Для счёта нужны ИИК, БИК и Кбе.</p>
+        <p class="muted small adm-about">В КП печатаются название, БИН / ИИН, ИНН при наличии, адрес, контакты и ссылка на сайт. Для счёта нужны ИИК, БИК и Кбе.</p>
         <settings-form grp="company"/>
       </details>
       <details class="card adm-fold" :open="fold.kp" @toggle="setFold('kp', $event.target.open)">

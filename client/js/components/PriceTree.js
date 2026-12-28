@@ -1,4 +1,4 @@
-import {profileFolder} from '../profileFolders.js';
+import {profileFolder,sharedSeries} from '../profileFolders.js';
 import {materialPhoto} from '../materialPhoto.js';
 import MaterialCard from './MaterialCard.js';
 import {materialRef,materialKey,catalogPhotoUrl,displayMaterialSku} from '../specMaterial.js';
@@ -22,6 +22,7 @@ function mapPrices(data,rules,aliases={},marks=new Map()){
   const rows=[];
   const index=t=>new Map((data[t]||[]).map(r=>[+r.id,r]));
   const systems=index('systems'),hw=index('hw_catalogs'),sets=index('hardware');
+  const byBrand=sharedSeries(systems.values());
   const mounting=new Set([...(data.mount_fixings||[]).flatMap(r=>[r.article_id,r.add_article_id]),...(data.seam_layers||[]).map(r=>r.article_id),...(data.kit_rules||[]).filter(r=>r.cond==='install').map(r=>r.article_id)].filter(Boolean).map(Number));
   for(const t of tables)for(const r of data[t]||[]){
     const add=(path,field='price',unit=r.unit||'шт',note='',currency=r.currency||'KZT',name=r.name)=>{
@@ -38,7 +39,7 @@ function mapPrices(data,rules,aliases={},marks=new Map()){
     };
     if(t==='systems'&&r.material==='alu')add(profileFolder(r,'','Базовая ставка'),'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
     if(t==='articles'&&!r.reinf_cat_id){
-      const s=systems.get(+r.system_id), k=r.role||'', type=role.get(k)||k;
+      const s=systems.get(+r.system_id)||byBrand(r), k=r.role||'', type=role.get(k)||k;
       let group=k.startsWith('reinf_')?'Армирование':k==='addon'?'Доборы и соединители':
         k.startsWith('seal')?'Уплотнители':k.startsWith('mosq')?'Москитные сетки':
         mounting.has(+r.id)?'Монтаж':/^(spacer|igu_)/.test(k)?'Заполнения':

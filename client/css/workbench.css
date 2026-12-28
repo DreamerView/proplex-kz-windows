@@ -301,7 +301,9 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .kp--offer .kp-item__info h3{margin:0 0 3px;font-size:13px}
 .kp--offer .specs.specs--kp{grid-template-columns:fit-content(30%) minmax(0,1fr);font-size:12px;line-height:1.22;gap:2px 7px}
 .kp--offer .specs--kp dd,.kp--offer .kp-item__price,.kp--offer .kp-sched td{color:#000;font-weight:600}
-.kp--offer .kp-item__drawing .drawing text{fill:#000!important;fill-opacity:1;opacity:1;font-family:Arial,sans-serif;font-weight:700!important;text-rendering:geometricPrecision}
+.kp--offer .kp-item__drawing .drawing text{fill:#000!important;fill-opacity:1;opacity:1;font-family:Arial,sans-serif;font-weight:700!important;text-rendering:optimizeLegibility}
+.kp--offer .drawing .sheet-tag text{stroke:#fff;paint-order:stroke fill;stroke-linejoin:round;letter-spacing:0}
+.kp--offer .drawing .dims text{stroke-width:.08em}
 .kp--offer .drawing :is(.glass-tag,.cell-sub,.dims text){paint-order:stroke fill;stroke:white;stroke-linejoin:round}
 .kp--offer .kp__totals{gap:2px;font-size:12px}
 .kp--offer .kp__totals td{padding:2px 0 2px 10px}

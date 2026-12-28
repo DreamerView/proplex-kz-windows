@@ -155,6 +155,7 @@ export default {
     beadDetail: Boolean,
     /** Для клиента (КП, печать): крупные размеры, без отверстий, подкладок и запоров. */
     sheet: Boolean,
+    offer: Boolean,
     assemblyTags: Map,
     clean: { type: Boolean, default: false },
     /** Крупные размеры на маленьком эскизе (документы цеха), остальное — как обычно. */
@@ -839,7 +840,7 @@ export default {
      */
     const labelK = computed(() => Math.max(1, Math.min(2.2, Math.max(g.value.width || 0, g.value.height || 0) / 1600)));
     /** Размерные линии и цифры — крупнее у больших изделий (отступы рядов растут вместе с цифрами). */
-    const dimK = computed(() => props.sheet ? Math.max(1.15,Math.max(g.value.width,g.value.height)/975) : g.value.kind === 'facade' && !props.compact && !props.bare ? Math.max(1.6,Math.min(4.6,Math.max(g.value.width,g.value.height)/4000)) : (props.clean || props.bigDims ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
+    const dimK = computed(() => props.sheet ? Math.max(1.15,Math.max(g.value.width,g.value.height)/(props.offer?680:975)) : g.value.kind === 'facade' && !props.compact && !props.bare ? Math.max(1.6,Math.min(4.6,Math.max(g.value.width,g.value.height)/4000)) : (props.clean || props.bigDims ? Math.min(2.6, Math.max(1.7, labelK.value * 1.6)) : Math.min(1.6, labelK.value)));
     const subSize = (w) => Math.min(37 * labelK.value, w / 7);
     const tagSize = (w) => Math.min(25 * labelK.value, w / 10.5);
     /** Пилястра: прямоугольник по оси импоста (ширина — лицо профиля) от рамы до рамы. */
@@ -1292,7 +1293,7 @@ export default {
     }
     // Все размеры в координатах SVG. Узким полям отводим больше строк.
     function sheetTags(c){
-      const limit=dimK.value*34;
+      const limit=dimK.value*(props.offer?33:34);
       const parts=c.parts?.length?c.parts:[{rect:c.glazing,glass:c.glass}];
       return parts.map(({rect,glass},i)=>{
         const r=rect||c.glazing, g0=glass||{};
@@ -1301,7 +1302,7 @@ export default {
         const tag=props.assemblyTags?.get(String(c.path))?.[i];
         if(tag)lines.push(tag);
         if(!i && c.sash)lines.push((c.type.startsWith('door')?'Д':'С')+c.sash.n+(c.type.startsWith('door')||c.awning?(c.type.startsWith('door_out')||c.awning?' наружу':' внутрь'):'')+(c.mosquito?' · сетка':''));
-        if(!i && c.reverse)lines.push((c.reverse.leaf||'K24')+' + '+c.reverse.sku);
+        if(!i && c.reverse && !props.offer)lines.push((c.reverse.leaf||'K24')+' + '+c.reverse.sku);
         if(c.void)lines.push('Проём');
         if(size?.w && size.h){
           if(r.w<limit*5.9&&r.h>r.w*1.28)lines.push(String(size.w),'× '+size.h);
@@ -1310,10 +1311,12 @@ export default {
         if(!c.void){
           const tempered=(g0.opts||[]).some(o=>String(o).startsWith('tempered'));
           const title=g0.slats?'Ламбри 24':g0.kind==='panel'?'Панель':g0.thickness?'СП '+g0.thickness:g0.formula;
-          if(title)lines.push(title+(tempered?' зак.':''));
+          const caption=props.offer && g0.kind!=='panel' && !g0.slats && g0.formula && String(g0.formula).length<=9 ? g0.formula : title;
+          if(caption)lines.push(caption+(tempered?' зак.':''));
+          if(props.offer && !i && c.mosquito)lines.push('Сетка');
         }
         const chars=Math.max(1,...lines.map(t=>String(t).length));
-        const fs=Math.min(limit,r.w/(chars*.65+.7),r.h/(1.35*lines.length+1));
+        const fs=Math.min(limit,r.w/(props.offer?chars*.59+.45:chars*.65+.7),r.h/(1.35*lines.length+1));
         return {lines,fs,x:r.x+r.w/2,y:r.y+r.h/2};
       });
     }

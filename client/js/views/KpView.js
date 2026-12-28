@@ -84,7 +84,7 @@ export default {
         <section v-for="(it, i) in o.items" :key="it.id" class="kp-item" :class="{ 'kp-item--big': kpBig(it) }" :style="kpBig(it) ? { '--kp-h': kpBig(it) } : null">
           <div class="kp-item__num">{{ i + 1 }}</div>
           <div class="kp-item__drawing">
-            <window-drawing v-if="it.snapshot" :geometry="it.snapshot.geometry" :compact="!showDims" :show-locks="false" clean/>
+            <window-drawing v-if="it.snapshot" :geometry="it.snapshot.geometry" :compact="!showDims" :show-locks="false" clean sheet offer/>
             <small v-if="!it.snapshot?.geometry?.item" class="muted">вид изнутри</small>
           </div>
           <div class="kp-item__info">

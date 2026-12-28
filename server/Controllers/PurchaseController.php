@@ -25,7 +25,7 @@ final class PurchaseController
         'reinf_frame' => 'Армирование (металл)', 'reinf_sash' => 'Армирование (металл)', 'reinf_mullion' => 'Армирование (металл)',
         'seal_contour' => 'Уплотнители', 'seal_glass' => 'Уплотнители',
         'kit' => 'Комплектующие и крепёж',
-        'sill' => 'Подоконники, отливы, сетки', 'drip' => 'Подоконники, отливы, сетки', 'mosquito' => 'Подоконники, отливы, сетки',
+        'sill' => 'Подоконники, отливы, сетки', 'drip' => 'Подоконники, отливы, сетки', 'flashing' => 'Подоконники, отливы, сетки', 'mosquito' => 'Подоконники, отливы, сетки',
         'mosq_profile' => 'Москитные сетки', 'mosq_kit' => 'Москитные сетки',
         'spacer' => self::IGU_CATEGORY, 'igu_key' => self::IGU_CATEGORY, 'igu_joint' => self::IGU_CATEGORY, 'igu_butyl' => self::IGU_CATEGORY,
         'igu_seal' => self::IGU_CATEGORY, 'igu_sieve' => self::IGU_CATEGORY,

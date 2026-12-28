@@ -23,7 +23,7 @@ const SECTIONS = [
     test: (r) => r.per.startsWith('sash') || ['door_leaf', 'balcony_door', 'hinge', 'hw_screw', 'lock_point'].includes(r.per) },
   { key: 'outer', title: 'Отлив, подоконник, откосы', icon: '▬', def: 'drip_m', name: 'Отлив: саморезы',
     hint: 'Саморезы с прессшайбой на отлив, крепёж подоконника и откосов.',
-    test: (r) => ['drip_m', 'sill', 'slope_m'].includes(r.per) },
+    test: (r) => ['drip_m', 'casing_m', 'sill', 'slope_m'].includes(r.per) },
   { key: 'other', title: 'Прочий крепёж изделия', icon: '◇', def: 'item', name: 'Крепёж',
     hint: 'На изделие, на метр рамы или створки, на заполнение.', test: () => true },
 ];

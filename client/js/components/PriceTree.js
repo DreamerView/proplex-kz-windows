@@ -41,7 +41,7 @@ function mapPrices(data,rules,aliases={},marks=new Map()){
       let group=k.startsWith('reinf_')?'Армирование':k==='addon'?'Доборы и соединители':
         k.startsWith('seal')?'Уплотнители':k.startsWith('mosq')?'Москитные сетки':
         mounting.has(+r.id)?'Монтаж':/^(spacer|igu_)/.test(k)?'Заполнения':
-        /^(sill|drip|slope)/.test(k)?'Подоконники и откосы':k==='kit'?'Комплектующие':
+        /^(sill|drip|flashing|slope)/.test(k)?'Подоконники и откосы':k==='kit'?'Комплектующие':
         s?'Профильные системы':label(r.category||'Комплектующие');
       const path=group==='Профильные системы'&&s?[group,s.material==='alu'?'Алюминий':'ПВХ',label(s.brand),s.name]:group==='Монтаж'?[group,'Материалы']:group==='Заполнения'?[group,'Материалы стеклопакетов']:s?[group,label(s.brand),s.name]:[group,type||'Общие'];
       add(path,'price',r.unit,[type,s?.material==='alu'&&+r.weight_kg_m>0&&+s.price_kg>0?'При нуле — расчёт по массе':''].filter(Boolean).join(' · '));

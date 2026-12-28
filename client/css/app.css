@@ -9570,3 +9570,58 @@ dialog.desk-modal.cols-modal{width:min(370px,94vw)}
   .gc-maps { grid-template-columns: minmax(0, 1fr); }
   .list__row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
 }
+/* ===== Отливы и нащельники по размерам ===== */
+.fl-svg { display: block; width: 100%; height: auto; }
+.fl-metal { fill: none; stroke: #26313d; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+.fl-face { fill: none; stroke: var(--c-primary); stroke-width: 1.4; stroke-dasharray: 5 3; }
+.fl-hot { fill: none; stroke: var(--c-primary); stroke-width: 5; stroke-linecap: round; opacity: .55; }
+.fl-t { font-size: 13px; font-weight: 700; text-anchor: middle; fill: #16202b; }
+.fl-a { font-size: 11px; text-anchor: middle; fill: #4a5563; }
+.fl-open { width: 100%; justify-content: center; white-space: normal; }
+.fl-dlg .link-btn { color: var(--c-primary); }
+.modal.fl-dlg { width: min(760px, 100%); max-height: calc(100dvh - 24px); }
+.fl-body { display: grid; gap: 12px; padding: 12px 14px; overflow-y: auto; min-height: 0; }
+.fl-body p { margin: 0; }
+.fl-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.fl-bad:not(.is-active) { border-color: var(--c-danger); }
+.fl-shapes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fl-shape { display: grid; justify-items: center; gap: 2px; padding: 8px; font: inherit; font-size: 13px; text-align: center; color: inherit; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; cursor: pointer; }
+.fl-shape:hover, .fl-shape:focus-visible { border-color: var(--c-primary); }
+.fl-shape span { width: 84px; }
+.fl-shape small { color: var(--c-muted); font-size: 11.5px; line-height: 1.25; }
+.fl-edit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.fl-pic { min-width: 0; }
+.fl-pic > div:first-child { border: 1px solid var(--c-border); border-radius: 8px; background: #fff; }
+.fl-pic__foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin-top: 4px; font-size: 12px; }
+.fl-key { display: inline-block; width: 20px; border-top: 2px dashed var(--c-primary); vertical-align: middle; }
+.fl-dot { display: inline-block; width: 11px; height: 11px; border: 1px solid #98a3af; border-radius: 50%; vertical-align: -1px; }
+.fl-t2 { width: 100%; border-collapse: collapse; }
+.fl-t2 th { padding: 2px 4px; font-size: 11.5px; font-weight: 600; text-align: center; color: var(--c-ink-3); }
+.fl-t2 tbody th { font-size: 14px; color: var(--c-text); }
+.fl-t2 td { padding: 2px 3px; text-align: center; vertical-align: middle; }
+.fl-t2 input { width: 100%; min-width: 0; height: 32px; padding: 2px 6px; text-align: center; }
+.fl-t2 input.is-bad { border-color: var(--c-danger); }
+.fl-form .fl-sum { margin-top: 6px; }
+.fl-place, .fl-len, .fl-del { grid-column: 1 / -1; }
+.fl-place { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; align-items: end; }
+.fl-place label:not(.slope-side) { display: grid; gap: 3px; min-width: 0; font-size: 12px; color: var(--c-ink-3); }
+.fl-place :is(select, input:not([type=checkbox])) { width: 100%; min-width: 0; height: 32px; padding: 2px 8px; }
+.fl-place input[type=number] { text-align: center; }
+.fl-where { display: grid; gap: 4px; grid-column: 1 / -1; font-size: 12px; color: var(--c-ink-3); }
+.fl-where .slope-side { padding: 5px 12px; font-size: 12.5px; }
+.fl-note { grid-column: 1 / -1; }
+.fl-len { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 10px; border-radius: 8px; background: var(--c-surface-2); font-size: 13px; }
+.fl-dlg .fl-del { justify-self: start; color: var(--c-danger); }
+.fl-sheet { margin: 6px 0; font-size: 11.5px; color: #111; break-inside: avoid; }
+.fl-sheet__t { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.fl-sheet__row { display: flex; flex-wrap: wrap; gap: 6px; margin: 3px 0; }
+.fl-card { width: 190px; margin: 0; padding: 4px 6px; border: 1px solid #8a939e; line-height: 1.3; overflow-wrap: anywhere; break-inside: avoid; }
+.fl-sheet .fl-face { stroke: #555; }
+@media (max-width: 640px) {
+  .fl-edit { grid-template-columns: minmax(0, 1fr); }
+  .fl-shapes, .fl-place { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fl-pic > div:first-child { max-width: 300px; margin-inline: auto; }
+  .fl-t2 input, .fl-place :is(select, input:not([type=checkbox])) { height: 38px; font-size: 16px; }
+  .fl-where .slope-side { padding: 8px 12px; }
+  .fl-card { width: calc(50% - 3px); }
+}

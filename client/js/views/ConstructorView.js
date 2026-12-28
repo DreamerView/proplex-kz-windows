@@ -123,6 +123,7 @@ export default {
       </label>`
     },
     QuickGrip, GripSummary, ExtraSeal, GripPanel:defineAsyncComponent(()=>import('../components/GripPanel.js')), TransomPanel:defineAsyncComponent(()=>import('../components/TransomPanel.js')), Manuals:defineAsyncComponent(()=>import('../components/Manuals.js')), DoraCatalog:defineAsyncComponent(()=>import('../components/DoraCatalog.js')), PriceTree:defineAsyncComponent(()=>import('../components/PriceTree.js')), ProplexViewer, MaterialPhoto, MaterialCard, SystemTrial: defineAsyncComponent(() => import('../components/SystemTrial.js')), MaterialOrder: defineAsyncComponent(() => import('../components/MaterialOrder.js')), SketchImport: defineAsyncComponent(() => import('../components/SketchImport.js')), DoroCheck: defineAsyncComponent(() => import('../components/DoroCheck.js')), WindowDrawing, ProductTurn, PhotoView, SashAssembly, GlassCutMini, FillSelect, JointIcon, TplIcon, ClientPicker, HardwareChoice,
+      FlashingDesk:defineAsyncComponent(()=>import('../components/FlashingDesk.js')),
       FittingDesk:defineAsyncComponent(()=>import('../components/FittingDesk.js')),
       EngineeringDesk:defineAsyncComponent(()=>import('../components/EngineeringDesk.js')), CutBar, Ico },
   template: `
@@ -474,6 +475,8 @@ export default {
               <select v-model.number="c.extras.sill_depth"><option :value="0">нет</option><option v-for="d in [150,200,250,300,350,400,450,500,600]" :key="d" :value="d">{{ d }} мм</option></select></label>
             <label class="kv__row"><span>Отлив</span>
               <select v-model.number="c.extras.drip_depth"><option :value="0">нет</option><option v-for="d in [100,150,200,250,300]" :key="d" :value="d">{{ d }} мм</option></select></label>
+            <div class="kv__row"><span>По размерам</span>
+              <button type="button" class="btn btn--sm btn--ghost fl-open" title="Отливы и нащельники со сторонами A, B, C и углами" @click="flashDlg = true">{{ flashShort || '+ отлив, нащельник' }}</button></div>
             <!-- Откосы: панель + стартовый профиль у рамы + F-профиль по краю + утеплитель; длина — по сторонам изделия с доборами -->
             <label class="kv__row" title="Ширина откоса — от рамы до угла стены"><span>Откосы</span>
               <select :value="c.extras.slope_depth || 0" @change="c.extras.slope_depth = +$event.target.value"><option :value="0">нет</option><option v-for="d in [150,200,250,300,350,400,450,500,600]" :key="d" :value="d">{{ d }} мм</option></select></label>
@@ -2514,6 +2517,8 @@ export default {
           </div>
         </div>
         <!-- Раскладка стеклопакета / фальш-переплёт: вид и цвет, узор, количество, выравнивание по изделию -->
+        <flashing-desk v-if="flashDlg" :items="c.extras.flashings || []" :geometry="result?.geometry" :materials="catalog.flashings || []" :units="addonUnits"
+          :color="flashColor" :depth="+c.extras.drip_depth || 0" :locked="orderLocked" @close="flashDlg = false" @apply="applyFlashings"/>
         <div v-if="barsDlg" class="modal-back" @click.self="barsDlg = null" @keydown.esc="barsDlg = null">
           <div class="modal bars-dlg" role="dialog" aria-modal="true" aria-label="Раскладка">
             <div class="modal__head"><b>Раскладка {{ barsDlg.whole ? 'стеклопакета' : barsDlg.all ? '— все стёкла изделия' : '— выбранные стёкла (' + targets.length + ')' }}</b>
@@ -4315,7 +4320,7 @@ export default {
         ...fresh,
         ...pick(keep, ['glass_id', 'hardware_id', 'door_hardware_id', 'hw_params', 'color_out_id', 'color_in_id', 'coat', 'hw_color', 'markup_pct', 'markup_glass_pct', 'markup_assembly_pct', 'markup_install_pct', 'quantity', 'size_mode', 'opening', 'addons', 'acc']),
         ...(sameKind ? { system_id: keep.system_id, reinf: keep.reinf || {} } : {}),
-        extras: { ...fresh.extras, ...pick(keep.extras, ['sill_depth', 'drip_depth', 'install', 'slope_depth', 'slope_id', 'slope_sides', 'slope_insul', 'holes']) },
+        extras: { ...fresh.extras, ...(keep.extras?.flashings?.length ? { flashings: keep.extras.flashings.filter((f) => !f.unit) } : {}), ...pick(keep.extras, ['sill_depth', 'drip_depth', 'install', 'slope_depth', 'slope_id', 'slope_sides', 'slope_insul', 'holes']) },
       };
       // Доборы отдельных блоков к новой схеме не относятся
       if (c.value.addons?.length) c.value.addons = c.value.addons.filter((a) => a.unit == null);
@@ -4343,11 +4348,26 @@ export default {
       parts.push('арм. ' + th.join('/'));
       return parts.join(' · ');
     });
+    // ----- Отливы и нащельники по размерам -----
+    const flashDlg = ref(false);
+    const flashShort = computed(() => {
+      const l = c.value?.extras?.flashings || [], n = (k) => l.filter((f) => f.kind === k).length;
+      return [n('drip') && 'отлив' + (n('drip') > 1 ? ' × ' + n('drip') : ''), n('casing') && 'нащельник' + (n('casing') > 1 ? ' × ' + n('casing') : '')].filter(Boolean).join(', ');
+    });
+    const flashColor = computed(() => { const l = accList('drip'); return l.find((a) => +a.id === +c.value?.acc?.drip) || l.find((a) => +a.is_default) || null; });
+    function applyFlashings(list, drip) {
+      flashDlg.value = false;
+      if (orderLocked.value) return;
+      if (list.length) c.value.extras.flashings = list;
+      else delete c.value.extras.flashings;
+      if (drip) c.value.extras.drip_depth = 0; // отлив по размерам вместо обычного — не считать дважды
+    }
     const extrasSummary = computed(() => {
       const e = c.value?.extras || {};
       const p = [];
       if (e.sill_depth) p.push('подок. ' + e.sill_depth);
       if (e.drip_depth) p.push('отлив ' + e.drip_depth);
+      if (flashShort.value) p.push(flashShort.value + ' по размерам');
       if (e.slope_depth) p.push('откосы ' + e.slope_depth);
       if (e.mosquito_all) p.push('сетки');
       return p.join(' · ') || 'нет';
@@ -4357,6 +4377,7 @@ export default {
       const e = c.value?.extras || {};
       if (e.sill_depth || e.slope_depth) return (e.sill_depth || '—') + ' / ' + (e.slope_depth || '—');
       if (e.drip_depth) return 'отлив ' + e.drip_depth;
+      if (flashShort.value) return flashShort.value;
       return e.mosquito_all ? 'сетки' : 'нет';
     });
     /** Армирование в списке: «1,5 мм · 81804207-15». */
@@ -6871,7 +6892,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       togglePilaster(row, true);
     }
     const addonsCount = computed(() => (c.value?.addons?.length || 0) + mullionList.value.filter((m) => m.pil).length);
-    const extrasCount = computed(() => { const e = c.value?.extras || {}; return [e.sill_depth, e.drip_depth, e.slope_depth, e.mosquito_all].filter(Boolean).length; });
+    const extrasCount = computed(() => { const e = c.value?.extras || {}; return [e.sill_depth, e.drip_depth, e.flashings?.length, e.slope_depth, e.mosquito_all].filter(Boolean).length; });
     const holeCount = computed(() => (c.value?.extras?.holes ? (result.value?.geometry?.holes || []).length : 0));
     function toggleHoles() {
       if (!c.value) return;
@@ -10233,7 +10254,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       longLabels, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, blockGroups, licensedOnly, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, doorSheets, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
-      addonArt, steelOn, reinfOptions, doorReinf, windChange, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
+      flashDlg, flashShort, flashColor, applyFlashings, addonArt, steelOn, reinfOptions, doorReinf, windChange, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitOpening, kitsFor, setAluHw, doorPartCats, setDoorPart,
       dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,resetFailedLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,navigateFacade,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, sectionInfo, sectionDetails, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,

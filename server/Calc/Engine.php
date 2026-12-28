@@ -281,7 +281,7 @@ final class Engine
     private array $count = [
         'item' => 1, 'sash' => 0, 'sash_window' => 0, 'sash_turn' => 0, 'sash_tilt_turn' => 0, 'sash_tilt' => 0, 'sash_slide' => 0, 'door_leaf' => 0,
         'balcony_door' => 0, 'shtulp' => 0, 'fixed' => 0, 'glass' => 0, 'panel' => 0, 'mullion' => 0,
-        'frame_m' => 0.0, 'sash_m' => 0.0, 'glass_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0, 'door_seal_m' => 0.0,
+        'frame_m' => 0.0, 'sash_m' => 0.0, 'glass_m' => 0.0, 'area_m2' => 0.0, 'sill' => 0, 'drip_m' => 0.0, 'addon_m' => 0.0, 'slope_m' => 0.0, 'casing_m' => 0.0, 'door_seal_m' => 0.0,
         'joint_corner_frame' => 0, 'joint_corner_sash' => 0, 'joint_corner_sash_in' => 0, 'joint_corner_sash_out' => 0, 'joint_t_mech' => 0, 'joint_t_conn' => 0, 'joint_cross_conn' => 0, 'joint_t_weld' => 0,
         'joint_cross' => 0, 'joint_threshold' => 0, 'joint_sash_mullion' => 0, 'hinge' => 0, 'hw_screw' => 0, 'lock_point' => 0,
         'handle_out' => 0,
@@ -689,9 +689,10 @@ final class Engine
                 'panel_lam' => ['out' => $this->panelSide('out') && $this->film('out'), 'in' => $this->panelSide('in') && $this->film('in')],
                 // Плёнка по сторонам: у неламинированных доборов и соединителей в 3D — цвет самого профиля на этой стороне
                 'film' => ['out' => $this->film('out'), 'in' => $this->film('in')],
-                'sill' => !empty($c['extras']['sill_depth']), 'drip' => !empty($c['extras']['drip_depth']),
+                'sill' => !empty($c['extras']['sill_depth']), 'drip' => !empty($c['extras']['drip_depth']) || $this->flashDrip > 0,
+                ...($this->flashingOut ? ['flashings' => $this->flashingOut] : []),
                 'unit_sills' => $this->unitSills,
-                'sill_depth' => (int)($c['extras']['sill_depth'] ?? 0), 'drip_depth' => (int)($c['extras']['drip_depth'] ?? 0),
+                'sill_depth' => (int)($c['extras']['sill_depth'] ?? 0), 'drip_depth' => (int)($c['extras']['drip_depth'] ?? 0) ?: $this->flashDrip,
                 'slope_depth' => (int)($c['extras']['slope_depth'] ?? 0), 'slope_sides' => (array)($c['extras']['slope_sides'] ?? ['left', 'right', 'top']), 'sill_overhang' => (float)($this->set['sill_overhang'] ?? 50),
             ] + $this->geo,
             'bom' => $bom,
@@ -5017,6 +5018,75 @@ final class Engine
             }
             $this->unitSills[] = ['x' => $f['x'], 'y' => $f['y'], 'w' => $f['w'], 'h' => $f['h'], 'sill_depth' => (int)($us['sill_depth'] ?? 0), 'drip_depth' => (int)($us['drip_depth'] ?? 0), 'unit' => (string)$us['unit']];
         }
+        if (!empty($e['flashings']) && is_array($e['flashings'])) $this->flashings($e['flashings'], $W, $H);
+    }
+
+    /** Отливы и нащельники по размерам — для чертежа и бланка цеха; самая широкая сторона отлива всего изделия, мм. */
+    private array $flashingOut = [];
+    private int $flashDrip = 0;
+
+    /**
+     * Отливы и нащельники по размерам (extras.flashings): металл — развёртка × длина, м²; гибка — метры линий гиба.
+     * Длина — своя или по стороне изделия (блока) с доборами плюс припуск.
+     */
+    private function flashings(array $list, float $W, float $H): void
+    {
+        if (count($list) > Flashing::MAX_ITEMS) $this->warnOnce('Отливов и нащельников по размерам больше ' . Flashing::MAX_ITEMS . ': лишние не посчитаны.');
+        $bend = 0.0;
+        foreach (array_slice(array_values($list), 0, Flashing::MAX_ITEMS) as $i => $raw) {
+            $f = Flashing::read($raw);
+            if (!$f) {
+                $this->warnOnce('Отлив или нащельник № ' . ($i + 1) . ' не посчитан: проверьте размеры сторон, углы и длину.');
+                continue;
+            }
+            $name = Flashing::NAMES[$f['kind']];
+            $o = $this->outerSize((int)round($W), (int)round($H));
+            $box = ['w' => (float)$o['w'], 'h' => (float)$o['h']];
+            $label = '';
+            $u = null;
+            if ($f['unit'] !== null) {
+                $u = $this->unitFrame($f['unit']);
+                if (!$u) {
+                    $this->warnOnce("$name по размерам: блок не найден — деталь не посчитана.");
+                    continue;
+                }
+                $box = ['w' => $u['w'] + $this->addonSize('left', $f['unit']) + $this->addonSize('right', $f['unit']),
+                    'h' => $u['h'] + $this->addonSize('top', $f['unit']) + $this->addonSize('bottom', $f['unit'])];
+                $label = 'блок ' . ((int)$u['n'] + 1);
+            }
+            if ($f['len'] <= 0 && !empty($this->geo['shape']) && array_diff($f['where'], ['bottom'])) {
+                $this->warnOnce("$name по размерам: изделие фигурное, длина взята по габариту. Проверьте её или впишите свою.");
+            }
+            $art = $f['article_id'] ? $this->catalog->article($f['article_id']) : null;
+            if (!$art || $art['role'] !== 'flashing') $art = $this->catalog->generalArticle('flashing');
+            if (!$art) {
+                $this->warnOnce("$name по размерам: в справочнике нет металла (роль «Отлив и нащельник по размерам») — в цене его нет.");
+            }
+            $pieces = Flashing::pieces($f, $box['w'], $box['h']);
+            $m = 0.0;
+            foreach ($pieces as $p) {
+                $run = $p['len'] * $p['qty'] / 1000;
+                $m += $run;
+                $where = implode(', ', array_map(static fn($s) => Flashing::SIDES[$s], $p['where']));
+                $this->add($art, ($art['unit'] ?? 'м²') === 'м' ? $run : $run * $f['flat'] / 1000,
+                    '— ' . mb_strtolower($name) . ($label ? ", $label" : '') . ($where ? ", $where" : '') . ': ' . Flashing::text($f)
+                    . ', развёртка ' . Flashing::mm($f['flat']) . ' мм, L=' . Flashing::mm($p['len']) . ($p['qty'] > 1 ? " × {$p['qty']}" : ''));
+            }
+            $bend += $m * (count($f['sides']) - 1);
+            $this->count[$f['kind'] === 'drip' ? 'drip_m' : 'casing_m'] += $m;
+            if ($f['kind'] === 'drip') {
+                $wide = (int)round(max(array_column($f['sides'], 'l')));
+                if ($u) $this->unitSills[] = ['x' => $u['x'], 'y' => $u['y'], 'w' => $u['w'], 'h' => $u['h'], 'sill_depth' => 0, 'drip_depth' => $wide, 'unit' => $f['unit']];
+                elseif (in_array('bottom', $f['where'], true)) $this->flashDrip = max($this->flashDrip, $wide);
+            }
+            $this->flashingOut[] = ['name' => $name, 'label' => $label, 'kind' => $f['kind'], 'shape' => $f['shape'], 'sides' => $f['sides'], 'flat' => $f['flat'], 'face' => $f['face'],
+                'pieces' => $pieces, 'm2' => round($m * $f['flat'] / 1000, 4), 'material' => (string)($art['name'] ?? ''), 'sku' => (string)($art['sku'] ?? ''),
+                'color' => (string)($this->acc['drip']['name'] ?? ''), 'note' => $f['note'], 'unit' => $f['unit']];
+        }
+        if ($bend > 0 && (float)($this->set['flashing_bend_m'] ?? 0) > 0) {
+            $this->line('lab_flash', 'Работа: сборка', '', 'Гибка отливов и нащельников, по линиям гиба', 'м', (float)$this->set['flashing_bend_m'], $bend, $bend, 61);
+            $this->to('lab_flash', 'settings', 'flashing_bend_m', 'value');
+        }
     }
 
     /**
@@ -5874,11 +5944,11 @@ final class Engine
             'hinge_cover' => $this->count['sash_window'],
             'seal' => $sealM,
             'sill' => $this->sillM2,
-            'drip' => $this->count['drip_m'],
+            'drip' => $this->count['drip_m'] + $this->count['casing_m'], // нащельники — тем же металлом и цветом, что отлив
             'mosquito' => $this->count['mosq'] ?? 0,
             'slope' => $this->slopeM2,
         ];
-        $names = ['handle' => 'ручки', 'handle_out' => 'ручки снаружи', 'hinge_cover' => 'накладки на петли', 'seal' => 'уплотнитель', 'sill' => 'подоконник', 'drip' => 'отлив', 'mosquito' => 'москитные сетки', 'slope' => 'откосы'];
+        $names = ['handle' => 'ручки', 'handle_out' => 'ручки снаружи', 'hinge_cover' => 'накладки на петли', 'seal' => 'уплотнитель', 'sill' => 'подоконник', 'drip' => $this->count['casing_m'] > 0 ? ($this->count['drip_m'] > 0 ? 'отлив и нащельники' : 'нащельники') : 'отлив', 'mosquito' => 'москитные сетки', 'slope' => 'откосы'];
         $units = ['handle' => 'шт', 'handle_out' => 'шт', 'hinge_cover' => 'компл', 'seal' => 'м', 'sill' => 'м²', 'drip' => 'м', 'mosquito' => 'шт', 'slope' => 'м²'];
         foreach ($this->acc as $el => $a) {
             if (!$a || $a['is_default'] || (float)$a['price_add'] <= 0 || $qty[$el] <= 0) continue;
@@ -6488,7 +6558,7 @@ final class Engine
         return match (true) {
             str_starts_with($r['per'], 'joint_'), str_starts_with($r['per'], 'bar_') => ['Соединения и крепёж', 35],
             str_starts_with($r['per'], 'sash'), in_array($r['per'], ['door_leaf', 'balcony_door', 'hinge'], true) => ['Фурнитура: крепёж и аксессуары', 45],
-            in_array($r['per'], ['sill', 'drip_m', 'addon_m'], true) => ['Доп. элементы', 56],
+            in_array($r['per'], ['sill', 'drip_m', 'casing_m', 'addon_m'], true) => ['Доп. элементы', 56],
             $r['per'] === 'slope_m' => ['Откосы', 58],
             default => ['Комплектующие и расходники', 46],
         };
@@ -6517,7 +6587,7 @@ final class Engine
             // Алюминий: общие правила (без системы) писались под ПВХ — саморезы армирования, соединитель импоста, заглушки.
             // У алюминиевой системы действуют её собственные правила; из общих — только монтаж, подоконник, отлив, откосы и крепёж фурнитуры
             if (($this->sys['material'] ?? 'pvc') === 'alu' && $r['system_id'] === null && $r['cond'] !== 'install'
-                && !in_array($r['per'], ['sill', 'drip_m', 'slope_m', 'hw_screw'], true)) continue;
+                && !in_array($r['per'], ['sill', 'drip_m', 'casing_m', 'slope_m', 'hw_screw'], true)) continue;
             // Крепёж и слои шва из окна «Монтаж» — считаются там (тип стены, выбранный слой), правило не дублирует
             if ($r['cond'] === 'install' && $this->mount && in_array((int)$r['article_id'], $this->mount['managed'], true)) continue;
             if (str_starts_with($r['per'], 'bar_')) {
@@ -6659,6 +6729,10 @@ final class Engine
             $this->line('lab_drip', $g, '', 'Монтаж отлива', 'м', (float)$set['install_drip_m'], $this->count['drip_m'], $this->count['drip_m'], 66);
             $this->to('lab_drip', 'settings', 'install_drip_m', 'value');
         }
+        if ($this->count['casing_m'] > 0 && (float)($set['install_casing_m'] ?? 0) > 0) {
+            $this->line('lab_casing', $g, '', 'Монтаж нащельников', 'м', (float)$set['install_casing_m'], $this->count['casing_m'], $this->count['casing_m'], 66);
+            $this->to('lab_casing', 'settings', 'install_casing_m', 'value');
+        }
         if ($this->count['slope_m'] > 0 && (float)($set['install_slope_m'] ?? 0) > 0) {
             $this->line('lab_slope', $g, '', 'Монтаж откосов', 'м', (float)$set['install_slope_m'], $this->count['slope_m'], $this->count['slope_m'], 67);
             $this->to('lab_slope', 'settings', 'install_slope_m', 'value');
@@ -6789,6 +6863,7 @@ final class Engine
         if ($this->count['balcony_door']) $extras[] = 'балконная защёлка';
         if (!empty($e['sill_depth'])) $extras[] = "подоконник {$e['sill_depth']} мм";
         if (!empty($e['drip_depth'])) $extras[] = "отлив {$e['drip_depth']} мм";
+        foreach ($this->flashingOut as $f) $extras[] = mb_strtolower($f['name']) . ($f['label'] ? " ({$f['label']})" : '') . ' ' . implode('×', array_map(static fn($s) => Flashing::mm($s['l']), $f['sides'])) . ' мм';
         if (!empty($e['slope_depth'])) $extras[] = "откосы {$e['slope_depth']} мм";
         if ($this->hasMosquito) $extras[] = 'москитная сетка' . ($this->mosqNames ? ': ' . implode('; ', array_unique($this->mosqNames)) . (count($this->mosqNames) > 1 ? ' × ' . count($this->mosqNames) : '') : '');
         if (!empty($e['install'])) $extras[] = 'монтаж' . ($this->mount ? $this->mountDesc() : '');
@@ -6831,7 +6906,7 @@ final class Engine
         'sash_out' => ['Профиль', 11], 'fac_press' => ['Профиль', 15], 'fac_cap' => ['Профиль', 15],
         'reinf_frame' => ['Армирование', 20], 'reinf_sash' => ['Армирование', 21], 'reinf_mullion' => ['Армирование', 22],
         'seal_contour' => ['Уплотнитель', 25], 'seal_glass' => ['Уплотнитель', 26],
-        'sill' => ['Доп. элементы', 55], 'drip' => ['Доп. элементы', 56], 'mosquito' => ['Доп. элементы', 57],
+        'sill' => ['Доп. элементы', 55], 'drip' => ['Доп. элементы', 56], 'flashing' => ['Доп. элементы', 56], 'mosquito' => ['Доп. элементы', 57],
         'slope' => ['Откосы', 58], 'slope_start' => ['Откосы', 58], 'slope_f' => ['Откосы', 58], 'slope_insul' => ['Откосы', 58],
         'mosq_profile' => ['Москитные сетки', 57], 'mosq_kit' => ['Москитные сетки', 57],
     ];

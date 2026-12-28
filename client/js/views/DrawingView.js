@@ -5,6 +5,7 @@ import { ref, computed, onMounted } from 'vue';
 import { api } from '../api.js';
 import { date } from '../format.js';
 import WindowDrawing from '../components/WindowDrawing.js';
+import FlashingSheet from '../components/FlashingSheet.js';
 import { SASH_TYPES } from '../construction.js';
 
 /** Сечения алюминиевых профилей из каталога поставщика: client/img/profile/alu/<артикул>.png (index.json — у каких есть рисунок). */
@@ -20,7 +21,7 @@ const ALU_T_DIR = new URL('../../img/profile/alu-t/', import.meta.url).href;
  */
 export default {
   name: 'DrawingView',
-  components: { WindowDrawing },
+  components: { WindowDrawing, FlashingSheet },
   template: `
     <p v-if="error" class="alert alert--error">{{ error }}</p>
     <template v-else-if="d">
@@ -120,6 +121,7 @@ export default {
               <th>Масса заполнений</th><td>{{ it.glass_kg ? '≈ ' + kg(it.glass_kg) + ' кг' : '—' }}</td></tr>
             <tr v-if="it.hardware.length"><th>Фурнитура</th><td colspan="3">{{ it.hardware.join('; ') }}</td></tr>
           </table>
+          <flashing-sheet :items="it.geometry?.flashings" :qty="+it.quantity || 1" client/>
           <table v-if="table && rows(it).length" class="dwg__cells">
             <thead><tr><th>№</th><th>Часть</th><th>Проём, мм</th><th>Створка, мм</th><th>Заполнение</th><th>Размер заполнения, мм</th><th>Масса, кг</th></tr></thead>
             <tbody><tr v-for="r in rows(it)" :key="r.n"><td>{{ r.n }}</td><td>{{ r.type }}</td><td>{{ r.cell }}</td><td>{{ r.sash }}</td><td>{{ r.glass }}</td><td>{{ r.gsize }}</td><td>{{ r.kg }}</td></tr></tbody>

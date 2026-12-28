@@ -37,7 +37,7 @@ const ICONS = {
 };
 /** Подоконники, отливы, откосы: роли и номер на рисунке узла. */
 const SILL_ROLES = [
-  { v: 'sill', t: 'Подоконник', n: 1, unit: 'м²' }, { v: 'drip', t: 'Отлив', n: 2, unit: 'м' },
+  { v: 'sill', t: 'Подоконник', n: 1, unit: 'м²' }, { v: 'drip', t: 'Отлив', n: 2, unit: 'м' }, { v: 'flashing', t: 'Отлив и нащельник по размерам: металл', n: null, unit: 'м²' },
   { v: 'slope', t: 'Откос: панель', n: 3, unit: 'м²' }, { v: 'slope_start', t: 'Откос: стартовый профиль', n: 4, unit: 'м' },
   { v: 'slope_f', t: 'Откос: F-профиль', n: 5, unit: 'м' }, { v: 'slope_insul', t: 'Откос: утеплитель', n: 6, unit: 'м²' },
 ];
@@ -441,12 +441,13 @@ export default {
             <figcaption>Подоконник и отлив — разрез по низу окна</figcaption>
           </figure>
           <ol class="sill-leg">
-            <li v-for="r in SILL_ROLES" :key="r.v"><span class="cat-num">{{ r.n }}</span><span><b>{{ r.t }}</b>
+            <li v-for="r in SILL_ROLES" :key="r.v"><span class="cat-num">{{ r.n || '—' }}</span><span><b>{{ r.t }}</b>
               <small>{{ sillPrice(r.v) }}</small></span></li>
           </ol>
         </div>
         <details class="fold cat-how"><summary>Как считается</summary>
-          <p><b>Подоконник</b> — длина × глубина, м² (+ отход); <b>отлив</b> — по длине, м. Глубину выбирают в конструкторе («Подоконник, отлив, откосы»).
+          <p><b>Подоконник</b> — длина × глубина, м² (+ отход); <b>отлив</b> — по длине, м;
+            <b>отлив и нащельник по размерам</b> — развёртка (сумма сторон) × длина, м². Глубину выбирают в конструкторе («Подоконник, отлив, откосы»).
             <b>Откосы</b> — по сторонам (слева, справа, сверху): панель = длина сторон × глубина откоса, м²; стартовый профиль — у рамы по длине сторон;
             F-профиль — по наружному краю (у верхних углов длиннее на глубину откоса); утеплитель — под панель, м².
             Работа «Монтаж откосов» — за погонный метр, в <router-link to="/rules/labor">«Правилах → Работы и монтаж»</router-link>.
@@ -1238,7 +1239,7 @@ export default {
       { v: 'sill', t: 'Подоконник', per: 'за м²' }, { v: 'drip', t: 'Отлив', per: 'за п.м.' }, { v: 'slope', t: 'Откосы', per: 'за м² панели' }, { v: 'mosquito', t: 'Москитная сетка', per: 'за м²' }];
     const accPalette = computed(() => ACC_EL.map((g) => ({ ...g, list: accList.value.filter((c) => c.element === g.v).sort((a, b) => (b.is_default - a.is_default) || (a.sort - b.sort)) })));
     // ----- Подоконники, отливы, откосы -----
-    const sillNo = (role) => SILL_ROLES.find((r) => r.v === role)?.n || 9;
+    const sillNo = (role) => SILL_ROLES.find((r) => r.v === role)?.n || (role === 'flashing' ? 2.5 : 9);
     const sillSort = (a, b) => sillNo(a.role) - sillNo(b.role) || String(a.sku).localeCompare(String(b.sku), 'ru');
     const sillPrice = (role) => {
       const l = lookups.articles.filter((a) => a.role === role && a.active != 0);
@@ -1247,7 +1248,7 @@ export default {
       return l.length === 1 ? money(l[0].price) + ' за ' + (l[0].unit || u) : l.length + ' вида, от ' + money(Math.min(...l.map((a) => +a.price))) + ' за ' + u;
     };
     const sillCols = [
-      { f: '_n', label: '№', type: 'render', w: 40, render: (a) => '<span class="cat-num">' + sillNo(a.role) + '</span>', title: () => 'Номер на рисунке узла' },
+      { f: '_n', label: '№', type: 'render', w: 40, render: (a) => '<span class="cat-num">' + (a.role === 'flashing' ? '—' : sillNo(a.role)) + '</span>', title: () => 'Номер на рисунке узла' },
       { f: 'role', label: 'Что это', type: 'select', w: 200, options: SILL_ROLES.map((r) => ({ v: r.v, t: r.t })) },
       { f: 'sku', label: 'Артикул', type: 'text', w: 100 }, { f: 'name', label: 'Наименование', type: 'text', w: 280 },
       { f: 'unit', label: 'Ед.', type: 'text', w: 50 }, { f: 'price', label: 'Цена', type: 'num', w: 85 },

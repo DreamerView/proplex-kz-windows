@@ -3,6 +3,7 @@ import { num, date } from '../format.js';
 import { cartRanges } from '../productionCarts.js';
 import WindowDrawing from './WindowDrawing.js';
 import Barcode from './Barcode.js';
+import FlashingSheet from './FlashingSheet.js';
 import {shopFills,shopPages,markSheets,partGroups,assemblySheet,hasInstanceCodes} from '../workshop.js';
 import { blankRows, deg, rfCode } from '../jobBlank.js';
 
@@ -15,7 +16,7 @@ import { blankRows, deg, rfCode } from '../jobBlank.js';
 const KIND = { window: 'Окно', door: 'Дверь', facade: 'Витраж', partition: 'Перегородка' };
 export default {
   name: 'JobBlank',
-  components: { WindowDrawing, Barcode },
+  components: { WindowDrawing, Barcode, FlashingSheet },
   props: {
     job: { type: Object, required: true },
     sheets: { type: Object, required: true },
@@ -186,6 +187,8 @@ export default {
             </table>
           </div>
         </div>
+
+        <flashing-sheet :items="s.p.geometry?.flashings" :qty="+s.qty || 1"/>
 
         <footer class="jb__foot">
           <span>Общее количество изделий: <b>{{ total.qty }}</b></span>

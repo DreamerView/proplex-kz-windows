@@ -700,6 +700,8 @@ final class Catalog
             'install_services' => $pick($this->installServices(), ['id', 'name', 'unit', 'price', 'per', 'qty', 'note']),
             // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
             'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
+            // Металл для отливов и нащельников по размерам
+            'flashings' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'flashing' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name']),
             'addon_series' => self::SERIES,
             'addons' => $pick($addons, ['metal', 'id', 'sku', 'name', 'addon_size', 'conn_kind', 'conn_face_in', 'conn_face_out', 'conn_depth_diff', 'conn_width', 'conn_engage', 'conn_axis', 'conn_axis_out', 'conn_axis_in', 'fit_brand', 'fit_depth', 'system_id']),
             // Профили рамы и импоста алюминиевых систем, где их больше одного: точечная замена у элемента (правая кнопка в конструкторе)

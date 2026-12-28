@@ -1,3 +1,4 @@
+import {pieceKey,pieceType} from './productionCarts.js';
 // Keys are the existing shop document identifiers. Empty/forbidden tabs stay excluded.
 export const stations=[
  ['Распил',['blank','cut']],['Сборка',['blank','weld','hw']],['Остекление',['blank','glass']],
@@ -40,4 +41,36 @@ export function shopPages(list,separate){
    return p.instances.map((mark,k)=>({...s,key:p.mark+'#'+(k+1),qty:1,
      code:'W'+p.item_id+'-'+(k+1),instance:mark,index:k+1}));
  });
+}
+
+// Part numbers always refer to the original sheet order, before sorting or filtering.
+export const partCode=(prefix,job,item,instance,index)=>[prefix+job,item,instance,index+1].join('-').replace(/[^\x20-\x7e]/g,'');
+export const partGroups={profile:'Профиль',reinf:'Армирование',bead:'Штапик',mosq:'Сетки',glass:'Заполнение'};
+export function markSheets(products,job,plan,kind='',only=''){
+  const pages=[];
+  const valid=id=>/^[1-9]\d*$/.test(String(id));
+  for(const p of products){
+    if(only && p.mark!==only)continue;
+    const ready=valid(job)&&valid(p.item_id)&&Array.isArray(p.instances)&&p.instances.length===+p.qty&&p.instances.length>0&&p.instances.every(x=>x!=null&&String(x).trim())&&new Set(p.instances.map(String)).size===p.instances.length;
+    const parts=[];
+    for(const [i,b] of (p.bars||[]).entries()){
+      const group=pieceType(b)||'mosq';
+      if(kind&&group!==kind)continue;
+      const ends=String(b.angle??'').split('/').map(a=>!a?'—':a==='V'?a:a+'°');
+      parts.push({i,prefix:'P',group,sku:b.sku,label:b.label||b.name,size:b.len,angle:ends.join(' / '),rf:b.rf});
+    }
+    if(!kind||kind==='glass')for(const [i,f] of (p.fills||[]).entries()){
+      const cell=f.cell!=null&&String(f.cell)!==''?String(f.cell)+(f.part?'.'+f.part:''):'';
+      parts.push({i,prefix:'G',group:'glass',sku:f.sku,label:shopFills([f])[0].t,size:f.w+' × '+f.h,cell});
+    }
+    if(!parts.length)continue;
+    for(const [k,mark] of (ready?p.instances:[p.mark]).entries()){
+      const rows=parts.map(row=>({...row,
+        code:ready?partCode(row.prefix,job,p.item_id,k+1,row.i):'',
+        cart:ready&&row.prefix==='P'?plan?.byPiece?.get(pieceKey(mark,row.i))?.address:''
+      }));
+      pages.push({p,mark,rows,ready,qty:ready?1:+p.qty,code:ready?'W'+p.item_id+'-'+(k+1):''});
+    }
+  }
+  return pages;
 }

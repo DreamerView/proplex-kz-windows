@@ -1,6 +1,6 @@
 import { ref, computed, inject, nextTick, onUnmounted, watch } from 'vue';
 import { api } from '../api.js';
-import {checkCode,codeOf,scannerSample} from '../workshop.js';
+import {checkCode,codeOf,scannerSample,partCode} from '../workshop.js';
 import Barcode from './Barcode.js';
 import { pieceKey } from '../productionCarts.js';
 
@@ -276,7 +276,7 @@ export default {
           info: [p.description?.glass, (p.sashes || []).length ? p.sashes.map((s) => s.label).join(', ') : ''].filter(Boolean).join(' · '),
           no: x.cut ? x.cut.seq : '', cut: x.cut ? `${x.cut.whip === 'ост.' ? 'из остатка' : (x.cut.pair ? 'хлысты ' : 'хлыст ') + x.cut.whip} · ${x.cut.seq} из ${x.cut.of}` : '',
           reinf: x.reinf ? `арм.: ${x.reinf.sku}` : '',
-          code: ascii(`P${jobId.value}-${p.item_id}-${x.k}-${x.bi + 1}`),
+          code: partCode('P',jobId.value,p.item_id,x.k,x.bi),
         };
       }));
 
@@ -289,7 +289,7 @@ export default {
           mark: shortMark(inst), cell: f.cell ? 'ячейка ' + f.cell + (f.part ? '.' + f.part : '') : '', client: p.client || '', address: p.address || '',
           no: `${i + 1}/${p.fills.length}`, size: `${mm(f.w)} × ${mm(f.h)}`, formula: f.formula + (f.thickness ? ` · ${f.thickness} мм` : ''),
           name: f.name || '', opts: f.opts || [], area: fmt(f.area, 2), kg: fmt(glassKg(f), 1), panel: f.kind === 'panel',
-          code: ascii(`G${jobId.value}-${p.item_id}-${k + 1}-${i + 1}`),
+          code: partCode('G',jobId.value,p.item_id,k+1,i),
         });
       })));
       return out;

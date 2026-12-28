@@ -34,3 +34,28 @@ assert.equal(shopPages(group,false)[0].code,'');
 group[0].p.instances=[];
 assert.equal(shopPages(group,true)[0].qty,3);
 console.log('Instance labels and distinct glass options OK');
+
+import {markSheets,partCode} from '../client/js/workshop.js';
+import {makeCartPlan} from '../client/js/productionCarts.js';
+const p={mark:'8/2',item_id:27,qty:2,instances:['8/2a','8/2b'],
+  bars:[{role:'frame',sku:'A',len:900,angle:'90/45'},{role:'reinf_frame',sku:'R',len:830,angle:90},
+   {role:'frame',sku:'A',len:900,angle:'45/90'},{role:'bead',sku:'B',len:600,angle:45}],
+  fills:[fill,{...fill,cell:2,part:3}]};
+const plan=makeCartPlan([p]);
+const sheets=markSheets([p],8,plan);
+assert.equal(sheets.length,2);
+assert.equal(sheets[1].code,'W27-2');
+assert.equal(sheets[1].rows[2].angle,'45° / 90°');
+assert.equal(sheets[0].rows[1].cart,'А01-01');
+assert.equal(sheets[1].rows[5].cell,'2.3');
+const codes=sheets.flatMap(x=>x.rows.map(r=>r.code));
+assert.equal(new Set(codes).size,12);
+assert.equal(codes[11],'G8-27-2-2');
+assert.equal(markSheets([p],8,plan,'profile')[1].rows[1].code,'P8-27-2-3');
+assert.equal(markSheets([p],8,plan,'glass')[0].rows[1].code,'G8-27-1-2');
+assert.equal(markSheets([p],8,plan,'bead','9/1').length,0);
+const fallback=markSheets([{...p,instances:[]}],8,plan);
+assert.equal(fallback.length,1);assert.equal(fallback[0].qty,2);assert.ok(fallback[0].rows.every(r=>!r.code&&!r.cart));
+assert.equal(partCode('P',8,27,1,0),'P8-27-1-1');
+assert.ok(checkCode(new Map(codes.map(code=>[code,{code}])),new Set(),']C0P8-27-2-3').ok);
+console.log('Mark register, filtered codes and carts OK');

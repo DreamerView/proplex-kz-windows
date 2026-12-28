@@ -199,3 +199,15 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .ctor .ctor-side .qc-pin-head button{font-size:12px;font-weight:600}
 .ctor .ctor-side .qc-secondary button[aria-pressed=true]{color:var(--c-primary);box-shadow:inset 0 0 0 1px currentColor}
 @media(pointer:coarse){.ctor .ctor-side .qc-pinned button,.ctor .ctor-side .qc-pin-head button{min-height:42px}}
+
+.jb-controls select{max-width:min(275px,100%);padding:3px 5px;font:inherit}
+.jb-marks .jb-t td:first-child{font-variant-numeric:tabular-nums}
+.jb-marks .jb-t td:last-child{font-size:14px}
+@media print{
+ .jb-list .jb.jb-marks{display:block;break-inside:auto}
+ .jb-marks .jb__scroll{overflow:visible}
+ .jb-marks .jb-t{width:100%;table-layout:auto}
+ .jb-marks .jb-t td,.jb-marks .jb-t th{white-space:normal;overflow-wrap:anywhere}
+ .jb-marks .jb-t td:first-child{min-width:32mm}
+ .jb-marks .jb-t tr{break-inside:avoid}
+}

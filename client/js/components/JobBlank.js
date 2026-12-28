@@ -3,7 +3,7 @@ import { num, date } from '../format.js';
 import { cartRanges } from '../productionCarts.js';
 import WindowDrawing from './WindowDrawing.js';
 import Barcode from './Barcode.js';
-import {shopFills,shopPages} from '../workshop.js';
+import {shopFills,shopPages,markSheets,partGroups} from '../workshop.js';
 import { blankRows, deg, rfCode } from '../jobBlank.js';
 
 /**
@@ -25,9 +25,43 @@ export default {
     <div class="jb-list" :class="{'jb-dense':compact}">
       <div class="no-print jb-controls" v-if="job.id">
         <label><input type="checkbox" v-model="compact"> Компактный А4</label>
+        <label><input type="checkbox" v-model="marking"> Ведомость маркировки</label>
+        <template v-if="marking">
+          <select v-model="kind" aria-label="Вид деталей"><option value="">Все детали</option><option v-for="(label,k) in partGroups" :key="k" :value="k">{{label}}</option></select>
+          <select v-model="only" aria-label="Позиция задания"><option value="">Все изделия</option><option v-for="p in sheets.products" :key="p.mark" :value="p.mark">{{p.mark}} · {{p.name}}</option></select>
+          <small>В печать · {{markedCount}} шт. по выбранным фильтрам</small>
+        </template>
+        <template v-else>
         <label><input type="checkbox" v-model="separate"> По экземплярам со штрихкодом</label>
         <small>Бланков · {{pages.length}}. Для позиций без номеров экземпляров сохраняется общий бланк.</small>
+        </template>
       </div>
+      <template v-if="marking&&job.id">
+        <p v-if="!marked.length" role="status">По выбранным фильтрам деталей нет.</p>
+        <article v-for="(m,i) in marked" :key="m.code||m.p.mark" class="jb jb-marks">
+          <header class="jb__head">
+            <div><h3 class="jb__title">Маркировка · {{partGroups[kind]||'Все детали'}}</h3>
+              <div>Задание {{job.number}} · заказ {{m.p.order_number}} · <b>{{m.mark}}</b> · {{m.p.name}}</div>
+              <small>{{m.p.description?.system||m.p.system}} · {{m.p.description?.color}} {{m.p.description?.lam}}</small>
+            </div>
+            <barcode v-if="m.code" :value="m.code" :module="0.28" :height="7"/>
+            <b>{{m.rows.length*m.qty}} шт. · {{i+1}} / {{marked.length}}</b>
+          </header>
+          <strong v-if="!m.ready">Нет однозначных номеров экземпляров. Количество на {{m.qty}} шт., коды не присвоены.</strong>
+          <div class="jb__scroll">
+            <table class="jb-t">
+              <thead><tr><th>Код этикетки</th><th>Артикул</th><th>Деталь · {{m.mark}}</th><th>Размер, мм</th><th>Торцы / яч.</th><th>Тележка</th><th>Шт.</th><th>ОТК</th></tr></thead>
+              <tbody><tr v-for="a in m.rows" :key="a.prefix+a.i">
+                <td class="l"><b>{{a.code||'—'}}</b></td><td class="l">{{a.sku||'—'}}</td>
+                <td class="l w">{{a.label||partGroups[a.group]}}<small v-if="a.rf"> · арм. {{a.rf.sku}} / {{a.rf.len}} мм</small></td>
+                <td><b>{{a.size}}</b></td><td>{{a.angle||a.cell||'—'}}</td><td>{{a.cart||'—'}}</td><td>{{m.qty}}</td><td>□</td>
+              </tr></tbody>
+            </table>
+          </div>
+          <footer class="jb__foot"><span>P · отрезок　G · заполнение　W · изделие</span><span>Проверил ____________</span></footer>
+        </article>
+      </template>
+      <template v-else>
       <article v-for="(s, i) in pages" :key="s.key" class="jb">
         <header class="jb__head">
           <div>
@@ -117,10 +151,13 @@ export default {
           <span class="jb__sign">Принял: ______________</span>
         </footer>
       </article>
+      </template>
     </div>`,
   setup(props) {
     const printed = new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const compact=ref(false),separate=ref(false);
+    const compact=ref(false),separate=ref(false),marking=ref(false),kind=ref(''),only=ref('');
+    const marked=computed(()=>marking.value?markSheets(props.sheets.products||[],props.job.id,props.cartPlan,kind.value,only.value):[]);
+    const markedCount=computed(()=>marked.value.reduce((n,m)=>n+m.rows.length*m.qty,0));
     const pages=computed(()=>shopPages(positions.value,separate.value&&!!props.job.id));
     const positions = computed(() => (props.sheets.products || []).map((p) => {
       // Заполнение: одинаковые стеклопакеты и панели — одной строкой
@@ -134,7 +171,7 @@ export default {
         pos: String(p.mark).split('/').pop(), kind: (KIND[g.kind] || 'Изделие') + (open ? ' · ' + open : '') };
     }));
     const total = computed(() => (props.sheets.products || []).reduce((a, p) => ({ qty: a.qty + (+p.qty || 0), area: a.area + (+p.area || 0) * (+p.qty || 0) }), { qty: 0, area: 0 }));
-    return { compact,separate,pages, total, printed, num, date, deg, rfCode };
+    return { marking,kind,only,partGroups,marked,markedCount,compact,separate,pages, total, printed, num, date, deg, rfCode };
   },
 };
 

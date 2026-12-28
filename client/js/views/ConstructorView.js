@@ -1,3 +1,4 @@
+import {priceReview,mergePriceFlags} from '../costReview.js';
 import {metrics,rankOptions} from '../aluNodes.js';
 import AluNodes from '../components/AluNodes.js';
 import FacadeWorkshop from '../components/FacadeWorkshop.js';
@@ -2684,11 +2685,25 @@ export default {
             <button type="button" class="link-btn" @click="bomReview=''">Снять выделение</button>
           </div>
           <small v-if="canCost && canCatalog && !dealer && !orderLocked" class="mc-table-hint no-print">✎ — карточка товара. Для объединённых и расчётных строк — открыть исходный товар в прайсе.</small>
+          <details class="cost-review no-print" v-if="canCost&&!dealer&&!busy&&!stale&&costReview.rows.length" :key="scopeNow">
+            <summary>Контроль себестоимости · {{costReview.rows.length}} поз.
+              <span v-for="(n,k) in costReview.counts" :key="k">{{k}} · {{n}}</span>
+              <span v-if="costReview.counts['оценка']">{{costReview.estimate==null?'Смешанная оценка':'По оценке '+money(costReview.estimate)}}</span>
+            </summary>
+            <label>Показать <select v-model="priceFilter"><option value="">Все замечания</option><option v-for="(n,k) in costReview.counts" :key="k" :value="k">{{k}} · {{n}}</option></select></label>
+            <small> Одна позиция может иметь несколько отметок. Сумма оценочных строк уже входит в себестоимость. Разные цены проверяйте по изделиям.</small>
+            <div class="cost-review-scroll">
+              <button v-for="(a,i) in priceRows" :key="i" type="button" @click="locateCost(a.row)" title="Показать в спецификации">
+                <b>{{displaySku(a.row)||'—'}}</b><span>{{a.row.name}}</span><span>{{a.flags.join(' · ')}}</span><b>{{money(a.row.cost)}} ↓</b>
+              </button>
+              <small v-if="!priceRows.length">Нет позиций в выбранной категории.</small>
+            </div>
+          </details>
           <table class="spec-t spec-t--bom">
             <thead><tr><th>Фото</th><th>Артикул</th><th>Наименование</th><th class="r">Нетто</th><th class="r">Расход</th><th>Ед.</th><th class="r">Цена</th><th class="r">Сумма</th></tr></thead>
             <tbody v-for="g in bomGroups" :key="g.name">
               <tr class="spec-t__grp"><td colspan="7">{{ g.name === 'Армирование' ? 'Металл · армирование' : g.name }} <small>{{ g.rows.length }}</small></td><td class="r">{{ canCost ? money(g.cost) : '' }}</td></tr>
-              <tr v-for="b in g.rows" :key="b.key" :class="{ 'review-hit':markedPart(b), 'is-noprice': b.no_price }" @contextmenu="openMaterialCard(b,$event)"
+              <tr v-for="b in g.rows" :key="b.key" tabindex="-1" :class="{ 'review-hit':markedPart(b), 'is-noprice': b.no_price }" @contextmenu="openMaterialCard(b,$event)"
                   :title="(b.no_price ? 'Нет цены — укажите в «Материалы и цены». ' : '') + (b.rules?.length ? 'Правила: ' + b.rules.join('; ') : '')">
                 <td class="part-cell"><material-photo :hardware="hardwareBySku.get(b.sku)" :slot="hardwareBySku.get(b.sku)?.slot" :cuts="scopeNow==='one'?result?.cuts:[]" :sku="b.sku" :name="b.name" :photos="materialPhotos" :catalog-photo="persistentPhoto(b)" :can-edit="canOpenMaterialCard(b)" @edit-material="openMaterialCard(b)"/></td>
                 <td class="spec-t__sku"><button type="button" class="alu-node-link no-print" v-if="tech&&scopeNow==='one'&&b.sku&&b.src?.type!=='labor'" @click.stop="openNode(b.sku)" title="Узел и детали">↗</button><span :title="displaySku(b)!==b.sku?'Технический код: '+b.sku:''">{{ displaySku(b) }}</span> <small v-if="b.provisional && canCost" title="Условная цена. Нажмите на цену для замены." style="color:#925709">≈ оценка</small></td>
@@ -2696,6 +2711,8 @@ export default {
                 <td class="r">{{ compactQty(b.net) }}</td><td class="r">{{ compactQty(b.qty) }}</td><td class="muted">{{ b.unit }}</td>
                 <td class="r pe-cell">
                   <span v-if="!canCost" class="muted">—</span>
+                  <span v-else-if="b.mixedPrice" title="Цены различаются по изделиям, сумма учтена по строкам">разные</span>
+                  <span v-else-if="b.pending_pick||b.no_art" class="noprice-tag">уточнить подбор</span>
                   <span v-else-if="orderLocked" title="Заказ закрыт замком — цену не изменить"><span v-if="b.no_price" class="noprice-tag">нет цены</span><template v-else>{{ money(b.price) }}</template></span>
                   <button v-else type="button" class="pe-btn" :class="{ 'is-over': b.over }" title="Изменить цену" @click="openPrice(b)">
                     <span v-if="b.no_price" class="noprice-tag">нет цены</span><template v-else>{{ money(b.price) }}</template> <i>✎</i></button>
@@ -3248,16 +3265,16 @@ export default {
       specScope.value='one';
       tab.value='bom';
       const rows=result.value?.bom||[];
-      const row=rows.find(x=>sku&&x.sku===sku)||rows.find(x=>x.no_price&&!x.no_art);
+      const row=rows.find(x=>sku&&x.sku===sku)||rows.find(x=>x.no_price&&!x.no_art&&!x.pending_pick)||rows.find(x=>x.no_price);
       if(!row)return;
-      if(can('cost')&&!orderLocked.value)return openPrice(row);
+      if(can('cost')&&!orderLocked.value&&!row.pending_pick&&!row.no_art&&!busy.value&&!stale.value)return openPrice(row);
       await nextTick();
       const el=document.querySelector('.spec-t--bom .pe-pop')||document.querySelector('.spec-t--bom .is-noprice');
       el?.scrollIntoView({block:'center',inline:'nearest'});
       el?.querySelector('input')?.focus({preventScroll:true});
     }
     async function openPrice(b) {
-      if (orderLocked.value) return;
+      if (orderLocked.value||b.pending_pick||b.no_art||b.mixedPrice||busy.value||stale.value) return;
       if(scopeNow.value==='all'){
         const match=(p,j)=>(j===prodIdx.value?result.value:p.res)?.bom?.some(row=>row.key===b.key);
         const i=match(prods.value[prodIdx.value],prodIdx.value)?prodIdx.value:prods.value.findIndex(match);
@@ -5340,7 +5357,8 @@ export default {
         const k = String(b.key || b.sku + '|' + b.name + '|' + i) + (b.src?.to?.t==='hardware'?'|'+materialKey(b):'');
         if (!map.has(k)) map.set(k, { ...b, key: k, net: 0, qty: 0, cost: 0 });
         const x = map.get(k);
-        if (+x.price !== +b.price) x.mixedPrice = true;
+        if (!!x.provisional!==!!b.provisional) x.mixedEstimate=true;
+        mergePriceFlags(x,b);
         if(materialKey(x)!==materialKey(b))x.differentMaterials=true;
         if(b.waste_cut){
           const amount=(+b.net||0)*q*(+b.price||0);
@@ -5448,15 +5466,25 @@ export default {
           if(materialKey(a)!==materialKey(b))a.differentMaterials=true;
           for(const k of ['net','qty','cost'])a[k]=+(Number(a[k])+Number(b[k])).toFixed(k==='cost'?2:3);
           a.rules=[...new Set([...(a.rules||[]),...(b.rules||[])])];
-          a.no_price ||= b.no_price;
-          a.provisional ||= b.provisional;
-          a.over ||= b.over;
+          if (!!a.provisional!==!!b.provisional||b.mixedEstimate) a.mixedEstimate=true;
+          mergePriceFlags(a,b);
           return false;
         });
       }
       map.get('Фурнитура')?.rows.sort(handleLast);
       return [...map.values()];
     });
+    const costReview=computed(()=>priceReview(!dealer&&can('cost')?bomGroups.value:[]));
+    const priceFilter=ref('');
+    const priceRows=computed(()=>costReview.value.rows.filter(a=>!priceFilter.value||a.flags.includes(priceFilter.value)));
+    watch([tab,specScope,result],()=>{priceFilter.value=''});
+    async function locateCost(row){
+      const i=bomGroups.value.flatMap(g=>g.rows).indexOf(row);
+      if(i<0)return;
+      const el=document.querySelectorAll('.spec-t--bom > tbody > tr[tabindex]')[i];
+      el?.scrollIntoView({block:'center',inline:'nearest'});
+      el?.focus({preventScroll:true});
+    }
     /** Стыки: соединения, брусья и что добавили правила комплектации. */
     const jointRows = computed(() => {
       const j = result.value?.joints || [];
@@ -10109,7 +10137,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
     });
     watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
-    return { openReview,reviewStart,showWindBar,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

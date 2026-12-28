@@ -175,3 +175,12 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .wb-part-nav input,.wb-part-nav select{min-width:0;padding:4px 5px;font-size:12px}
 .wb-part-nav input{flex:1}
 .wb-fit .wb-detail>div span small{display:block;font-size:11px;line-height:1.35}
+
+.cost-review{margin:6px 0;border:1px solid #bda476;border-radius:5px;font-size:12px;padding:5px 8px}
+.cost-review summary{font-weight:600;cursor:pointer}
+.cost-review summary span{margin-inline-start:12px;white-space:nowrap;font-weight:500}
+.cost-review[open] summary{margin-bottom:6px}
+.cost-review-scroll{overflow:auto;max-height:min(28vh,220px)}
+.cost-review-scroll button{cursor:pointer;display:grid;grid-template-columns:16% 1fr 23% 16%;width:100%;text-align:left;gap:4px;padding:5px;background:transparent;border:0;border-bottom:1px solid #a8997b44;color:inherit;font:inherit;overflow-wrap:anywhere}
+.cost-review-scroll button b:last-child{text-align:right}
+.cost-review-scroll button:hover,.spec-t--bom tr[tabindex]:focus{background:#f9ae2b29;outline:2px solid #bd8426;outline-offset:-2px}

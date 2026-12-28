@@ -1,4 +1,5 @@
 import {computed,ref,nextTick} from 'vue';
+import {envelope} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 export default {components:{OpeningChart},
   name:'FittingDesk',
@@ -18,13 +19,19 @@ export default {components:{OpeningChart},
       return {rule,side,mode,kind:c.awning?'Верхнеподвесная':({turn:'Поворотная',tilt_turn:'Поворотно-откидная',tilt:'Откидная',door:'Дверь',door_in:'Дверь внутрь',door_out:'Дверь наружу',slide:'Раздвижная'})[mode]||'Створка',
         w:w>0?w:null,h:h>0?h:null,kg:rule?.kg||k?.kg,handle:g?Number(g.center)+Number(g.offset):null};
     });
+    const review=computed(()=>info.value.rule?envelope(info.value.rule,cell.value.hw_kit):null);
+    const parts=ref('');
+    const items=computed(()=>{
+      const list=cell.value?.hw_kit?.items||[],q=parts.value.trim().toLowerCase();
+      return q?list.filter(it=>[it.sku,it.name].join(' ').toLowerCase().includes(q)):list;
+    });
     const visible=computed(()=>p.rows.map(r=>{
       const kg=info.value.kg, reason=r.reason||(!p.product&&r.limit>0&&kg>r.limit?'Масса выше предела '+r.limit+' кг':'');
       return {...r,reason,disabled:!!r.disabled||!!reason};
     }).filter(r=>(!fits.value||!r.disabled)&&[r.label,r.sku,r.reason,r.detail].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())));
-    function show(path){opened.value=true;query.value='';fits.value=false;focus.value=String(p.cells?.find(c=>c.path===path)?.path??p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
+    function show(path){opened.value=true;parts.value='';query.value='';fits.value=false;focus.value=String(p.cells?.find(c=>c.path===path)?.path??p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
     function choose(row){if(!p.pending&&!row.disabled&&!p.locked)emit('choose',row.value)}
-    return {dlg,opened,info,cell,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
+    return {dlg,opened,info,cell,review,items,parts,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
   },
   template:`
     <div class="wb-fit-trigger">
@@ -33,7 +40,7 @@ export default {components:{OpeningChart},
         <section v-if="opened" class="wb-fit-inner">
           <div class="wb-title"><div><strong>Подбор фурнитуры</strong><small>{{system}} · {{scope}}</small></div><button type="button" class="btn btn--sm" @click="dlg.close()">Готово</button></div>
           <div class="wb-metrics">
-            <label v-if="cells?.length>1">Контур<select v-model="focus"><option v-for="c in cells" :key="c.path" :value="String(c.path)">Створка №{{c.sash.n}}</option></select></label>
+            <label v-if="cells?.length>1">Контур<select v-model="focus" @change="parts=''"><option v-for="c in cells" :key="c.path" :value="String(c.path)">Створка №{{c.sash.n}}</option></select></label>
             <div v-else>Контур<b>{{cell?'Створка №'+cell.sash.n:'Изделие'}}</b></div>
             <div>По фальцу, мм<b>{{fmt(info.w)}} × {{fmt(info.h)}}</b></div>
             <div>Масса, кг<b>≈ {{fmt(info.kg)}}</b></div>
@@ -60,10 +67,12 @@ export default {components:{OpeningChart},
               <div class="wb-pair" v-if="info.side"><span>Петли</span><b>{{info.side}}</b></div>
               <div class="wb-pair" v-if="axis"><span>Паз</span><b>{{axis}} мм</b></div>
               <slot :cell="cell"/>
-              <details v-if="info.rule" class="wb-detail"><summary>Диаграмма применимости</summary><opening-chart :row="info.rule" :kit="cell.hw_kit"/></details>
+              <details v-if="info.rule" class="wb-detail"><summary>Диаграмма применимости · <span :class="{'wb-over':review.outside}">{{review.status}}</span></summary><opening-chart :row="info.rule" :review="review"/></details>
               <details class="wb-detail" v-if="cell?.hw_kit?.items?.length&&!pending" :open="product">
-                <summary>Состав створки №{{cell.sash.n}} · {{cell.hw_kit.items.length}} поз.</summary>
-                <div v-for="(it,i) in cell.hw_kit.items" :key="i"><span>{{it.name}}</span><span>{{it.sku||'—'}}</span><b>{{it.qty}} {{it.unit}}</b></div>
+                <summary>Состав створки №{{cell.sash.n}} · {{parts.trim()?items.length+' из ':''}}{{cell.hw_kit.items.length}} поз.</summary>
+                <input type="search" v-model="parts" class="wb-part-search" aria-label="Найти деталь створки" placeholder="Артикул или название детали">
+                <small v-if="!items.length">В этой створке совпадений нет.</small>
+                <div v-for="(it,i) in items" :key="i"><span>{{it.name}}</span><span>{{it.sku||'—'}}</span><b>{{it.qty}} {{it.unit}}</b></div>
               </details>
             </div>
           </div>

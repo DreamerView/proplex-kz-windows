@@ -1,5 +1,5 @@
-import {ref,computed,watch} from 'vue';
-import {thermal,bending,envelope,scalar} from '../engineering.js';
+import {ref,computed,watch,nextTick} from 'vue';
+import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 import BeamDesk from './BeamDesk.js';
 export default {components:{OpeningChart,BeamDesk},
@@ -10,49 +10,63 @@ export default {components:{OpeningChart,BeamDesk},
     const fmt=(n,d=2)=>n==null||!Number.isFinite(+n)?'—':(+n).toLocaleString('ru',{maximumFractionDigits:d});
     const heat=computed(()=>thermal(model.value,entries.value));
     const wind=computed(()=>model.value.wind);
-    const loads=computed(()=>model.value.beams.map(b=>{
-      const value=entries.value['j'+b.no]??b.j,j=scalar(value);
-      return {...b,value,j,test:bending({...b,j},entries.value.pressure??wind.value.pressure,wind.value.divisor)};
-    }));
-    const checks=computed(()=>{
+    const loads=computed(()=>windRows(model.value.beams,wind.value,entries.value));
+    // Editing one span or one passport must not rebuild its neighbours.
+    const slots=computed(()=>transoms(p.result.geometry).map(b=>computed(()=>gravityRow(b,entries.value,model.value.steel))));
+    const bars=computed(()=>slots.value.map(slot=>slot.value));
+    const transfer=computed(()=>postReactions(p.result.geometry,bars.value));
+    const leaves=computed(()=>{
       const kits=new Map((p.result.geometry.cells||[]).filter(c=>c.sash).map(c=>[c.sash.n,c.hw_kit]));
-      return model.value.leaves.map(r=>({...r,review:envelope(r,kits.get(r.n),entries.value['curve'+r.n],entries.value['nitoly'+r.n])}));
+      return model.value.leaves.map(r=>computed(()=>({...r,review:envelope(r,kits.get(r.n),entries.value['curve'+r.n],entries.value['nitoly'+r.n])})));
     });
-    const flags=computed(()=>checks.value.flatMap(r=>[...r.review.errors,...r.review.notes].map(s=>'Створка №'+r.n+' · '+s)));
+    const checks=computed(()=>leaves.value.map(slot=>slot.value));
+    const report=computed(()=>inspection({checks:checks.value,loads:loads.value,bars:bars.value,transfer:transfer.value,
+      heat:heat.value,complex:model.value.complex,target:p.result.totals.ro_required,
+      omitted:(p.result.geometry.mullions?.length||0)-loads.value.length,warnings:p.result.warnings}));
+    async function locate(row){
+      tab.value=row.tab;
+      await nextTick();
+      const el=source.value?.querySelector('[data-review="'+row.id+'"]');
+      if(!el)return;
+      el.focus({preventScroll:true});
+      el.scrollIntoView({block:'center',inline:'nearest'});
+    }
     const reset=()=>entries.value={};
     watch(model,reset);
-    function print(){
+    function print(short=false){
       if(p.disabled||!source.value)return;
       const frame=document.createElement('iframe');frame.style.cssText='position:fixed;width:1px;height:1px;bottom:0;left:0;border:none';
       document.body.appendChild(frame);
-      const doc=frame.contentDocument,copy=source.value.cloneNode(true);
-      doc.title='Паспорт изделия · '+p.result.system.name;
+      const doc=frame.contentDocument,copy=source.value.cloneNode(!short);
+      if(short)for(const el of source.value.querySelectorAll('header,.wb-foot,.wb-review'))copy.appendChild(el.cloneNode(true));
+      doc.title=(short?'Лист проверки · ':'Паспорт изделия · ')+p.result.system.name;
       const fields=source.value.querySelectorAll('input');
       copy.querySelectorAll('input').forEach((el,i)=>el.replaceWith(fields[i].type==='checkbox'?(fields[i].checked?'Да · ':'Нет · '):fields[i].value||fields[i].placeholder||'—'));
       copy.querySelectorAll('details').forEach(el=>el.open=true);
       copy.querySelectorAll('button,nav').forEach(e=>e.remove());
       copy.querySelectorAll('section').forEach(e=>e.style.display='block');
       const css=doc.createElement('style');
-      css.textContent='@page{size:A4 landscape;margin:12mm}body{font:11px Arial;color:#1e354e}h3{border-bottom:2px solid #2e6992;padding:6px 0}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bfccda;text-align:left;padding:5px}tr,header,label{break-inside:avoid}section{margin:14px 0}label,b,span{margin-right:12px}.wk-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wk-chart,.wk-beam{break-inside:avoid}.wk-chart svg{display:block;width:235px}.wk-line{display:flex;gap:5px}.wk-chart{overflow-wrap:anywhere}.wk-beam{margin-top:10px}.wk-bad{color:#993b19}small{display:block;margin:6px 0}p{margin:6px 0}';
+      css.textContent='@page{size:A4 '+(short?'portrait':'landscape')+';margin:12mm}body{font:11px Arial;color:#1e354e}h3{border-bottom:2px solid #2e6992;padding:6px 0}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bfccda;text-align:left;padding:5px}tr,header,label{break-inside:avoid}section{margin:14px 0}label,b,span{margin-right:12px}.wk-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wk-chart,.wk-beam{break-inside:avoid}.wk-chart svg{display:block;width:235px}.wk-line{display:flex;gap:5px}.wk-chart{overflow-wrap:anywhere}.wk-beam{margin-top:10px}.wk-bad{color:#993b19}small{display:block;margin:6px 0}p{margin:6px 0}.wb-review{overflow-wrap:anywhere}.wb-review h3,.wb-review h4{break-after:avoid;margin:8px 0 4px}.wb-review ul{padding:0;margin:0;list-style:none}.wb-review li{padding:4px 0;border-bottom:1px solid #ccd7e4;break-inside:avoid}.wb-review li b{margin-right:5px}.wb-review h4.wk-bad{color:#8a3011}';
       doc.head.appendChild(css);doc.body.appendChild(copy);
       frame.contentWindow.onafterprint=()=>frame.remove();
       try{frame.contentWindow.print()}finally{setTimeout(()=>frame.remove(),120000)}
     }
-    return {model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,flags,
+    return {model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,report,locate,bars,transfer,
       names:{steel:'Вкладыш ПВХ',catalog:'Каталог',analog:'Аналог',box:'Оценка сечения'}};
   },
   template:`
     <article ref="source" v-if="model" class="wb-eng">
       <header class="wb-title"><div><strong>{{result.system.name}} · {{result.geometry.width}} × {{result.geometry.height}} мм</strong>
         <small>На одно изделие · {{model.fills.length}} заполн. · {{model.leaves.length}} створ. · масса ≈ {{fmt(result.totals.weight_kg)}} кг</small></div>
-        <button type="button" class="btn btn--sm" :disabled="disabled" @click="print">Печать всех разделов</button>
+        <div class="wb-print"><button type="button" class="btn btn--sm" :disabled="disabled" @click="print(true)">Печать замечаний</button>
+        <button type="button" class="btn btn--sm" :disabled="disabled" @click="print()">Печать всех разделов</button></div>
       </header>
-      <nav class="wb-switch"><button v-for="(t,k) in {heat:'Теплопередача',wind:'Ветер и прогиб',support:'Ригели и опоры',leaf:'Створки',issues:'Замечания'}" :key="k" type="button" :aria-pressed="tab===k" @click="tab=k">{{t}}<span v-if="k==='issues'&& !disabled && flags.length"> · {{flags.length+(result.warnings?.length||0)}}</span></button></nav>
+      <nav class="wb-switch"><button v-for="(t,k) in {heat:'Теплопередача',wind:'Ветер и прогиб',support:'Ригели и опоры',leaf:'Створки',issues:'Замечания'}" :key="k" type="button" :aria-pressed="tab===k" @click="tab=k">{{t}}<span v-if="k==='issues'&& !disabled && report.count" :class="{'wb-count':report.failed}"> · {{report.count}}</span></button></nav>
       <div v-if="disabled" role="status">Дождитесь актуального расчёта.</div>
       <div v-else>
         <p class="wb-foot">Предварительная оценка. Ввод здесь меняет только этот отчёт до закрытия или пересчёта изделия. <button type="button" class="link-btn" @click="reset">Сбросить сценарий</button></p>
         <section v-show="tab==='heat'">
-          <h3>Теплопередача · площадь {{fmt(heat.area,3)}} м²</h3>
+          <h3 tabindex="-1" data-review="heat">Теплопередача · площадь {{fmt(heat.area,3)}} м²</h3>
           <p v-if="model.complex">Для фасада или составного блока нужен расчёт по отдельным узлам. Общий R₀ здесь не выводится.</p>
           <template v-else>
             <div class="wb-tools">
@@ -77,28 +91,36 @@ export default {components:{OpeningChart,BeamDesk},
         </section>
         <section v-show="tab==='wind'">
           <h3>Ветер и прогиб</h3>
-          <div class="wb-tools"><label>Давление, Па <input inputmode="decimal" :value="entries.pressure??(wind.pressure||'')" placeholder="по проекту" @input="entries.pressure=$event.target.value"></label>
+          <div class="wb-tools"><label>Давление, Па <input inputmode="decimal" :value="entries.pressure??(wind.pressure||'')" data-review="pressure" placeholder="по проекту" @input="entries.pressure=$event.target.value"></label>
           <span v-if="wind.divisor">База {{fmt(wind.pressure)}} Па · {{wind.source}} · предел L/{{wind.divisor}}</span></div>
           <div class="wb-scroll" v-if="loads.length"><table><thead><tr><th>Элемент</th><th>Источник J</th><th>Пролёт, мм</th><th>Полоса, мм</th><th>J / нужно, см⁴</th><th>Прогиб / предел, мм</th><th>От предела</th></tr></thead>
-          <tbody><tr v-for="b in loads" :key="b.no"><td>№{{b.no}} · {{b.dir==='v'?'верт.':'гор.'}} {{b.sku}}</td><td>{{entries['j'+b.no]!=null?'Вручную · ':''}}{{b.source==='steel'?names.steel:b.j?names[b.source]:'Нет данных'}}</td><td>{{fmt(b.len)}}</td><td>{{fmt(b.strip)}}</td><td><input inputmode="decimal" :aria-label="'J элемента '+b.no" :value="b.value" placeholder="из паспорта" @input="entries['j'+b.no]=$event.target.value"> / {{fmt(b.test?.need,3)}}</td><td>{{fmt(b.test?.deflection)}} / {{fmt(b.test?.limit)}}</td>
+          <tbody><tr v-for="b in loads" :key="b.no" tabindex="-1" :data-review="'wind'+b.no"><td>№{{b.no}} · {{b.dir==='v'?'верт.':'гор.'}} {{b.sku}}</td><td>{{!b.j?'Нет данных':b.manual?'Вручную':names[b.source]}}</td><td>{{fmt(b.len)}}</td><td>{{fmt(b.strip)}}</td><td><input inputmode="decimal" :aria-label="'J элемента '+b.no" :value="b.value" placeholder="из паспорта" @input="entries['j'+b.no]=$event.target.value"> / {{fmt(b.test?.need,3)}}</td><td>{{fmt(b.test?.deflection)}} / {{fmt(b.test?.limit)}}</td>
           <td :class="{'wb-alert':b.test?.ratio>1}">{{b.test?fmt(b.test.ratio*100,1)+' %'+(b.test.ratio>1?' · выше':''):b.j>0?'Укажите давление':'Укажите J'}}</td></tr></tbody></table></div>
           <p v-if="!loads.length">Нет элементов для оценки. Нужны пролёт от 500 мм, грузовая полоса и профиль или стальной вкладыш.</p>
           <p v-if="result.geometry.mullions?.length>loads.length" class="wb-alert">Вне оценки {{result.geometry.mullions.length-loads.length}} элементов. Проверьте длину, опоры, сечение и усиление.</p>
           <small>Две шарнирные опоры, равномерная нагрузка. Для алюминия E = 70 000 МПа, для ПВХ учитывается только стальной вкладыш с E = 210 000 МПа. J можно уточнить по паспорту в см⁴. Сверьте ось, опоры и расчётное давление по проекту. Вес стекла и реакции см. в разделе «Ригели и опоры».</small>
         </section>
         <section v-show="tab==='support'">
-          <beam-desk :geometry="result.geometry" :entries="entries" :fmt="fmt" :loads="loads" :pressure="entries.pressure??wind.pressure" :steel="model.steel"/>
+          <beam-desk :entries="entries" :fmt="fmt" :bars="bars" :transfer="transfer" :wind="loads" :steel="model.steel"/>
         </section>
         <section v-show="tab==='leaf'">
           <h3>Створки и допустимая масса</h3>
           <div v-if="model.leaves.length" class="wb-scroll"><table><thead><tr><th>№</th><th>Габарит, мм</th><th>Предел Ш × В</th><th>Масса, кг</th><th>Система, кг</th><th>Фурнитура, кг</th><th>Сравнение</th></tr></thead>
           <tbody><tr v-for="(r,i) in checks" :key="i"><td>{{r.n}}</td><td>{{r.w}} × {{r.h}}</td><td>{{r.max_w||'—'}} × {{r.max_h||'—'}}</td><td>≈ {{fmt(r.kg)}}</td><td>{{r.system_kg||'—'}}</td><td>{{fmt(r.review.hardwareKg)}}</td>
           <td :class="{'wb-alert':r.review.status!=='В пределах таблицы'}">{{r.review.status}}</td></tr></tbody></table></div>
-          <p v-else>Нет расчётных створок.</p><div class="wk-grid"><opening-chart v-for="r in checks" :key="r.n" :row="r" :entries="entries" :review="r.review"/></div><small>Сравнение по габаритам и массе. Сверьте диаграмму применения, пропорции, петли и комплект. Прочерк означает отсутствие предела в таблице.</small>
+          <p v-else>Нет расчётных створок.</p><div class="wk-grid"><opening-chart v-for="r in checks" :key="r.n" :row="r" tabindex="-1" :data-review="'leaf'+r.n" :entries="entries" :review="r.review"/></div><small>Сравнение по габаритам и массе. Сверьте диаграмму применения, пропорции, петли и комплект. Прочерк означает отсутствие предела в таблице.</small>
         </section>
-        <section v-show="tab==='issues'"><template v-if="flags.length"><h3>Проверка створок</h3><ol><li v-for="(f,i) in flags" :key="i">{{f}}</li></ol></template><h3>Замечания основного расчёта</h3>
-          <ol><li v-for="(w,i) in result.warnings" :key="i">{{w}}</li></ol>
-          <p v-if="!result.warnings?.length">Основной расчёт без замечаний.</p><small>Проверка по проекту и паспортам обязательна до выпуска.</small>
+        <section v-show="tab==='issues'" class="wb-review">
+          <h3>Лист проверки · {{report.count}} <small><span v-if="loads.length">Давление {{fmt(loads[0]?.pressure)}} Па · </span>{{Object.keys(entries).length?'С ручным вводом':'Исходные данные'}} · нагрузки проверены раздельно</small></h3>
+          <div v-for="[title,rows] in report.groups" :key="title">
+            <h4 :class="{'wk-bad':title==='Отклонения'}">{{title}} · {{rows.length}}</h4>
+            <ul><li v-for="(row,i) in rows" :key="i">
+              <b>{{row.title}}</b> <span>{{row.text}}</span>
+              <button type="button" v-if="row.tab" class="link-btn" :aria-label="'Перейти · '+row.title" @click="locate(row)">К расчёту ↗</button>
+            </li></ul>
+          </div>
+          <p v-if="!report.count">В выполненных проверках замечаний нет.</p>
+          <small>Предварительная проверка одного изделия. Сверьте проект, паспорта и сочетания нагрузок до выпуска в цех.</small>
         </section>
       </div>
     </article>`

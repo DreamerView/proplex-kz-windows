@@ -246,3 +246,79 @@ export function passport(raw,x,y){
  if(!area)return error;
  return {points,inside:inside||boundary};
 }
+
+// Keep the wind and gravity cases separate. Both the detailed tables and the
+// pre-production check use the same reactions and the same per-end limits.
+export function windRows(beams,wind,entries){
+ const pressure=scalar(entries.pressure??wind.pressure);
+ return beams.map(b=>{
+   const value=entries['j'+b.no]??b.j,j=scalar(value);
+   const key='windEnd'+b.no,d=entries[key]||{};
+   const n=pressure>0&&b.strip>0&&b.len>0?pressure*b.strip*b.len/2e6:null;
+   const ends=supports(n,n,entries['support'+b.no],d.left,d.right);
+   return {...b,value,j,key,d,pressure,force:ends.left.force,ends,
+     manual:entries['j'+b.no]!=null,test:bending({...b,j},pressure,wind.divisor)};
+ });
+}
+
+export function gravityRow(b,entries,steel){
+ const key='beam'+b.index,local=entries[key]||{};
+ const offset=String(local.offset??'').trim()?local.offset:entries.offset;
+ const d={...local,offset};
+ return {...b,key,d,local,t:transomTest(b,d,steel)};
+}
+
+const number=new Intl.NumberFormat('ru',{maximumSignificantDigits:5});
+export function inspection({checks,loads,bars,transfer,heat,complex,target,omitted,warnings}){
+ const failed=[],missing=[],base=[];
+ const add=(list,tab,id,title,text)=>list.push({tab,id,title,text});
+ const fmt=n=>number.format(n);
+ const required=n=>(Math.ceil(n*1000)/1000).toLocaleString('ru',{maximumFractionDigits:3});
+ const over=(a,b)=>fmt(a)===fmt(b)?'Превышение при пределе '+fmt(b):fmt(a)+' > '+fmt(b);
+ function ends(b,t,wind){
+   const vertical=wind&&b.dir==='v';
+   const title=wind?'Ветер №'+b.no:(b.face?'Ригель':'Импост')+' №'+b.index;
+   const absent=[];
+   for(const side of ['left','right']){
+     const e=t.ends[side],name=vertical?(side==='left'?'верх':'низ'):(side==='left'?'слева':'справа');
+     if(e.ratio>1)add(failed,'support',b.key,title+' · '+name,
+       over(e.force,e.capacity)+' кН'+(b.d.ref?' · '+b.d.ref:''));
+     else if(e.ratio==null)absent.push(name+' — '+e.status.toLowerCase());
+   }
+   if(absent.length)add(missing,'support',b.key,title,'Опоры · '+absent.join(', '));
+ }
+ for(const {n,hardware,review} of checks){
+   const title='Створка №'+n+(hardware?' · '+hardware:'');
+   for(const msg of review.errors)add(failed,'leaf','leaf'+n,title,msg);
+   for(const msg of review.notes)add(missing,'leaf','leaf'+n,title,msg);
+ }
+ if(loads.length&&!loads[0].pressure)add(missing,'wind','pressure','Ветер','Укажите положительное давление по проекту, Па.');
+ if(omitted>0)add(missing,'wind','pressure','Ветер','Вне оценки элементов · '+omitted+'. Сверьте пролёты, опоры и усиление.');
+ for(const b of loads){
+   const title=('Элемент №'+b.no+' '+(b.sku||'')).trim(),id='wind'+b.no;
+   if(!b.j)add(missing,'wind',id,title,'Нет положительного J для ветра, см⁴.');
+   else if(!b.manual&&['analog','box'].includes(b.source))add(missing,'wind',id,title,
+     (b.source==='box'?'Оценка по сечению':'По аналогу')+' · сверьте J с паспортом.');
+   if(b.test?.ratio>1)add(failed,'wind',id,title,'Прогиб '+over(b.test.deflection,b.test.limit)+' мм · требуется J ≥ '+required(b.test.need)+' см⁴.');
+   else if(b.pressure&&b.j&&!b.test)add(missing,'wind',id,title,'Проверьте пролёт, грузовую полосу и предел прогиба.');
+   if(b.force!=null)ends(b,b,true);
+ }
+ for(const b of bars){
+   const t=b.t,title=(b.face?'Ригель':'Импост')+' №'+b.index;
+   if(!t){
+     add(missing,'support',b.key,title,'Вес не рассчитан. Проверьте пролёт, массу и отступ подкладок.'+(b.skipped?' Исключено полей · '+b.skipped+'.':''));
+     continue;
+   }
+   if(t.custom)add(missing,'support',b.key,title,'Ручная масса заменяет все поля. Сверьте нагрузку и опирание.');
+   if(t.deflection==null||!t.limit)add(missing,'support',b.key,title,'Для прогиба от веса нужны J и положительный предел в мм.');
+   else if(t.deflection>t.limit)add(failed,'support',b.key,title,'Прогиб от веса '+over(t.deflection,t.limit)+' мм · требуется J ≥ '+required(t.need)+' см⁴.');
+   ends(b,t,false);
+ }
+ if(transfer.orphan)add(missing,'support','posts','Стойки','Концов без однозначной привязки · '+transfer.orphan+'. Суммы неполные.');
+ if(complex)add(missing,'heat','heat','Теплопередача','Для составного блока или фасада нужен расчёт отдельных узлов.');
+ else if(!heat.r0)add(missing,'heat','heat','Теплопередача',heat.base?'Уточните Ψ края по паспорту.':'Проверьте площади и R профиля и заполнений.');
+ else if(target>0&&heat.r0<target)add(failed,'heat','heat','Теплопередача','R₀ '+fmt(heat.r0)+' ниже цели '+fmt(target)+' м²·К/Вт.');
+ for(const message of warnings||[])add(base,null,null,'Основной расчёт',message);
+ const groups=[['Отклонения',failed],['Уточнить',missing],['Из расчёта',base]];
+ return {groups:groups.filter(([,rows])=>rows.length),count:failed.length+missing.length+base.length,failed:failed.length};
+}

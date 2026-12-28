@@ -1,5 +1,5 @@
 import {ref,computed,watch} from 'vue';
-import {thermal,bending,leafStatus,scalar} from '../engineering.js';
+import {thermal,bending,envelope,scalar} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 import BeamDesk from './BeamDesk.js';
 export default {components:{OpeningChart,BeamDesk},
@@ -14,6 +14,11 @@ export default {components:{OpeningChart,BeamDesk},
       const value=entries.value['j'+b.no]??b.j,j=scalar(value);
       return {...b,value,j,test:bending({...b,j},entries.value.pressure??wind.value.pressure,wind.value.divisor)};
     }));
+    const checks=computed(()=>{
+      const kits=new Map((p.result.geometry.cells||[]).filter(c=>c.sash).map(c=>[c.sash.n,c.hw_kit]));
+      return model.value.leaves.map(r=>({...r,review:envelope(r,kits.get(r.n),entries.value['curve'+r.n],entries.value['nitoly'+r.n])}));
+    });
+    const flags=computed(()=>checks.value.flatMap(r=>[...r.review.errors,...r.review.notes].map(s=>'Створка №'+r.n+' · '+s)));
     const reset=()=>entries.value={};
     watch(model,reset);
     function print(){
@@ -23,7 +28,7 @@ export default {components:{OpeningChart,BeamDesk},
       const doc=frame.contentDocument,copy=source.value.cloneNode(true);
       doc.title='Паспорт изделия · '+p.result.system.name;
       const fields=source.value.querySelectorAll('input');
-      copy.querySelectorAll('input').forEach((el,i)=>el.replaceWith(fields[i].value||fields[i].placeholder||'—'));
+      copy.querySelectorAll('input').forEach((el,i)=>el.replaceWith(fields[i].type==='checkbox'?(fields[i].checked?'Да · ':'Нет · '):fields[i].value||fields[i].placeholder||'—'));
       copy.querySelectorAll('details').forEach(el=>el.open=true);
       copy.querySelectorAll('button,nav').forEach(e=>e.remove());
       copy.querySelectorAll('section').forEach(e=>e.style.display='block');
@@ -33,7 +38,7 @@ export default {components:{OpeningChart,BeamDesk},
       frame.contentWindow.onafterprint=()=>frame.remove();
       try{frame.contentWindow.print()}finally{setTimeout(()=>frame.remove(),120000)}
     }
-    return {model,tab,source,heat,wind,entries,loads,reset,print,fmt,leafStatus,
+    return {model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,flags,
       names:{steel:'Вкладыш ПВХ',catalog:'Каталог',analog:'Аналог',box:'Оценка сечения'}};
   },
   template:`
@@ -42,7 +47,7 @@ export default {components:{OpeningChart,BeamDesk},
         <small>На одно изделие · {{model.fills.length}} заполн. · {{model.leaves.length}} створ. · масса ≈ {{fmt(result.totals.weight_kg)}} кг</small></div>
         <button type="button" class="btn btn--sm" :disabled="disabled" @click="print">Печать всех разделов</button>
       </header>
-      <nav class="wb-switch"><button v-for="(t,k) in {heat:'Теплопередача',wind:'Ветер и прогиб',support:'Ригели и опоры',leaf:'Створки',issues:'Замечания'}" :key="k" type="button" :aria-pressed="tab===k" @click="tab=k">{{t}}</button></nav>
+      <nav class="wb-switch"><button v-for="(t,k) in {heat:'Теплопередача',wind:'Ветер и прогиб',support:'Ригели и опоры',leaf:'Створки',issues:'Замечания'}" :key="k" type="button" :aria-pressed="tab===k" @click="tab=k">{{t}}<span v-if="k==='issues'&& !disabled && flags.length"> · {{flags.length+(result.warnings?.length||0)}}</span></button></nav>
       <div v-if="disabled" role="status">Дождитесь актуального расчёта.</div>
       <div v-else>
         <p class="wb-foot">Предварительная оценка. Ввод здесь меняет только этот отчёт до закрытия или пересчёта изделия. <button type="button" class="link-btn" @click="reset">Сбросить сценарий</button></p>
@@ -87,13 +92,13 @@ export default {components:{OpeningChart,BeamDesk},
         <section v-show="tab==='leaf'">
           <h3>Створки и допустимая масса</h3>
           <div v-if="model.leaves.length" class="wb-scroll"><table><thead><tr><th>№</th><th>Габарит, мм</th><th>Предел Ш × В</th><th>Масса, кг</th><th>Система, кг</th><th>Фурнитура, кг</th><th>Сравнение</th></tr></thead>
-          <tbody><tr v-for="(r,i) in model.leaves" :key="i"><td>{{r.n}}</td><td>{{r.w}} × {{r.h}}</td><td>{{r.max_w||'—'}} × {{r.max_h||'—'}}</td><td>≈ {{fmt(r.kg)}}</td><td>{{r.system_kg||'—'}}</td><td>{{r.hardware_kg||'—'}}</td>
-          <td :class="{'wb-alert':leafStatus(r)!=='В пределах таблицы'}">{{leafStatus(r)}}</td></tr></tbody></table></div>
-          <p v-else>Нет расчётных створок.</p><div class="wk-grid"><opening-chart v-for="r in model.leaves" :key="r.n" :row="r" :entries="entries" :kit="result.geometry.cells.find(c=>c.sash?.n===r.n)?.hw_kit"/></div><small>Сравнение по габаритам и массе. Сверьте диаграмму применения, пропорции, петли и комплект. Прочерк означает отсутствие предела в таблице.</small>
+          <tbody><tr v-for="(r,i) in checks" :key="i"><td>{{r.n}}</td><td>{{r.w}} × {{r.h}}</td><td>{{r.max_w||'—'}} × {{r.max_h||'—'}}</td><td>≈ {{fmt(r.kg)}}</td><td>{{r.system_kg||'—'}}</td><td>{{fmt(r.review.hardwareKg)}}</td>
+          <td :class="{'wb-alert':r.review.status!=='В пределах таблицы'}">{{r.review.status}}</td></tr></tbody></table></div>
+          <p v-else>Нет расчётных створок.</p><div class="wk-grid"><opening-chart v-for="r in checks" :key="r.n" :row="r" :entries="entries" :review="r.review"/></div><small>Сравнение по габаритам и массе. Сверьте диаграмму применения, пропорции, петли и комплект. Прочерк означает отсутствие предела в таблице.</small>
         </section>
-        <section v-show="tab==='issues'"><h3>Замечания основного расчёта</h3>
+        <section v-show="tab==='issues'"><template v-if="flags.length"><h3>Проверка створок</h3><ol><li v-for="(f,i) in flags" :key="i">{{f}}</li></ol></template><h3>Замечания основного расчёта</h3>
           <ol><li v-for="(w,i) in result.warnings" :key="i">{{w}}</li></ol>
-          <p v-if="!result.warnings?.length">Предупреждений программы нет.</p><small>Проверка по проекту и паспортам обязательна до выпуска.</small>
+          <p v-if="!result.warnings?.length">Основной расчёт без замечаний.</p><small>Проверка по проекту и паспортам обязательна до выпуска.</small>
         </section>
       </div>
     </article>`

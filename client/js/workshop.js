@@ -4,7 +4,9 @@ export const stations=[
  ['Комплектация',['kit','hw','mesh']],['Сетки',['mesh']],['ОТК',['blank','weld','hw','glass','mesh']],['Все',null]
 ];
 export const stationOff=(tabs,keys)=>tabs.filter(t=>keys&&!keys.includes(t.k)).map(t=>t.k);
-export const codeOf=s=>String(s||'').trim().toUpperCase().replace(/^З/,'P').replace(/^П/,'G').replace(/^Ц/,'W').replace(/^К/,'R');
+// Code 128 without FNC1. Some handheld readers send the AIM identifier before the data.
+export const scannerSample='P00-00-0-0';
+export const codeOf=s=>String(s||'').trim().toUpperCase().replace(/^(?:\]C|ЪС)0/,'').replace(/^И/,'B').replace(/^З/,'P').replace(/^П/,'G').replace(/^Ц/,'W').replace(/^К/,'R');
 export function checkCode(index,seen,raw){
  const code=codeOf(raw),item=index.get(code);
  if(!item)return {code,message:'Код не найден в выбранном списке. Проверьте задание и фильтры.'};

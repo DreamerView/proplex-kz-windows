@@ -1,6 +1,6 @@
 import { ref, computed, inject, nextTick, onUnmounted, watch } from 'vue';
 import { api } from '../api.js';
-import {checkCode} from '../workshop.js';
+import {checkCode,codeOf,scannerSample} from '../workshop.js';
 import Barcode from './Barcode.js';
 import { pieceKey } from '../productionCarts.js';
 
@@ -203,7 +203,7 @@ const LabelCard = {
 
 export default {
   name: 'JobLabels',
-  components: { LabelCard },
+  components: { LabelCard, Barcode },
   setup() {
     const ctx = inject('jobLabels');
     const { job, sheets, cartPlan, labelCart } = ctx;
@@ -335,12 +335,37 @@ export default {
     });
 
     const items = computed(() => ({ piece: pieceItems, glass: glassItems, product: productItems, bundle: bundleItems })[kind.value].value);
+    const diagnostic=ref(false),proof=ref(null),reader=ref(null);
+    function toggleProof(){
+      diagnostic.value=!diagnostic.value;
+      last.value=null;scan.value='';
+      nextTick(()=>reader.value?.focus());
+    }
+    function printProof(){
+      if(!diagnostic.value||!proof.value)return;
+      const frame=document.createElement('iframe');
+      frame.style.cssText='position:fixed;width:1px;height:1px;bottom:0;left:0;border:none';
+      document.body.appendChild(frame);
+      const doc=frame.contentDocument,css=doc.createElement('style');
+      css.textContent='@page{size:58mm 40mm;margin:0}body{margin:0;font:10pt Arial}article{width:58mm;height:39mm;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2mm}span,svg{display:block;text-align:center}div{width:40mm;height:1mm;background:black;print-color-adjust:exact;border-top:.4mm solid black}';
+      doc.title='Проверка принтера 58 × 40 мм';
+      doc.head.appendChild(css);doc.body.appendChild(proof.value.cloneNode(true));
+      frame.contentWindow.onafterprint=()=>frame.remove();
+      try{frame.contentWindow.print()}finally{setTimeout(()=>frame.remove(),120000)}
+    }
     const scan=ref(''),seen=ref(new Set()),last=ref(null),missing=ref(false);
     const index=computed(()=>new Map(items.value.map(r=>[r.code,r])));
     const unchecked=computed(()=>items.value.filter(x=>!seen.value.has(x.code)));
-    const resetScan=()=>{scan.value='';seen.value.clear();last.value=null;missing.value=false};
+    const resetScan=()=>{diagnostic.value=false;scan.value='';seen.value.clear();last.value=null;missing.value=false};
     watch([jobId,kind,only,sets,cartOnly,sheets],resetScan,{deep:false});
     function verify(){
+      if(!scan.value.trim())return;
+      if(diagnostic.value){
+        const code=codeOf(scan.value),ok=code===scannerSample;
+        last.value={code,ok,message:ok?'Тестовый код прочитан верно':'Режим проверки. Ожидается '+scannerSample};
+        scan.value='';
+        return;
+      }
       if(index.value.size!==items.value.length){last.value={message:'Найдены одинаковые коды в задании. Уточните список изделий.'};return}
       last.value=checkCode(index.value,seen.value,scan.value);
       if(last.value.ok)seen.value.add(last.value.code);
@@ -357,7 +382,7 @@ export default {
     const waiting = ref(false);
     let off = null;
     async function print() {
-      if (!items.value.length || waiting.value) return;
+      if (diagnostic.value || !items.value.length || waiting.value) return;
       // Момент печати — по часам сервера в часовом поясе программы (и запись в историю заказов);
       // нет ответа за 1,5 с или ошибка — по часам этого устройства: печать не ждёт и не отменяется
       waiting.value = true;
@@ -384,7 +409,7 @@ export default {
 
     const style = computed(() => ({ '--lw': sz.value.w + 'mm', '--lh': sz.value.h + 'mm' }));
     const lbCls = computed(() => ['lb--' + size.value, sz.value.w < 70 ? 'lb--s' : sz.value.w < 90 ? 'lb--m' : '']);
-    return { scan,last,missing,unchecked,seen,verify,resetScan,KINDS, SIZES, SETS, kind, size, barcode, sets, order, only, all, SHOW, save, toggleSet, items, shown, counts, marksList, hasCut, cartOnly, cartChoices,
+    return { diagnostic,proof,reader,toggleProof,printProof,scannerSample,scan,last,missing,unchecked,seen,verify,resetScan,KINDS, SIZES, SETS, kind, size, barcode, sets, order, only, all, SHOW, save, toggleSet, items, shown, counts, marksList, hasCut, cartOnly, cartChoices,
       printing, print, stamp, waiting, style, lbCls, jobNo, sz };
   },
   template: `
@@ -400,7 +425,7 @@ export default {
         <label v-if="kind==='piece' && cartChoices.length" class="lbv__f">Тележка
           <select v-model="cartOnly" @change="only='';all=false"><option value="">Все по материалу</option><option v-for="c in cartChoices" :key="c" :value="c">{{c}}</option></select></label>
         <label class="lbv__ck"><input type="checkbox" v-model="barcode" @change="save"> штрихкод</label>
-        <button type="button" class="btn btn--sm btn--primary" :disabled="!items.length || waiting" @click="print">🖨 Печать этикеток ({{ items.length }})</button>
+        <button type="button" class="btn btn--sm btn--primary" :disabled="diagnostic || !items.length || waiting" @click="print">🖨 Печать этикеток ({{ items.length }})</button>
       </div>
       <div class="lbv__bar lbv__bar--2 no-print" v-if="kind === 'piece' || kind === 'bundle'">
         <span class="muted small">Кроме профиля (рама, створка, импост):</span>
@@ -415,10 +440,22 @@ export default {
       </div>
       <div class="wk no-print" v-if="kind!=='bundle'&&items.length">
         <div class="wb-tools"><b>Сверка штрихкодов · {{items.length-unchecked.length}} из {{items.length}}</b>
-          <input v-model="scan" placeholder="Сканер или код + Enter" aria-label="Штрихкод детали" @keydown.enter.prevent.stop="verify">
+          <input ref="reader" v-model="scan" placeholder="Сканер или код + Enter" :aria-label="diagnostic?'Тестовый штрихкод':'Штрихкод детали'" @keydown.enter.prevent.stop="verify" @keydown.tab="if(scan.trim()&&!$event.shiftKey){$event.preventDefault();verify()}">
           <button type="button" class="btn btn--sm" @click="verify">Проверить</button>
           <button type="button" class="btn btn--sm" @click="missing=!missing">Не проверено · {{unchecked.length}}</button>
-          <button type="button" class="btn btn--sm" @click="resetScan">Сбросить</button>
+          <button v-if="!diagnostic" type="button" class="btn btn--sm" @click="resetScan">Сбросить</button>
+          <button type="button" class="btn btn--sm" :aria-pressed="diagnostic" @click="toggleProof">{{diagnostic?'Вернуться к сверке':'Тест принтера и сканера'}}</button>
+        </div>
+        <div v-if="diagnostic" class="wb-tools">
+          <article ref="proof" style="text-align:center"><b>ТЕСТ · 58 × 40 мм</b>
+            <barcode :value="scannerSample" :module=".25" :height="9"/>
+            <div style="width:40mm;border-top:.4mm solid black;margin:1mm auto"></div><small>Контрольная линия 40 мм</small>
+          </article>
+          <div><b>Сверка задания приостановлена</b>
+            <p>Печатайте без полей в масштабе 100 %. Измерьте линию и отсканируйте код с окончанием Enter или Tab.</p>
+            <button type="button" class="btn btn--sm" @click="printProof">Пробная этикетка 58 × 40</button>
+            <small>Тест не попадает в историю заказа и не меняет счётчик.</small>
+          </div>
         </div>
         <b v-if="last" role="status" :class="{'wk-bad':!last.ok}">{{last.code}} · {{last.message}}
           <template v-if="last.item"> · {{last.item.mark||last.item.mk}} · {{last.item.sku||last.item.formula||last.item.name}} · {{last.item.len||last.item.size}} {{last.item.cart}}</template>

@@ -1567,7 +1567,7 @@ export default {
       </section>
 
       <!-- Вид, команды, свойства выбранного элемента и сохранение -->
-      <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips }">
+      <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips, 'qc-compact-tools': toolPrefs.compact }">
         <nav v-if="!c.item" class="qc-views qc-view-dock" @focusin="toolFocus" @focusout="focusHint=null" aria-label="Вид изделия">
             <button type="button" :aria-pressed="!free3d&&!photo" @click="chooseView(false);if(free3d)exit3d()">Чертёж</button>
             <button type="button" :aria-pressed="free3d" @click="chooseView(false);if(!free3d)enter3d()">3D</button>
@@ -1579,6 +1579,9 @@ export default {
             <button type="button" :aria-pressed="view === 'in'" @click="photo ? (view = 'in') : turn('in')" aria-label="Изнутри" title="Изнутри"><span class="q-icon" v-html="quickIcons.inside"></span><span>Изнутри</span></button>
             <button type="button" :aria-pressed="view === 'out'" @click="photo ? (view = 'out') : turn('out')" aria-label="Снаружи" title="Снаружи"><span class="q-icon" v-html="quickIcons.outside"></span><span>Снаружи</span></button>
           </div>
+            <button v-if="!c.item" class="qc-density" type="button" :aria-pressed="toolPrefs.compact" aria-label="Компактные инструменты" :title="toolPrefs.compact?'Вернуть подписи инструментов':'Инструменты в одну строку'" @click="toolPrefs.compact=!toolPrefs.compact">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5H21M3 19H21M3 9H8V15H3ZM10 9H14V15H10ZM16 9H21V15H16Z"/></svg>
+            </button>
             <button type="button" :disabled="!canUndo||orderLocked" @click="undo" title="Отменить · Ctrl+Z" aria-label="Отменить"><i v-html="quickIcons.undo"></i></button>
             <button type="button" :disabled="!canRedo||orderLocked" @click="redo" title="Повторить · Ctrl+Y" aria-label="Повторить"><i style="transform:scaleX(-1)" v-html="quickIcons.undo"></i></button>
         </div>
@@ -1602,6 +1605,11 @@ export default {
           <div role="group" aria-label="Основные инструменты" class="qc-primary-grid">
             <button v-for="q in quickSet.main" :key="q.name" type="button"
               :title="q.tip" :aria-label="q.name" :aria-disabled="!!q.reason" :aria-pressed="q.on" @click.stop="useTool(q)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{q.label}}</span>
+            </button>
+          </div>
+          <div v-if="quickSet.pinned.length && drawer!=='more'" class="qc-pinned" role="group" aria-label="Закреплённые инструменты">
+            <button v-for="q in quickSet.pinned" :key="q.name" type="button" :title="q.tip" :aria-label="q.name" :aria-disabled="!!q.reason" :aria-pressed="q.on" @click.stop="useTool(q)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{q.label}}</span>
             </button>
           </div>
@@ -1650,10 +1658,16 @@ export default {
             <kit-motion v-if="kitVisible" :sys="curSys" :geo="geo" :cell="selCell" :c="c" :cuts="result?.cuts" :facade="isFacadeSystem" :door="isDoorSystem"
               :pending="!!(stale||busy||error||!result)" @close="kitVisible=false"/>
           <section v-if="!c.item && drawer==='more'" id="qc-additional" class="qc-tools qc-secondary" @focusin="toolFocus" @focusout="focusHint=null">
+            <header class="qc-pin-head">
+              <button type="button" :aria-pressed="pinMode" @click.stop="pinMode=!pinMode">{{pinMode?'Готово':'Закрепить'}} · {{toolPrefs.pins.length}}/3</button>
+              <button v-if="pinMode&&toolPrefs.pins.length" type="button" @click.stop="toolPrefs.pins=[]">Снять все</button>
+            </header>
+            <small v-if="pinMode">Выберите до трёх команд. Повторный щелчок снимает закрепление.</small>
             <div role="group" aria-label="Дополнительные инструменты">
-              <button v-for="q in quickSet.extra" :key="q.name" type="button" :title="q.tip" :aria-label="q.name"
-                 :aria-disabled="!!q.reason" :aria-pressed="q.on" @click.stop="useTool(q)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{q.label}}</span>
+              <button v-for="q in quickSet.extra" :key="q.name" type="button" :title="pinMode?q.name:q.tip" :aria-label="(pinMode?'Закрепление · ':'')+q.name"
+                 :disabled="pinMode&&toolPrefs.pins.length>=3&&!toolPrefs.pins.includes(q.name)"
+                 :aria-disabled="pinMode?(toolPrefs.pins.length>=3&&!toolPrefs.pins.includes(q.name)):!!q.reason" :aria-pressed="pinMode?toolPrefs.pins.includes(q.name):q.on" @click.stop="pinMode?pinTool(q.name):useTool(q)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{toolPrefs.pins.includes(q.name)?'★ ':''}}{{q.label}}</span>
               </button>
             </div>
           </section>
@@ -10039,6 +10053,21 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       drawer.value='';sideNote.value='';
     });
     // Подписи краткие, доступность, обработчики и пояснения остаются общими.
+    const toolKey=scoped('ctor.toolPrefs');
+    const toolPrefs=reactive((()=>{
+      let v;
+      try{v=JSON.parse(localStorage.getItem(toolKey))}catch{}
+      const pins=Array.isArray(v?.pins)?v.pins.filter(k=>typeof k==='string'):[];
+      return {compact:v?.compact!==false,pins:[...new Set(pins)].slice(0,3)};
+    })());
+    const pinMode=ref(false);
+    watch(drawer,()=>{pinMode.value=false});
+    watch(toolPrefs,v=>{try{localStorage.setItem(toolKey,JSON.stringify(v))}catch{}},{deep:true});
+    function pinTool(k){
+      const a=toolPrefs.pins,i=a.indexOf(k);
+      if(i>=0)a.splice(i,1);
+      else if(a.length<3)a.push(k);
+    }
     const quickSet=computed(()=>{
       const labels={
         'Вертикальный импост':'Импост ↕','Горизонтальный импост':'Импост ↔',
@@ -10065,7 +10094,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           run:()=>{multi.value=[];openCellModal(active.path);cmTab.value='hw';}});
       }
       const main=primary.map(label=>list.find(q=>q.label===label)).filter(Boolean);
-      return {main,extra:list.filter(q=>!main.includes(q))};
+      const extra=list.filter(q=>!main.includes(q));
+      const pinned=toolPrefs.pins.map(k=>extra.find(q=>q.name===k)).filter(Boolean);
+      return {main,extra,pinned};
     });
     // Примерка отделки работает только с копией геометрии. До «Применить» не трогаем заказ.
     const finishSide = ref('in'), trialColor = ref(null);
@@ -10137,7 +10168,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
     });
     watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
-    return { costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { toolPrefs,pinMode,pinTool,costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

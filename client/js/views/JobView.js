@@ -389,7 +389,8 @@ export default {
       <!-- Раскрой профиля: страница «Раскрой», встроенная во вкладку (без выбора заказов, параметры свёрнуты) -->
       <div v-if="seen.cut" v-show="step === 'cut'" class="jv-pane jv-pane--cut" :class="paneOut('cut')">
         <p v-if="!canCut" class="jv-na no-print">Нет доступа к раскрою — нужно право «раскрой: смотреть».</p>
-        <div v-else class="jv-embed"><cutting-view embedded :orders="orderIds" :job-opt="job.cut_opt" :can-save="canEdit" :pack="packing"
+        <div v-else class="jv-embed"><button v-if="job.manual_rev&&canEdit" type="button" class="btn no-print" @click="resetManual">Вернуть автоматическую карту задания</button>
+          <cutting-view :key="planKey" embedded :job-id="+job.id" @saved-plan="refreshPlan" :orders="orderIds" :job-opt="job.cut_opt" :can-save="canEdit" :pack="packing"
             @busy="ready.cut = false" @ready="ready.cut = true" @save-opt="saveCutOpt"/></div>
       </div>
 
@@ -704,8 +705,15 @@ export default {
     }
     watch(step, () => nextTick(revealTab));
     /** Свои параметры раскроя задания (⚙ во вкладке «Раскрой профиля»): сохранить и обновить документы (этикетки, планшеты — по ним). */
+    const planKey=ref(0);
+    async function refreshPlan(){apply(await api.job(id));await loadSheets();planKey.value++}
+    async function resetManual(){
+      if(!confirm('Вернуть автоматическую карту для цеха?'))return;
+      await patch({manual_plan:{reset:job.value.manual_rev}});
+      await loadSheets();planKey.value++;
+    }
     async function saveCutOpt(o) {
-      await patch({ cut_opt: o });
+      await patch({ cut_opt: o });planKey.value++;
       loadSheets();
     }
     // Ссылка на этот же адрес с другой вкладкой (назад/вперёд браузера, ссылка изнутри страницы).
@@ -979,7 +987,7 @@ export default {
     return { BOARD_HINT, canIssue, issuing, issue, job, statuses, sheets, sheetsBusy, cartPlan, labelsForCart, error, doneAt, stageDone, unitPct, totalPct, readyUnits, color,
       canEdit, canTick, canReady, canCut, canPurchase, oneClient, unitLine, dueCls, dueHint, readying, closeDd, shortNo, date,
       boardQuery, boardMode, boardFiltered, visibleUnits, visibleMarks, progressBusy, patchBusy, toggle, toggleStage, toggleAll, patch, ordersReady, remove, print, printWhat, rowSig, boardSig,
-      step, seen, tabsShown, navTabs, packTabs, tabsEl, go, dm, orderIds, ready, saveCutOpt, glassNeed, iguNeed, iguOff, toggleIgu, panelsN, purchaseLink, poRows,
+      step, seen, tabsShown, navTabs, packTabs, tabsEl, go, dm, orderIds, ready, planKey,refreshPlan,resetManual,saveCutOpt, glassNeed, iguNeed, iguOff, toggleIgu, panelsN, purchaseLink, poRows,
       stations,pickStation,packN, packTitles, togglePack, packing, paneOut, preparing, printPack, packShort };
   },
 };

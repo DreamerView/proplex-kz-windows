@@ -5,6 +5,8 @@ namespace App\Controllers;
 
 use App\Calc\Catalog;
 use App\Calc\Engine;
+use App\Calc\ManualPlan;
+require_once __DIR__.'/../Calc/ManualPlan.php';
 use App\Database;
 use App\HttpException;
 use App\Request;
@@ -167,7 +169,8 @@ final class ProductionController
         $own = json_decode((string)($job['cut_opt'] ?? ''), true);
         // Cart capacity lives in the existing JSON column, separately from cutting parameters.
         $job['cart_cells'] = is_array($own['cart_cells'] ?? null) ? $own['cart_cells'] : null;
-        if (is_array($own)) unset($own['cart_cells'], $own['patterns'], $own['batch_cut']);
+        $job['manual_rev']=isset($own['manual'])?hash('sha256',json_encode($own['manual'])):null;
+        if (is_array($own)) unset($own['manual'],$own['cut_posted'],$own['cart_cells'], $own['patterns'], $own['batch_cut']);
         $job['cut_opt'] = is_array($own) && $own ? $own : null;
         $units = self::units($job['id']);
         $progress = [];
@@ -223,17 +226,42 @@ final class ProductionController
         // A row lock prevents cart saves from overwriting saw settings, and vice versa.
         // Only a user saving settings changes the existing record. No table/migration required.
         $pdo = Database::pdo();
-        $lock = $changeCut || $changeCart;
+        $manual=array_key_exists('manual_plan',$in);
+        if ($manual && count($in)!==1) throw new HttpException('Сохраните карту отдельно',422);
+        $lock = $changeCut || $changeCart || $manual;
         if ($lock) $pdo->beginTransaction();
         try {
             if ($lock) {
-                $q = $pdo->prepare('SELECT cut_opt FROM ' . self::t('jobs') . ' WHERE id = ? FOR UPDATE');
+                $q = $pdo->prepare('SELECT * FROM ' . self::t('jobs') . ' WHERE id = ? FOR UPDATE');
                 $q->execute([$job['id']]);
                 $row = $q->fetch();
                 if (!$row) throw new HttpException('Задание не найдено', 404);
                 $prev = json_decode((string)($row['cut_opt'] ?? ''), true);
                 $prev = is_array($prev) ? $prev : [];
                 $stored = self::mergeJobOptions($prev, $changeCut ? $own : null, $cart);
+                if ($changeCut && (!empty($prev['manual'])||!empty($prev['cut_posted']))) throw new HttpException('Карта сохранена. Параметры резки заблокированы.',409);
+                if ($manual) {
+                    $id=(int)$job['id'];
+                    if ($row['status']!=='new'||isset($prev['cut_posted'])||isset(json_decode((string)$row['steps'],true)['cut']))
+                        throw new HttpException('Раскрой уже принят или задание в работе',409);
+                    foreach (['job_progress','shop_done','shop_sessions','stock_moves'] as $table) {
+                        if ($pdo->query('SELECT 1 FROM '.self::t($table).' WHERE job_id='.$id.' LIMIT 1 FOR UPDATE')->fetchColumn())
+                            throw new HttpException('По заданию уже есть операции',409);
+                    }
+                    $request=$in['manual_plan'];
+                    if (isset($request['reset'])) {
+                        if (!isset($prev['manual'])||$request['reset']!==hash('sha256',json_encode($prev['manual']))) throw new HttpException('Карта изменилась',409);
+                        unset($stored['manual']);
+                    } else {
+                        $current=self::sheetsData($row);
+                        $plan=$current['cutting'];
+                        if ($current['errors']||!$plan||$plan['revision']!==($request['revision']??null)||empty($request['moves'])||!is_array($request['moves']))
+                            throw new HttpException('Проверьте задание и актуальность карты',409);
+                        $stored['manual']=['base'=>$plan['base'],'moves'=>array_merge($prev['manual']['moves']??[],$request['moves'])];
+                        $row['cut_opt']=json_encode($stored,JSON_THROW_ON_ERROR);
+                        self::sheetsData($row);
+                    }
+                }
                 $d['cut_opt'] = $stored ? json_encode($stored) : null;
             }
             if ($d) {
@@ -535,6 +563,12 @@ final class ProductionController
         // Параметры пилы — по настройкам цеха, а если у задания свои (шаг «Раскрой профиля», ⚙) — свои: карта та же, что в офисе
         $cutting = $cutting ? CuttingController::build(array_map('intval', $orderIds), $catalog, $set,
             CuttingController::jobOptions($set, $job['cut_opt'] ?? null), $results) : null;
+        if ($cutting) {
+            $own=json_decode((string)($job['cut_opt']??''),true);
+            $cutting=ManualPlan::apply($cutting,$own['manual']??null);
+            $cutting['posted']=isset($own['cut_posted']);
+            $cutting['defaults']=CuttingController::defaults($set);
+        }
         $company = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE skey IN ('company_name', 'company_phone')")->fetchAll(\PDO::FETCH_KEY_PAIR);
         return [
             // Отметки шагов подготовки — в GET /jobs/{id}; документы (и планшеты) получают задание как раньше

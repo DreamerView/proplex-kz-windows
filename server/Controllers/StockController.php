@@ -359,6 +359,24 @@ final class StockController
         $pdo=Database::pdo();
         $pdo->beginTransaction();
         try {
+            if ($orders) {
+                $jobs=$pdo->query('SELECT * FROM '.self::t('jobs').' WHERE id IN (SELECT job_id FROM '.self::t('job_orders').' WHERE order_id IN ('.implode(',',$orders).')) FOR UPDATE')->fetchAll();
+                $matched=false;
+                foreach ($jobs as $job) {
+                    $saved=json_decode((string)($job['cut_opt']??''),true)?:[];
+                    if (!empty($saved['cut_posted']) && $saved['cut_posted']!==$key) throw new HttpException('Остатки задания уже проведены',409);
+                    if (empty($saved['manual']) && empty($in['job_id'])) continue;
+                    if ((int)($in['job_id']??0)!==(int)$job['id']) throw new HttpException('Проведите остатки из сохранённой карты задания',409);
+                    $plan=ProductionController::sheetsData($job)['cutting'];
+                    $expected=array_map('intval',$plan['order_ids']);sort($expected);
+                    if ($plan['revision']!==($in['revision']??null)||$expected!==$orders||$used||$plan['errors']||$plan['remnants']!=($in['remnants']??null))
+                        throw new HttpException('Карта изменилась. Обновите задание',409);
+                    $matched=true;
+                    $saved['cut_posted']=$key;
+                    $pdo->prepare('UPDATE '.self::t('jobs').' SET cut_opt=? WHERE id=?')->execute([json_encode($saved),$job['id']]);
+                }
+                if (!empty($in['job_id'])&&!$matched) throw new HttpException('Задание не найдено',409);
+            }
             $batch=$pdo->prepare('INSERT INTO '.self::t('remnant_batches').' (fingerprint,source,saved_count,used_count) VALUES (?,?,?,?)');
             try { $batch->execute([$key,$source,$n,count($used)]); }
             catch (\PDOException $e) {

@@ -67,6 +67,7 @@ export default {
     /** Встроен в страницу задания. */
     embedded: { type: Boolean, default: false },
     /** Свои параметры раскроя задания ({ kerf, trim, … } или null — как в настройках цеха). */
+    jobId: Number,
     jobOpt: { type: Object, default: null },
     /** Можно сохранить параметры у задания. */
     canSave: { type: Boolean, default: false },
@@ -75,7 +76,7 @@ export default {
   },
   // busy — начал (пере)считать, ready — посчитал (успешно или с ошибкой): странице задания — для печати пакета;
   // save-opt — сохранить параметры у задания (null — как в настройках цеха)
-  emits: ['busy', 'ready', 'stored', 'save-opt'],
+  emits: ['busy', 'ready', 'stored', 'saved-plan', 'save-opt'],
   template: `
     <!-- Своя страница: профиль, стекло или рамки стеклопакетов — те же заказы -->
     <div v-if="!embedded" class="seg seg--sm no-print" role="group" aria-label="Что раскраивать">
@@ -126,7 +127,7 @@ export default {
                     :title="hasOwn ? 'У задания свои параметры раскроя — щёлкните, чтобы посмотреть или поменять' : 'Параметры раскроя: кант, пила, деловой остаток, резка парами — как в настройках цеха'">⚙ {{ hasOwn ? 'свои параметры' : 'параметры' }}</button>
             <router-link v-if="!embedded" class="btn btn--ghost btn--xs" :to="'/cutting/glass?orders=' + d.order_ids.join(',')" title="Стёкла стеклопакетов этих заказов — по листам">Раскрой стекла</router-link>
             <button v-if="!embedded" type="button" class="btn btn--ghost btn--xs" :aria-expanded="showLen" @click="showLen = !showLen" title="Какой длины хлыст выгоднее заказать для этих заказов">Подбор длины</button>
-            <a v-if="!d.manual" class="btn btn--ghost btn--xs" :href="csvUrl">CSV</a>
+            <a v-if="!d.manual&&!d.saved_manual" class="btn btn--ghost btn--xs" :href="csvUrl">CSV</a>
             <label class="check cx-listchk" title="Печать списком, как у RasKon: по каждому хлысту отрезки строками — угол, длина, угол, изделие и деталь; компактно, на листе A4 стоя. Без галочки — цветные карты хлыстов"><input type="checkbox" v-model="listPrint"> списком</label>
             <button class="btn btn--sm" @click="print" title="Форма для цеха; в окне печати выберите «Сохранить как PDF», чтобы получить файл">🖨 Печать / PDF</button>
           </div>
@@ -188,7 +189,10 @@ export default {
         </nav>
 
         <!-- Карты: хлысты крупно, в отрезке — длина, деталь и изделие -->
+        <p v-if="embedded&&jobId&&!d.revision" class="warnings">Пробный раскрой. Сверьте сохранённую карту задания перед резкой. <button type="button" @click="resetOpt">Карта цеха</button></p>
+        <b v-if="d.saved_manual&&!d.manual">Ручная карта задания · на планшетах после обновления</b>
         <div v-if="d.manual" class="wb-tools" role="status">
+          <button v-if="embedded&&canSave&&d.revision" type="button" :disabled="loading||storing" @click="saveManual">Сохранить для цеха</button>
           <b>Ручная карта для печати</b> Только до перерасчёта. Склад и планшеты без изменений.
           <button type="button" @click="undoCut(false)" :disabled="loading">Отменить перенос</button>
           <button type="button" @click="undoCut(true)" :disabled="loading">Вернуть автоматическую</button>
@@ -201,9 +205,9 @@ export default {
             </div>
             <div v-if="a.batch" class="small muted">Заказов {{ a.batch.orders }} · раздельно {{ a.batch.separate }} хл. · вместе {{ a.batch.joint }} хл. · {{ a.batch.split ? 'выбрана раздельная резка' : a.batch.delta < 0 ? 'сохранены заданные пары' : 'общая карта' }}</div>
             <ul v-if="a.oversize.length" class="warnings"><li v-for="o in a.oversize" :key="o">⚠ Длиннее хлыста: {{ o }}</li></ul>
-            <button v-if="!embedded&&!stored&&!a.oversize.length&&!d.errors.length" class="btn btn--xs btn--ghost" :disabled="loading||storing" type="button" @click="toggleMove(a)">{{editing===a?'Закрыть перенос':'Перенести отрезок'}}</button>
+            <button v-if="(!embedded||canSave&&d.revision)&&!stored&&!a.oversize.length&&!d.errors.length" class="btn btn--xs btn--ghost" :disabled="loading||storing" type="button" @click="toggleMove(a)">{{editing===a?'Закрыть перенос':'Перенести отрезок'}}</button>
             <div v-if="editing===a" class="cut-move">
-              <small>Выберите деталь, затем укажите хлыст или перетащите её в нужную строку. Вариант действует до перерасчёта, только для печати.</small>
+              <small>Выберите деталь, затем укажите хлыст или перетащите её в нужную строку. До сохранения вариант действует только для печати.</small>
               <strong role="status">{{moveMessage}}</strong>
               <div v-for="(b,i) in a.bars" :key="i" @dragover.prevent @drop.prevent="placeCut(a,i)">
                 <button class="btn btn--xs" type="button" :disabled="!moving||moving.from===i" @click="placeCut(a,i)">→ №{{b.n}}</button>
@@ -273,7 +277,7 @@ export default {
       <!-- ===== Печать / PDF: белый лист, хлысты крупно, подписи — в отрезках; каждый профиль — своей картой ===== -->
       <div class="cx-print" :class="{ 'cx-print--pages': manyPages && !listPrint, 'cx-print--list': listPrint }">
         <div class="cx-print__head">
-          <b>КАРТА РАСКРОЯ <template v-if="d.manual">· РУЧНОЙ ВАРИАНТ · вне планшетов и склада</template></b>
+          <b>КАРТА РАСКРОЯ <template v-if="d.manual">· РУЧНОЙ ВАРИАНТ · вне планшетов и склада</template><template v-else-if="d.saved_manual"> · РУЧНАЯ КАРТА ЗАДАНИЯ</template></b>
           <span>Заказы: {{ who(true) }}</span>
           <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · общий порог {{ d.options.remnant_min }} мм<template v-if="d.options.tail_to"> · без остатков {{ d.options.tail_from }}–{{ d.options.tail_to }} мм</template><template v-if="d.options.sizes_max"> · размеров на хлысте до {{ d.options.sizes_max }}</template><template v-if="aluLine"> · {{ aluLine }}</template></span>
         </div>
@@ -368,7 +372,7 @@ export default {
       if (!confirm(`На склад: ${n} деловых остатков${u ? `, списать использованные остатки: ${u}` : ''}. Делайте это, когда раскрой действительно пошёл в работу.`)) return;
       try {
         storing.value=true;
-        const response=await api.storeRemnants({order_ids:plan.order_ids, remnants:plan.remnants,used:plan.remnants_used||[],source:'Раскрой '+plan.orders.join(', ')});
+        const response=await api.storeRemnants({...(plan.revision?{job_id:props.jobId,revision:plan.revision}:{}),order_ids:plan.order_ids, remnants:plan.remnants,used:plan.remnants_used||[],source:'Раскрой '+plan.orders.join(', ')});
         if(d.value===plan)stored.value=response.duplicate?'Уже проведено · повтор пропущен':'✓ на складе';
         emit('stored');
       } catch (e) { error.value = e.message; } finally {storing.value=false}
@@ -383,9 +387,10 @@ export default {
     }
     function placeCut(a,to){
       const m=moving.value,idx=d.value.articles.indexOf(a);
-      if(loading.value||storing.value||stored.value||props.embedded||!m||m.a!==a||idx<0)return;
+      if(loading.value||storing.value||stored.value||(props.embedded&&(!props.canSave||!d.value.revision))||!m||m.a!==a||idx<0)return;
       try{
         const after=moveCut(d.value,idx,m.from,m.index,to);
+        after.moves=[...(d.value.moves||[]),[idx,m.from,m.index,to]];
         original??=d.value;history.push(d.value);if(history.length>20)history.shift();
         d.value=after;editing.value=d.value.articles[idx];moving.value=null;moveMessage.value='Перенесено. Итоги и остатки обновлены.';
       }catch(e){moveMessage.value=e.message}
@@ -542,7 +547,7 @@ export default {
       for (const k of Object.keys(opt)) opt[k] = null;
       opt.use_remnants = false;
       for (const k of OWN_KEYS) if (own()[k] !== undefined && own()[k] !== null) opt[k] = own()[k];
-      build();
+      build(true);
     }
     /** Свои параметры у задания: только то, что отличается от настроек цеха (всё как в настройках — null). */
     function saveOpt() {
@@ -567,7 +572,16 @@ export default {
 
     // Номер расчёта: ответ прежнего расчёта (состав задания поменялся, пока считали) не ложится поверх нового
     let runNo = 0;
-    async function build() {
+    async function saveManual(){
+      if(!props.canSave||!props.jobId||!d.value?.manual||!d.value.revision||loading.value||storing.value)return;
+      const plan=d.value;
+      storing.value=true;error.value='';
+      try{
+        await api.updateJob(props.jobId,{manual_plan:{revision:plan.revision,moves:plan.moves}});
+        emit('saved-plan');await build(true);
+      }catch(e){error.value=e.message}finally{storing.value=false}
+    }
+    async function build(savedPlan=false) {
       const my = ++runNo;
       loading.value = true;
       emit('busy');
@@ -575,14 +589,16 @@ export default {
       try {
         // Внутри задания адрес страницы — задания (шаг), его не трогаем
         if (!props.embedded) router.replace({ query: { orders: picked.value.join(',') } });
-        const r = (await api.cutting(query())).data;
+        let r;
+        if(props.embedded&&props.jobId&&savedPlan===true)r=(await api.jobSheets(props.jobId)).data.cutting;
+        else r=(await api.cutting(query())).data;
         if (my !== runNo) return;
         toggleMove(null);original=null;history=[];
         d.value = r;
         len.rows = null;
         for (const k of ['kerf', 'kerf_reinf', 'trim', 'trim_end', 'remnant_min', 'pairs']) opt[k] ??= d.value.options[k];
         if (sel.value !== 'all' && !r.articles.some((a) => akey(a) === sel.value)) sel.value = 'all';
-        stored.value = false;
+        stored.value = r.posted?'✓ на складе':false;
       } catch (e) {
         if (my === runNo) error.value = e.message;
       } finally {
@@ -598,7 +614,7 @@ export default {
       watch(() => idsOf(props.orders).join(','), (v, old) => {
         if (v === old) return;
         picked.value = v ? v.split(',').map(Number) : [];
-        if (picked.value.length) build(); else { runNo++; loading.value = false; d.value = null; emit('ready'); }
+        if (picked.value.length) build(true); else { runNo++; loading.value = false; d.value = null; emit('ready'); }
       });
     }
 
@@ -606,7 +622,7 @@ export default {
       if (props.embedded) {
         // Раскрой — сразу; список заказов нужен только для подписи «чьи заказы» (нет прав — подпись номерами)
         api.cuttingCandidates().then((r) => { candidates.value = r.data; statuses.value = r.statuses; }).catch(() => {});
-        if (picked.value.length) build(); else emit('ready');
+        if (picked.value.length) build(true); else emit('ready');
         return;
       }
       try {
@@ -619,7 +635,7 @@ export default {
       }
     });
 
-    return { editing,moving,moveMessage,toggleMove,pickCut,placeCut,undoCut,showLen, len, findLen, canStore, storing, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
+    return { saveManual,editing,moving,moveMessage,toggleMove,pickCut,placeCut,undoCut,showLen, len, findLen, canStore, storing, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
       toGlass, toSpacers, offNorm, optLine, aluLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, listPrint, ends, shape, mapsEl, scaleOf,
       akey, who, num, tone: STATUS_TONE, print: () => window.print() };
   },

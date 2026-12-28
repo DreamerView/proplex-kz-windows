@@ -267,3 +267,9 @@ dialog.wb-fit::backdrop{background:#0a23454f}
   .pp-paper .pp-sheet thead{display:table-header-group}
   .pp-paper .pp-sheet h3{font-size:9pt}
 }
+
+.wp-tech{padding:12px 16px;font-size:13px;line-height:1.55;overflow:auto;max-height:75vh;overflow-wrap:anywhere}
+.wp-tech h4,.wp-tech p{margin:6px 0}
+.wp-tech button,.wp-tech select{max-width:100%;padding:4px 9px;border:1px solid #94b8ca;background:#f3f9ff;color:#164b74;border-radius:5px;cursor:pointer}
+.wp-tech :disabled{opacity:.55;cursor:default}
+.wp-tech article{margin:8px 0;padding:8px;border-left:3px solid #238573;background:#edf9f6;color:#163849}

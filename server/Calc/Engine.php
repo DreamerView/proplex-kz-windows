@@ -3197,9 +3197,9 @@ final class Engine
         }
         // В D'oro правило glass_m даёт только наружный EPDM0001. Внутренний выбирается по таблице 4-1.
         if ($this->isDoro() && empty($adj['seal']) && !$this->sealPulled && $this->sealRules && isset($pair[1])) {
-            $this->add($pair[1], 2 * ($gw + $gh) / 1000);
+            $this->add($selectedSeal=$pair[1], 2 * ($gw + $gh) / 1000);
         }
-        if (empty($adj['seal']) && !$this->sealPulled && !$this->sealRules) $this->add($pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
+        if (empty($adj['seal']) && !$this->sealPulled && !$this->sealRules) $this->add($selectedSeal=$pair[1] ?? $this->sealArt('seal_glass', (int)$glass['thickness']), 2 * 2 * ($gw + $gh) / 1000);
         $this->fillsInfo[] = [$r['w'] * $r['h'] / 1e6, (float)($glass['r_value'] ?? 0), (float)$glass['weight_m2'] * $area,
             2 * ($r['w'] + $r['h']) / 1000, ($glass['formula'] ?? '') ?: ($glass['name'] ?? ''), $glass['kind'] ?? '', (int)$glass['id']];
         $part = [
@@ -3209,6 +3209,7 @@ final class Engine
                 'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
         ];
+        if (isset($selectedSeal['sku'])) $part['glass']['seal_sku']=$selectedSeal['sku'];
         if (!$fac && $adj['bead']) $part['glass']['beads'] = $adj['bead'];
         if ($lambri) $part['glass']['slats']=$slats;
         $this->iguFill($part['glass'], $glass, null);
@@ -6949,7 +6950,7 @@ final class Engine
             $this->warnOnce('Dora 45 · 4550 на 6 мм, 4551 на 24 мм по 4-1 и прайсу Gold. Подписи на листе 2-2 расходятся. Сверьте образец до резки.');
         }
         $expected = $this->doroPair($thickness);
-        $glassMm = (int)$thickness;
+        $glassMm = $thickness;
         if ($expected && empty($this->sys['bead_table'])) throw new HttpException('Включите таблицу штапиков Dora 4-1', 422);
         if (empty($this->sys['bead_table']) || $glassMm <= 0) return null;
         $want = (int)(($this->c['extras'] ?? [])['seal_glass_id'] ?? 0);

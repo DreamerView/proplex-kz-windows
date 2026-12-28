@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {planBars} from '../client/js/cutPlan.js';
+import {mergePriceFlags} from '../client/js/costReview.js';
 import {materialKey} from '../client/js/specMaterial.js';
 import {whipPurchase} from '../client/js/whipPurchase.js';
 import {materialList,stepFor,orderQty} from '../client/js/materialList.js';
@@ -14,9 +15,9 @@ const start = src.indexOf('    const cutsScoped = computed(');
 const end = src.indexOf('    /** Себестоимость выбранного объёма', start);
 assert.ok(start >= 0 && end > start, 'Не найден расчёт раскроя и спецификации');
 const calculate = new Function('scopeSrc','scopeNow','catalog','computed','stepFor','orderQty',
-  'planBars','materialKey','stale','busy',src.slice(start,end) + 'return {cuts:cutsScoped.value,bom:bomScoped.value};');
+  'planBars','materialKey','stale','busy','mergePriceFlags',src.slice(start,end) + 'return {cuts:cutsScoped.value,bom:bomScoped.value};');
 export const run = items => calculate({value:items},{value:'all'},{value:{settings:{remnant_min:500}}},
-  fn=>({value:fn()}),stepFor,orderQty,planBars,materialKey,{value:false},{value:false});
+  fn=>({value:fn()}),stepFor,orderQty,planBars,materialKey,{value:false},{value:false},mergePriceFlags);
 
 export function fixture(num) {
   const path = 'tests/alhause' + num;

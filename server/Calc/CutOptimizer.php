@@ -64,12 +64,13 @@ final class CutOptimizer
      * (count = 2). Непарные остатки режутся обычным порядком.
      * Свой выбор у отрезка — ключ pp (1 — по одному хлысту, 2 — парой; из окна «Раскрой» расчёта) — сильнее $paired.
      * @param list<array{len: float}> $pieces отрезки (можно с label, angle, mark, pp)
+     * @param array{tail_from?: float, tail_to?: float, sizes_max?: int} $rule пожелания цеха, см. rule()
      * @return array{bars: list<array>, oversize: list<array>, algo: string, whips: int, paired: bool}
      */
     // Stock is already separated by SKU and finish. Account for one clean-up
     // cut on a remnant, and leave a saw kerf before any reusable tail.
     public static function fromStock(array $pieces,array $stock,float $whip,float $kerf,float $trim,
-        float $minimum,bool $paired,?float $end,bool $patterns,bool $pairsOn): array
+        float $minimum,bool $paired,?float $end,bool $patterns,bool $pairsOn,array $rule=[]): array
     {
         $stock=array_values(array_column($stock,null,'id'));
         usort($stock,fn($a,$b)=>[$a['len'],$a['id']]<=>[$b['len'],$b['id']]);
@@ -103,7 +104,7 @@ final class CutOptimizer
                 $used[]=['id'=>$bin['id'],'place'=>$bin['place']??null,'len'=>$bin['len'],'pieces'=>$bin['cuts'],'free'=>$free,'used'=>round($length,1)];
             }
             $plan=self::plan($pairsOn?$left:array_map(fn($p)=>array_diff_key($p,['pp'=>0]),$left),
-                $whip,$kerf,$trim,$minimum,$paired,$end,$patterns);
+                $whip,$kerf,$trim,$minimum,$paired,$end,$patterns,$rule);
             foreach ($plan['bars'] as $bar) $loss+=($whip-$bar['used']-($bar['remnant']?$bar['free']:0))*$bar['count'];
             $score=[count($plan['oversize']),$plan['whips'],round($loss,4),-$net,count($used)];
             if (!$best || $score<$best['score']) $best=compact('left','used','score','plan','mode');
@@ -111,7 +112,7 @@ final class CutOptimizer
         return $best;
     }
 
-    public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false, ?float $trimEnd = null, bool $patterns = true): array
+    public static function plan(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, bool $paired = false, ?float $trimEnd = null, bool $patterns = true, array $rule = []): array
     {
         $two = $one = [];
         $forcedPair = false;
@@ -122,7 +123,7 @@ final class CutOptimizer
             if ($pp === null ? $paired : (int)$pp === 2) $two[] = $p; else $one[] = $p;
         }
         if (!$two) {
-            $r = self::run($one, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns);
+            $r = self::run($one, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns, $rule);
             foreach ($r['bars'] as &$b) $b['count'] = 1;
             unset($b);
             return $r + ['whips' => count($r['bars']), 'paired' => false];
@@ -144,8 +145,8 @@ final class CutOptimizer
             }
             if (count($list) % 2) $singles[] = $list[count($list) - 1];
         }
-        $r1 = self::run($pairs, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns);
-        $r2 = self::run($singles, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns);
+        $r1 = self::run($pairs, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns, $rule);
+        $r2 = self::run($singles, $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns, $rule);
         $bars = [];
         foreach ($r1['bars'] as $b) $bars[] = $b + ['count' => 2];
         foreach ($r2['bars'] as $b) $bars[] = $b + ['count' => 1];
@@ -153,7 +154,7 @@ final class CutOptimizer
         $whips = 2 * count($r1['bars']) + count($r2['bars']);
         $baseline = $whips + 2 * $r1['pattern_saved'] + $r2['pattern_saved'];
         if (!$forcedPair && $pairs && !$r1['oversize'] && !$r2['oversize']) {
-            $single = self::run(array_merge($two, $one), $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns);
+            $single = self::run(array_merge($two, $one), $whip, $kerf, $trim, $remnantMin, $trimEnd, $patterns, $rule);
             $baseline = min($baseline, count($single['bars']) + $single['pattern_saved']);
             if (!$single['oversize'] && count($single['bars']) < $whips) {
                 foreach ($single['bars'] as &$bar) $bar['count'] = 1;
@@ -214,7 +215,7 @@ final class CutOptimizer
     }
 
     /** $trim — кант в начале хлыста, $trimEnd — в конце (null — как в начале). */
-    public static function run(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, ?float $trimEnd = null, bool $patterns = false): array
+    public static function run(array $pieces, float $whip, float $kerf, float $trim, float $remnantMin = 0, ?float $trimEnd = null, bool $patterns = false, array $rule = []): array
     {
         if (!$pieces) return ['bars' => [], 'oversize' => [], 'algo' => '', 'pattern_saved' => 0];
         $usable = $whip - $trim - ($trimEnd ?? $trim);
@@ -238,6 +239,10 @@ final class CutOptimizer
                 $score = self::score($bars, $remnantMin);
                 if ($score < $best['score']) $best = ['bars' => $bars, 'score' => $score, 'algo' => 'PATTERN'];
             }
+        }
+        if ($rule) {
+            $best = self::byRule($best, $fit, $usable, $kerf, $patterns ? $remnantMin : 0, $rule);
+            $baseline = max($baseline, count($best['bars']));
         }
         $bars = $best['bars'];
         // Хлысты с большим остатком — в конец: удобнее резать сначала плотные.
@@ -314,6 +319,135 @@ final class CutOptimizer
             $qty[$i]++;
             if (!$steps || $gap <= 1e-6) return;
         }
+    }
+
+    /**
+     * Пожелания цеха к карте; пустой массив — обычный раскрой, карты те же, что и раньше.
+     * tail_from…tail_to — неудобный остаток: такой длины стараемся не оставлять (число хлыстов от этого не растёт);
+     * sizes_max — разных длин на одном хлысте не больше (реже переставлять упор; хлыстов может стать больше).
+     */
+    public static function rule(array $opt): array
+    {
+        $rule = [];
+        $from = (float)($opt['tail_from'] ?? 0);
+        $to = (float)($opt['tail_to'] ?? 0);
+        if ($from > 0 || $to > 0) {
+            if ($to <= $from) throw new \App\HttpException('Неудобный остаток: «до» должно быть больше «от»', 422);
+            $rule = ['tail_from' => max(1.0, $from), 'tail_to' => $to];
+        }
+        if ((int)($opt['sizes_max'] ?? 0) > 0) $rule['sizes_max'] = (int)$opt['sizes_max'];
+        return $rule;
+    }
+
+    /** Остаток хлыста попадает в неудобные. */
+    private static function badTail(float $free, array $rule): bool
+    {
+        $f = round(max(0, $free));
+        return isset($rule['tail_to']) && $f >= $rule['tail_from'] && $f <= $rule['tail_to'];
+    }
+
+    /** Сколько разных длин на хлысте. */
+    private static function sizes(array $pieces): int
+    {
+        return count(array_flip(array_map(fn($p) => (string)round($p['len'], 1), $pieces)));
+    }
+
+    /** Лучшая карта с пожеланиями: меньше хлыстов → меньше неудобных остатков → больше деловых. */
+    private static function byRule(array $plain, array $fit, float $usable, float $kerf, float $remnantMin, array $rule): array
+    {
+        $max = $rule['sizes_max'] ?? 0;
+        $all = [$plain];
+        if ($max) {
+            foreach (['FFD' => false, 'BFD' => true] as $name => $bestFit) {
+                $all[] = ['bars' => self::packSizes($fit, $usable, $kerf, $bestFit, $max), 'algo' => $name];
+            }
+        } elseif (isset($rule['tail_to'])) {
+            foreach (['FFD' => false, 'BFD' => true] as $name => $bestFit) $all[] = ['bars' => self::pack($fit, $usable, $kerf, $bestFit), 'algo' => $name];
+        }
+        $best = null;
+        foreach ($all as $one) {
+            if ($max) foreach ($one['bars'] as $b) if (self::sizes($b['pieces']) > $max) continue 2;
+            if (isset($rule['tail_to'])) $one['bars'] = self::moveTails($one['bars'], $kerf, $rule);
+            $bad = count(array_filter($one['bars'], fn($b) => self::badTail($b['free'], $rule)));
+            [$n, $reusable, $largest] = self::score($one['bars'], $remnantMin);
+            $score = [$n, $bad, $reusable, $largest];
+            if ($best === null || $score < $best['score']) $best = ['bars' => $one['bars'], 'score' => $score, 'algo' => $one['algo']];
+        }
+        return $best;
+    }
+
+    /** Укладка, где на хлысте не больше $max разных длин. Отрезки — от длинных к коротким. */
+    private static function packSizes(array $pieces, float $usable, float $kerf, bool $bestFit, int $max): array
+    {
+        $bars = $open = [];
+        $min = $pieces ? (float)end($pieces)['len'] : 0;
+        foreach ($pieces as $p) {
+            $len = $p['len'];
+            $key = (string)round($len, 1);
+            $target = null;
+            foreach ($open as $i => $_) {
+                if ($bars[$i]['free'] + 1e-6 < $len || (!isset($bars[$i]['keys'][$key]) && count($bars[$i]['keys']) >= $max)) continue;
+                if ($target === null || $bars[$i]['free'] < $bars[$target]['free']) $target = $i;
+                if (!$bestFit) break;
+            }
+            if ($target === null) {
+                $target = count($bars);
+                $bars[] = ['pieces' => [], 'free' => $usable, 'keys' => []];
+                $open[$target] = true;
+            }
+            $bars[$target]['pieces'][] = $p;
+            $bars[$target]['keys'][$key] = true;
+            $bars[$target]['free'] -= $len + $kerf;
+            if ($bars[$target]['free'] + 1e-6 < $min) unset($open[$target]);
+        }
+        return array_map(fn($b) => ['pieces' => $b['pieces'], 'free' => $b['free']], $bars);
+    }
+
+    /**
+     * Убрать неудобные остатки: переложить отрезок на другой хлыст, взять с другого или поменять местами.
+     * Ход берём, только если у обоих хлыстов остаток станет удобным. Число ходов ограничено.
+     */
+    private static function moveTails(array $bars, float $kerf, array $rule): array
+    {
+        $max = $rule['sizes_max'] ?? 0;
+        $steps = 60000;
+        // По одному отрезку каждой длины: одинаковые дают тот же ход
+        $kinds = static function (array $bar): array {
+            $out = [null => null];
+            foreach ($bar['pieces'] as $i => $p) $out[(string)round($p['len'], 1)] ??= $i;
+            return $out;
+        };
+        $n = count($bars);
+        for ($b = 0; $b < $n; $b++) {
+            if (!$bars[$b]['pieces'] || !self::badTail($bars[$b]['free'], $rule)) continue;
+            for ($t = 0; $t < $n; $t++) {
+                if ($t === $b || !$bars[$t]['pieces']) continue;
+                $theirs = $kinds($bars[$t]);
+                foreach ($kinds($bars[$b]) as $i) foreach ($theirs as $j) {
+                    if ($i === null && $j === null) continue;
+                    if (--$steps < 0) break 4;
+                    $p = $i === null ? null : $bars[$b]['pieces'][$i];
+                    $q = $j === null ? null : $bars[$t]['pieces'][$j];
+                    $size = fn($x) => $x ? $x['len'] + $kerf : 0.0;
+                    $fb = $bars[$b]['free'] + $size($p) - $size($q);
+                    $ft = $bars[$t]['free'] + $size($q) - $size($p);
+                    if ($fb < -$kerf - 1e-6 || $ft < -$kerf - 1e-6 || self::badTail($fb, $rule) || self::badTail($ft, $rule)) continue;
+                    $nb = $bars[$b]['pieces'];
+                    $nt = $bars[$t]['pieces'];
+                    if ($p) unset($nb[$i]);
+                    if ($q) unset($nt[$j]);
+                    if ($q) $nb[] = $q;
+                    if ($p) $nt[] = $p;
+                    if ($max && (self::sizes($nb) > $max || self::sizes($nt) > $max)) continue;
+                    foreach ([$b => [$nb, $fb], $t => [$nt, $ft]] as $k => [$list, $free]) {
+                        usort($list, fn($x, $y) => $y['len'] <=> $x['len']);
+                        $bars[$k] = ['pieces' => $list, 'free' => $free];
+                    }
+                    continue 4;
+                }
+            }
+        }
+        return array_values(array_filter($bars, fn($x) => $x['pieces']));
     }
 
     private static function score(array $bars, float $remnantMin): array

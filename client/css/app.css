@@ -5255,6 +5255,12 @@ td:has(> input[type=number]), td:has(> input[inputmode=decimal]), td:has(> input
 .cx-gear.is-own { border-color: var(--c-primary); color: var(--c-primary); font-weight: 600; }
 .cx-gear.is-on { background: var(--c-primary-soft); }
 .cx-opt { margin: 0 0 8px; }
+.jb-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 8px; }
+.cx-len__scroll { overflow-x: auto; margin-top: 10px; }
+.cx-len__scroll td, .cx-len__scroll th { vertical-align: middle; }
+.cx-len__scroll .table th:not(:first-child), .cx-len__scroll .table td.cx-len__n { text-align: center; }
+.cx-len__n small { display: block; color: var(--c-muted, #6b7280); }
+@media (max-width: 640px) { .cx-len__scroll .table th, .cx-len__scroll .table td { padding: 7px 3px; font-size: 12px; } .cx-len__scroll .table th { font-size: 10px; letter-spacing: 0; } }
 .cx-opt__t { margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .cx-opt .btn-row { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
 .cx-fold { margin-top: 10px; }

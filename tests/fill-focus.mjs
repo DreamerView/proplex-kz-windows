@@ -9,7 +9,7 @@ for(const [range,expected] of [
   [[20,24,'Общее',[]],[]]
 ]){
  const ctx={range,q:'',glass:Array.from({length:42},(_,i)=>({thickness:i,name:'Пакет'}))};
- ctx.fits=Fill.methods.fits.bind(ctx);
+ for(const m of ['fits','fillTag','packType']) ctx[m]=Fill.methods[m].bind(ctx);
  ctx.compatible=Fill.computed.compatible.call(ctx);
  assert.deepEqual(Fill.computed.thicknesses.call(ctx),expected);
  assert.deepEqual(Fill.computed.tree.call(ctx).flatMap(g=>g.subs.flatMap(s=>s.items.map(x=>x.thickness))),expected);

@@ -24,15 +24,15 @@ export default {
   template: `
     <div class="jb-list" :class="{'jb-dense':compact}">
       <div class="no-print jb-controls" v-if="job.id">
-        <label><input type="checkbox" v-model="compact"> Компактный А4</label>
-        <label><input type="checkbox" v-model="marking"> Ведомость маркировки</label>
+        <label class="check check--sm"><input type="checkbox" v-model="compact"> Компактный А4</label>
+        <label class="check check--sm"><input type="checkbox" v-model="marking"> Ведомость маркировки</label>
         <template v-if="marking">
           <select v-model="kind" aria-label="Вид деталей"><option value="">Все детали</option><option v-for="(label,k) in partGroups" :key="k" :value="k">{{label}}</option></select>
           <select v-model="only" aria-label="Позиция задания"><option value="">Все изделия</option><option v-for="p in sheets.products" :key="p.mark" :value="p.mark">{{p.mark}} · {{p.name}}</option></select>
           <small>В печать · {{markedCount}} шт. по выбранным фильтрам</small>
         </template>
         <template v-else>
-        <label><input type="checkbox" v-model="separate"> По экземплярам со штрихкодом</label>
+        <label class="check check--sm"><input type="checkbox" v-model="separate"> По экземплярам со штрихкодом</label>
         <small>Бланков · {{pages.length}}. Для позиций без номеров экземпляров сохраняется общий бланк.</small>
         </template>
       </div>

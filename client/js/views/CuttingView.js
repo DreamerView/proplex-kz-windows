@@ -35,6 +35,9 @@ const OPTS = `
         <label class="opt-f" title="Сколько съедает болгарка на каждом резе армирования"><span>Болгарка, армир.</span><span class="ig"><input type="number" min="0" step="0.5" v-model.number="opt.kerf_reinf" placeholder="из настроек"><i>мм</i></span></label>
         <label class="opt-f" title="Остаток не короче — деловой (на склад), короче — в отход"><span>Общий порог, кроме ПВХ с нормами</span><span class="ig"><input type="number" min="0" step="50" v-model.number="opt.remnant_min" placeholder="из настроек"><i>мм</i></span></label>
         <label class="opt-f" title="Пусто — длина хлыста из справочника (у артикула или общая)"><span>Длина хлыста</span><span class="ig"><input type="number" min="0" step="100" v-model.number="opt.whip" placeholder="как в справочнике"><i>мм</i></span></label>
+        <label class="opt-f" title="Остатки такой длины и хранить неудобно, и выбросить жалко. Программа переложит отрезки, чтобы таких было меньше; хлыстов больше не станет. Пусто — не учитывать"><span>Неудобный остаток от</span><span class="ig"><input type="number" min="0" step="50" v-model.number="opt.tail_from" placeholder="не задан"><i>мм</i></span></label>
+        <label class="opt-f" title="Верхняя граница неудобного остатка"><span>Неудобный остаток до</span><span class="ig"><input type="number" min="0" step="50" v-model.number="opt.tail_to" placeholder="не задан"><i>мм</i></span></label>
+        <label class="opt-f" title="Сколько разных длин можно резать из одного хлыста: меньше — реже переставлять упор пилы, но хлыстов может стать больше. Пусто — сколько угодно"><span>Размеров на хлысте, до</span><span class="ig"><input type="number" min="0" max="20" step="1" v-model.number="opt.sizes_max" placeholder="любое"><i>шт</i></span></label>
         <label class="sw" title="Одинаковые отрезки рамы, створки и армирования — из двух сложенных хлыстов (настройка cut_pairs)">
           <input type="checkbox" :checked="opt.pairs !== false" @change="opt.pairs = $event.target.checked"><span class="sw__track"></span>
           <span class="sw__t">Резать парами<small>Авто экономит хлысты</small></span></label>
@@ -43,7 +46,8 @@ const OPTS = `
           <span class="sw__t">Сначала остатки склада<small>деловые обрезки</small></span></label>
       </div>`;
 /** Параметры, которые сравниваются с настройками (внутри задания карта должна совпасть с картой на планшетах цеха). */
-const NORM = { kerf: 'пила', kerf_reinf: 'болгарка', trim: 'кант в начале', trim_end: 'кант в конце', remnant_min: 'деловой остаток', whip: 'длина хлыста' };
+const NORM = { kerf: 'пила', kerf_reinf: 'болгарка', trim: 'кант в начале', trim_end: 'кант в конце', remnant_min: 'деловой остаток', whip: 'длина хлыста',
+  tail_from: 'неудобный остаток от', tail_to: 'неудобный остаток до', sizes_max: 'размеров на хлысте' };
 
 /**
  * Раскрой и оптимизация по заказам. Экран — компактно: параметры в одну строку, итог хлыстов по артикулам,
@@ -116,11 +120,36 @@ export default {
             <button v-if="embedded" type="button" class="btn btn--ghost btn--xs cx-gear" :class="{ 'is-on': showOpt, 'is-own': hasOwn }" :aria-expanded="showOpt" @click="showOpt = !showOpt"
                     :title="hasOwn ? 'У задания свои параметры раскроя — щёлкните, чтобы посмотреть или поменять' : 'Параметры раскроя: кант, пила, деловой остаток, резка парами — как в настройках цеха'">⚙ {{ hasOwn ? 'свои параметры' : 'параметры' }}</button>
             <router-link v-if="!embedded" class="btn btn--ghost btn--xs" :to="'/cutting/glass?orders=' + d.order_ids.join(',')" title="Стёкла стеклопакетов этих заказов — по листам">Раскрой стекла</router-link>
+            <button v-if="!embedded" type="button" class="btn btn--ghost btn--xs" :aria-expanded="showLen" @click="showLen = !showLen" title="Какой длины хлыст выгоднее заказать для этих заказов">Подбор длины</button>
             <a class="btn btn--ghost btn--xs" :href="csvUrl">CSV</a>
             <label class="check cx-listchk" title="Печать списком, как у RasKon: по каждому хлысту отрезки строками — угол, длина, угол, изделие и деталь; компактно, на листе A4 стоя. Без галочки — цветные карты хлыстов"><input type="checkbox" v-model="listPrint"> списком</label>
             <button class="btn btn--sm" @click="print" title="Форма для цеха; в окне печати выберите «Сохранить как PDF», чтобы получить файл">🖨 Печать / PDF</button>
           </div>
         </div>
+        <!-- Подбор длины хлыста: карту не меняет, только показывает, что заказать -->
+        <section v-if="showLen && !embedded" class="card card--tight cx-opt cx-len">
+          <p class="cx-opt__t"><b>Какой длины хлыст заказать</b> <span class="muted small">длина в мм × сколько хлыстов; карту раскроя и цены это не меняет</span></p>
+          <div class="opt-grid">
+            <label class="opt-f"><span>Длина от</span><span class="ig"><input type="number" min="1000" max="12000" step="100" v-model.number="len.from"><i>мм</i></span></label>
+            <label class="opt-f"><span>Длина до</span><span class="ig"><input type="number" min="1000" max="12000" step="100" v-model.number="len.to"><i>мм</i></span></label>
+            <label class="opt-f"><span>Шаг</span><span class="ig"><input type="number" min="10" step="10" v-model.number="len.step"><i>мм</i></span></label>
+          </div>
+          <div class="btn-row"><button type="button" class="btn btn--sm" :disabled="len.busy || !picked.length" @click="findLen">{{ len.busy ? 'Считаем…' : 'Подобрать' }}</button></div>
+          <p v-if="len.error" class="alert alert--error">{{ len.error }}</p>
+          <template v-if="len.rows">
+            <p v-if="len.partial" class="muted small">Заказ большой: проверены не все варианты. Увеличьте шаг.</p>
+            <div class="cx-len__scroll"><table class="table table--dense">
+              <thead><tr><th>Профиль</th><th>Сейчас</th><th>Выгоднее</th><th>Экономия</th></tr></thead>
+              <tbody><tr v-for="x in len.rows" :key="x.key">
+                <td><b>{{ x.role }}</b> {{ x.sku }}<small v-if="x.color"> · {{ x.color }}</small></td>
+                <td class="cx-len__n">{{ x.whip }} × {{ x.whips }}<small>{{ num(x.m, 1) }} м · отход {{ num(x.waste, 0) }}%</small></td>
+                <td class="cx-len__n"><template v-if="x.best"><b>{{ x.best.len }} × {{ x.best.whips }}</b><small>{{ num(x.best.m, 1) }} м · отход {{ num(x.best.waste_pct, 0) }}%</small></template><span v-else class="muted">{{ x.none ? 'нет подходящей длины' : 'текущая подходит' }}</span></td>
+                <td class="cx-len__n"><b v-if="x.best" class="is-ok">{{ num(x.m - x.best.m, 1) }} м</b><template v-else>—</template></td>
+              </tr></tbody>
+            </table></div>
+            <p class="muted small">Экономия — это сколько метров не придётся покупать. Деловые остатки от длинных хлыстов в ней не вычтены: если они у вас уходят в дело, выгода меньше. Перед заказом уточните у поставщика, даёт ли он такую длину.</p>
+          </template>
+        </section>
         <!-- Параметры задания: общие — из настроек цеха, у задания можно свои (по ним же режут на планшетах) -->
         <section v-if="embedded && showOpt" class="card card--tight cx-opt">
           <p class="cx-opt__t"><b>Параметры раскроя этого задания</b> <span class="muted small">{{ hasOwn ? 'свои — для этого задания (на планшетах цеха — те же)' : 'как в настройках цеха; поменяйте и сохраните — будут свои у этого задания' }}</span></p>
@@ -223,7 +252,7 @@ export default {
         <div class="cx-print__head">
           <b>КАРТА РАСКРОЯ</b>
           <span>Заказы: {{ who(true) }}</span>
-          <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · общий порог {{ d.options.remnant_min }} мм<template v-if="aluLine"> · {{ aluLine }}</template></span>
+          <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · общий порог {{ d.options.remnant_min }} мм<template v-if="d.options.tail_to"> · без остатков {{ d.options.tail_from }}–{{ d.options.tail_to }} мм</template><template v-if="d.options.sizes_max"> · размеров на хлысте до {{ d.options.sizes_max }}</template><template v-if="aluLine"> · {{ aluLine }}</template></span>
         </div>
         <table class="cxp-table cxp-total">
           <thead><tr><th>Профиль</th><th>Артикул</th><th>Наименование</th><th>Хлыст</th><th>Хлыстов</th><th>Отрезков</th><th>Деловые</th></tr></thead>
@@ -302,9 +331,9 @@ export default {
     const idsOf = (list) => (list || []).map(Number).filter((x) => x > 0);
     const picked = ref(props.embedded ? idsOf(props.orders) : (route.query.orders || '').split(',').filter(Boolean).map(Number));
     // Внутри задания остатки склада по умолчанию не берутся: планшеты цеха режут без них
-    const OWN_KEYS = ['kerf', 'kerf_reinf', 'trim', 'trim_end', 'remnant_min', 'whip', 'pairs'];
+    const OWN_KEYS = ['kerf', 'kerf_reinf', 'trim', 'trim_end', 'remnant_min', 'whip', 'pairs', 'tail_from', 'tail_to', 'sizes_max'];
     const own = () => (props.jobOpt && typeof props.jobOpt === 'object' ? props.jobOpt : {});
-    const opt = reactive({ kerf: null, kerf_reinf: null, trim: null, trim_end: null, remnant_min: null, whip: null, pairs: null, use_remnants: props.embedded ? false : null });
+    const opt = reactive({ kerf: null, kerf_reinf: null, trim: null, trim_end: null, remnant_min: null, whip: null, pairs: null, tail_from: null, tail_to: null, sizes_max: null, use_remnants: props.embedded ? false : null });
     if (props.embedded) for (const k of OWN_KEYS) if (own()[k] !== undefined && own()[k] !== null) opt[k] = own()[k];
     const canStore = computed(() => can('cutting') || can('jobs'));
     const stored = ref(false),storing=ref(false);
@@ -327,6 +356,21 @@ export default {
     // Какой профиль показан: 'all' — все карты подряд, иначе ключ профиля
     const sel = ref('all');
     const showOpt = ref(false);
+    // Подбор длины хлыста: отдельный запрос с теми же параметрами
+    const showLen = ref(false);
+    const len = reactive({ from: 5000, to: 6500, step: 100, busy: false, error: '', rows: null, partial: false });
+    async function findLen() {
+      len.busy = true; len.error = ''; len.rows = null;
+      try {
+        const r = (await api.cutting({ ...query(), len_from: len.from || 0, len_to: len.to || 0, len_step: len.step || 0 })).data;
+        len.partial = r.lengths_partial;
+        len.rows = r.articles.map((a) => {
+          const best = [...(a.lengths || [])].sort((x, y) => x.m - y.m || x.whips - y.whips)[0];
+          return { key: akey(a), role: roleT(a), sku: a.sku, color: a.color, whip: a.whip, whips: a.whips, m: a.whip_m, waste: a.waste_pct,
+            none: !best, best: best && best.m < a.whip_m - 0.05 && !a.oversize.length ? best : null };
+        });
+      } catch (e) { len.error = e.message; } finally { len.busy = false; }
+    }
 
     const byGroup = computed(() => {
       const out = {};
@@ -441,7 +485,7 @@ export default {
     /** Параметры одной строкой — под заголовком итога. */
     const optLine = computed(() => {
       const o = d.value?.options;
-      return o ? `кант ${o.trim}/${o.trim_end} · пила ${o.kerf} · болгарка ${o.kerf_reinf} · деловой от ${o.remnant_min} мм${o.pairs && d.value.articles?.some((a) => a.paired) ? ' · парами' : ''}` + (o.use_remnants ? ' · с остатками склада' : '') + (aluLine.value ? ' · ' + aluLine.value : '') : '';
+      return o ? `кант ${o.trim}/${o.trim_end} · пила ${o.kerf} · болгарка ${o.kerf_reinf} · деловой от ${o.remnant_min} мм${o.pairs && d.value.articles?.some((a) => a.paired) ? ' · парами' : ''}` + (o.tail_to ? ` · без остатков ${o.tail_from}–${o.tail_to} мм` : '') + (o.sizes_max ? ` · размеров на хлысте до ${o.sizes_max}` : '') + (o.use_remnants ? ' · с остатками склада' : '') + (aluLine.value ? ' · ' + aluLine.value : '') : '';
     });
     /** Алюминий в раскрое — свои припуски пилы (настройки): кант и пропил. */
     const aluLine = computed(() => {
@@ -489,6 +533,7 @@ export default {
         const r = (await api.cutting(query())).data;
         if (my !== runNo) return;
         d.value = r;
+        len.rows = null;
         for (const k of ['kerf', 'kerf_reinf', 'trim', 'trim_end', 'remnant_min', 'pairs']) opt[k] ??= d.value.options[k];
         if (sel.value !== 'all' && !r.articles.some((a) => akey(a) === sel.value)) sel.value = 'all';
         stored.value = false;
@@ -528,7 +573,7 @@ export default {
       }
     });
 
-    return { canStore, storing, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
+    return { showLen, len, findLen, canStore, storing, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
       toGlass, toSpacers, offNorm, optLine, aluLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, listPrint, ends, shape, mapsEl, scaleOf,
       akey, who, num, tone: STATUS_TONE, print: () => window.print() };
   },

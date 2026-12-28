@@ -32,7 +32,8 @@ final class CuttingController
         $set = $catalog->settings();
         $def = self::defaults($set);
         $opt = [];
-        foreach (['kerf', 'trim', 'trim_end', 'kerf_reinf', 'remnant_min', 'whip'] as $k) $opt[$k] = self::param($r, $k, $def[$k]);
+        foreach (['kerf', 'trim', 'trim_end', 'kerf_reinf', 'remnant_min', 'whip', 'tail_from', 'tail_to', 'sizes_max'] as $k) $opt[$k] = self::param($r, $k, $def[$k]);
+        $lengths = self::lengths($r);
         // Алюминий — свои припуски пилы, из настроек (на экране не меняются)
         foreach (['kerf_alu', 'trim_alu', 'trim_end_alu'] as $k) $opt[$k] = $def[$k];
         // Резать парами (рама, створка, армирование — по настройке cut_pairs); pairs=0 — по одному хлысту
@@ -40,7 +41,7 @@ final class CuttingController
         // Сначала резать из деловых остатков склада (use_remnants=0 — не использовать)
         $opt['use_remnants'] = ($r->query['use_remnants'] ?? '1') !== '0';
         // defaults — параметры по настройкам цеха: с ними сравнивают свои параметры задания
-        $data = self::build($ids, $catalog, $set, $opt) + ['defaults' => $def];
+        $data = self::build($ids, $catalog, $set, $opt, [], $lengths) + ['defaults' => $def];
         if (($r->query['format'] ?? '') === 'csv') {
             self::csv($data);
         }
@@ -73,6 +74,8 @@ final class CuttingController
             'kerf_reinf' => (float)($set['saw_kerf_reinf'] ?? $set['saw_kerf']), 'remnant_min' => (float)($set['remnant_min'] ?? 0), 'whip' => 0.0,
             // Главный выключатель резки парами; какие роли — решает cut_pairs (пусто — ни одной), своё — у изделия (окно «Раскрой» расчёта)
             'pairs' => true,
+            // Пожелания к карте (CutOptimizer::rule): 0 — не заданы, карта обычная
+            'tail_from' => 0.0, 'tail_to' => 0.0, 'sizes_max' => 0.0,
         ];
     }
 
@@ -85,11 +88,21 @@ final class CuttingController
         $opt = self::defaults($set);
         $own = json_decode((string)$raw, true);
         if (!is_array($own)) return $opt;
-        foreach (['kerf', 'trim', 'trim_end', 'kerf_reinf', 'remnant_min', 'whip'] as $k) {
+        foreach (['kerf', 'trim', 'trim_end', 'kerf_reinf', 'remnant_min', 'whip', 'tail_from', 'tail_to', 'sizes_max'] as $k) {
             if (isset($own[$k]) && is_numeric($own[$k]) && $own[$k] >= 0) $opt[$k] = (float)$own[$k];
         }
         if (isset($own['pairs']) && is_bool($own['pairs'])) $opt['pairs'] = $own['pairs'];
         return $opt;
+    }
+
+    /** Длины хлыста для подбора: len_from…len_to с шагом len_step, мм. Не заданы — пусто. */
+    private static function lengths(Request $r): array
+    {
+        if (!isset($r->query['len_from']) && !isset($r->query['len_to'])) return [];
+        [$from, $to, $step] = [self::param($r, 'len_from', 0), self::param($r, 'len_to', 0), self::param($r, 'len_step', 100)];
+        if ($from < 1000 || $to > 12000 || $to < $from || $step < 10) throw new HttpException('Подбор длины: от 1000 до 12000 мм, шаг от 10 мм', 422);
+        if (($to - $from) / $step > 60) throw new HttpException('Слишком много вариантов длины: увеличьте шаг', 422);
+        return range($from, $to, $step);
     }
 
     private static function param(Request $r, string $k, float $default): float
@@ -101,8 +114,11 @@ final class CuttingController
      * $results — уже посчитанные расчёты позиций (id расчёта → результат или ошибка расчёта), например из документов задания:
      * тогда позиции не считаются второй раз и их снимки из базы не читаются. Ответ тот же.
      */
-    public static function build(array $ids, Catalog $catalog, array $set, array $opt, array $results = []): array
+    public static function build(array $ids, Catalog $catalog, array $set, array $opt, array $results = [], array $lengths = []): array
     {
+        $rule = CutOptimizer::rule($opt);
+        $until = microtime(true) + 15;
+        $partial = false;
         $pdo = Database::pdo();
         $in = implode(',', $ids);
         $orders = $pdo->query('SELECT id, number FROM ' . Database::table('orders') . " WHERE id IN ($in) ORDER BY id")->fetchAll(\PDO::FETCH_KEY_PAIR);
@@ -215,7 +231,7 @@ final class CuttingController
             $gk = $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : '');
             $remTag = $g['color'] !== '' ? ['name' => $g['name'] . ' · ' . $g['color'], 'color' => $g['color']] : ['name' => $g['name']];
             if (!empty($stockRem[$gk])) {
-                $stockPlan=CutOptimizer::fromStock($g['pieces'],$stockRem[$gk],$g['whip'],$kerf,$trim,$minTail,$paired,$trimEnd,$patterns,$pairsOn);
+                $stockPlan=CutOptimizer::fromStock($g['pieces'],$stockRem[$gk],$g['whip'],$kerf,$trim,$minTail,$paired,$trimEnd,$patterns,$pairsOn,$rule);
                 $remUsed=$stockPlan['used'];
                 $g['pieces']=$stockPlan['left'];
                 // Взятый остаток — не предлагать другой группе того же артикула (москитный профиль другого цвета)
@@ -235,7 +251,17 @@ final class CuttingController
             // «Резать парами» у задания / страницы выключено — всё по одному хлысту (выбор изделий тоже);
             // включено — роли из настройки cut_pairs парами, а свой выбор изделия (pp у отрезка) сильнее
             $toCut = $pairsOn ? $g['pieces'] : array_map(fn($p) => array_diff_key($p, ['pp' => 0]), $g['pieces']);
-            $r = $stockPlan['plan'] ?? CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $minTail, $paired, $trimEnd, $patterns);
+            $r = $stockPlan['plan'] ?? CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $minTail, $paired, $trimEnd, $patterns, $rule);
+            // Подбор длины хлыста: те же отрезки на хлыстах другой длины
+            $variants = [];
+            foreach ($lengths as $len) {
+                if (microtime(true) > $until) { $partial = true; break; }
+                $v = CutOptimizer::plan($toCut, $len, $kerf, $trim, $minTail, $paired, $trimEnd, $patterns, $rule);
+                if ($v['oversize']) continue;
+                $m = $v['whips'] * $len / 1000;
+                $net = array_sum(array_map(fn($b) => ($b['used'] + ($b['remnant'] ? $b['free'] : 0)) * $b['count'], $v['bars'])) / 1000;
+                $variants[] = ['len' => $len, 'whips' => $v['whips'], 'm' => round($m, 2), 'waste_pct' => $m > 0 ? round(max(0, $m - $net) / $m * 100, 1) : 0];
+            }
             // Деловые остатки — список на склад
             foreach ($r['bars'] as $b) {
                 if (!$b['remnant']) continue;
@@ -261,6 +287,7 @@ final class CuttingController
                 'remnant_min' => $minTail, 'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'kerf' => $kerf, 'whips' => $r['whips'], 'paired' => $r['paired'],
                 // Канты этого артикула (у алюминия — свои) и алюминий ли
                 'trim' => $trim, 'trim_end' => $trimEnd ?? $trim, 'alu' => $alu,
+                'lengths' => $variants,
                 'oversize' => array_map(fn($p) => "{$p['mark']} {$p['label']}: {$p['len']} мм", $r['oversize']),
                 'whip_m' => round($whipM, 3), 'used_m' => round($usedM, 3), 'remnant_m' => round($remnM, 3), 'waste_m' => round($wasteM, 3),
                 'waste_pct' => $whipM > 0 ? round($wasteM / $whipM * 100, 1) : 0,
@@ -303,6 +330,8 @@ final class CuttingController
             'stock_net_m'=>round(array_sum(array_map(fn($g)=>array_sum(array_column($g['bars'],'used')),$fromRem))/1000,3),
             'remnants_used' => array_merge(...array_map(fn($g) => array_column($g['bars'], 'id'), $fromRem ?: [['bars' => []]])),
             'mesh_cloth' => $meshCloth,
+            // Подбор длины не успел проверить все варианты
+            'lengths_partial' => $partial,
         ];
     }
 

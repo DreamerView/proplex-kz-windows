@@ -204,13 +204,14 @@ final class ProductionController
         $own = [];
         $cart = null;
         if ($changeCut) {
-            $lim = ['kerf' => 20, 'kerf_reinf' => 20, 'trim' => 200, 'trim_end' => 200, 'remnant_min' => 6000, 'whip' => 12000];
+            $lim = ['kerf' => 20, 'kerf_reinf' => 20, 'trim' => 200, 'trim_end' => 200, 'remnant_min' => 6000, 'whip' => 12000, 'tail_from' => 6000, 'tail_to' => 6000, 'sizes_max' => 20];
             foreach (is_array($in['cut_opt']) ? $in['cut_opt'] : [] as $k => $v) {
                 if ($k === 'pairs' && is_bool($v)) { $own['pairs'] = $v; continue; }
                 if (!isset($lim[$k]) || $v === null || $v === '') continue;
                 if (!is_numeric($v) || $v < 0 || $v > $lim[$k]) throw new HttpException("Раскрой: неверное значение «{$k}»", 422);
                 $own[$k] = round((float)$v, 1);
             }
+            \App\Calc\CutOptimizer::rule($own);
         }
         if ($changeCart) $cart = self::validateCartCells($in['cart_cells']);
         // A row lock prevents cart saves from overwriting saw settings, and vice versa.

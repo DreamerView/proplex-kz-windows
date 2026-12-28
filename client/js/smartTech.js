@@ -25,3 +25,13 @@ export function proof(base,r){
   if(!Number.isFinite(price+kg))throw Error('Нет цены или массы');
   return {price:Math.round(price),kg:+kg.toFixed(2),stop:r.release_check.stop,review:r.release_check.review};
 }
+
+export function checkSet(r,paths,id,offset){
+ return paths.map(path=>{
+   const cell=r.geometry.cells.find(x=>x.sash&&x.path===path),row=r.engineering?.leaves?.find(x=>x.n===cell?.sash.n);
+   if(!row||+row.selected_set!==id)throw Error('Назначение комплекта не подтверждено');
+   const g=cell.hw_kit?.grip;
+   if(offset&&(!g?.plan||+g.offset!==offset))throw Error(g?.note||'Комплект не поддерживает заданное смещение');
+   return '№'+row.n+' · '+row.w+'×'+row.h+' мм · '+row.kg+' кг'+(offset?' · смещение '+offset+' мм · '+g.note:'');
+ });
+}

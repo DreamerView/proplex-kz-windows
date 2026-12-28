@@ -6,3 +6,8 @@ const a={geometry:{cells:[{parts:[{glass:{formula:'4-16-4',beads:[{sku:'B'}],sea
 assert.match(glassSummary(a)[0],/B.*S/);
 assert.equal(proof(a,a).kg,0);assert.throws(()=>proof(a,{}));
 console.log('smart tech OK');
+
+import {checkSet} from '../client/js/smartTech.js';
+const calc={geometry:{cells:[{path:'',sash:{n:1},hw_kit:{grip:{offset:-200,plan:{},note:'test'}}}]},engineering:{leaves:[{n:1,selected_set:2}]}};
+assert.throws(()=>checkSet(calc,[''],1,0));assert.throws(()=>checkSet(calc,[''],2,-50));
+assert.match(checkSet(calc,[''],2,-200)[0],/-200/);

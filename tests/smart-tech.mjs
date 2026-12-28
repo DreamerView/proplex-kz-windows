@@ -18,3 +18,10 @@ assert.throws(()=>compareCost(a,{...a,no_price:['S']}));
 const steel=(sku,j)=>({engineering:{reinforcement:[{sku,j,bar:1,profile:'M',fit:true,floor:2}]}});
 assert.throws(()=>verifySteel(steel('a',3),steel('b',2),'b'));
 assert.equal(verifySteel(steel('a',3),steel('b',3),'b').length,1);
+
+import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../client/js/views/ConstructorView.js',import.meta.url),'utf8');
+assert.match(src,/glassSummary as techGlazing/);
+assert.match(src,/in techGlazing\(result\)/);
+assert.doesNotMatch(src,/\b(?:const|function) techGlazing\b/);
+assert.match(src,/tryGlass, techGlazing, trials/);

@@ -15,7 +15,7 @@ foreach ($j['systems'] as $id=>$s) {
             'root'=>['split'=>'v','sizes'=>[700,700+$i],'children'=>[['sash'=>'tilt_turn_l'],['sash'=>'fixed']]],
             'glass_id'=>1,'hardware_id'=>1,'color_id'=>1,'extras'=>[]];
         $r=(new Engine($cat))->calculate($config);
-        $out[]=array_intersect_key($r,array_flip(['geometry','cuts','totals','bom']));
+        $out[]=['case'=>[$id,$config['width'],$config['height']]]+array_intersect_key($r,array_flip(['geometry','cuts','totals','bom','release_check','engineering','hardware_review']));
     }
 }
 if ($issues || count($out)!==500) throw new \RuntimeException('PVC fixture failed');

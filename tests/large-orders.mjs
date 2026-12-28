@@ -27,6 +27,34 @@ assert.equal(new Set(al.flat().map(x=>JSON.stringify(x))).size,500);
 const pvc=measure('pvc500',()=>php('large-orders.php',[]));
 const alu=measure('al5x100',()=>al.flatMap(batch=>php('edge-fixture.php',batch)));
 assert.equal(pvc.length,500);assert.equal(alu.length,500);
+assert.equal(new Set(pvc.map(r=>r.case.join('/'))).size,500);
+for(const [name,group] of Object.entries({pvc,alu})){
+ const stats={stop:0,review:0,clear:0,cuts:0,leaves:0,wind:0,hardware:0};
+ for(const r of group){
+   const {release_check:g,engineering:eng,hardware_review:h,totals:t,geometry:geo}=r;
+   assert.ok(g&&h&&eng&&geo.width>0&&geo.height>0);
+   assert.ok(Number.isFinite(t.weight_kg)&&t.weight_kg>=0&&t.price_total>0);
+   assert.ok(Math.abs(t.price_total-t.price*t.quantity)<=0.02);
+   assert.ok(Math.abs(t.cost_total-t.cost*t.quantity)<=0.02);
+   assert.ok(h.stop.every(x=>g.stop.includes(x))&&h.review.every(x=>g.review.includes(x)));
+   stats[g.stop.length?'stop':g.review.length?'review':'clear']++;
+   for(const x of r.cuts){
+     assert.ok(x.list.length);
+     stats.cuts+=x.list.length;
+     for(const p of x.list)assert.ok(Number.isFinite(+p.len)&&p.len>0);
+   }
+   for(const x of eng.leaves||[]){
+     assert.ok(x.w>0&&x.h>0&&x.kg>=0);
+     if(x.selected_set)stats.hardware++;
+     stats.leaves++;
+   }
+   if(eng.wind?.pressure!=null){assert.ok(eng.wind.pressure>=0&&Number.isFinite(eng.wind.pressure));stats.wind++}
+   for(const cell of geo.cells)for(const p of cell.parts){
+     assert.ok(p.glass.w>0&&p.glass.h>0);
+   }
+ }
+ console.log(name,JSON.stringify(stats));
+}
 const products=[...pvc,...alu].map(({geometry,cuts,totals,bom},i)=>{
   assert.ok(totals.cost_total>0&&bom.length&&cuts.length);
   const bars=cuts.flatMap(c=>c.list.map(p=>({...p,sku:c.sku,role:c.role})));

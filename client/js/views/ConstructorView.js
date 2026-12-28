@@ -29,7 +29,7 @@ import { compactQty, materialList, orderQty, stepFor, priceSum } from '../materi
 import { whipPurchase } from '../whipPurchase.js';
 import {calcQueue} from '../calcQueue.js';
 import {fittingTrial} from '../engineering.js';
-import {compareCost,verifySteel,checkSet,packages,glazing,glassSummary,proof} from '../smartTech.js';
+import {compareCost,verifySteel,checkSet,packages,glazing,glassSummary as techGlazing,proof} from '../smartTech.js';
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, shallowRef, triggerRef, toRaw } from 'vue';
 import { can, auth } from '../auth.js';
 import { useRoute, useRouter } from 'vue-router';
@@ -2631,7 +2631,7 @@ export default {
           <div class="spec-dlg__body">
         <section v-if="tab==='smart'" class="wp-tech">
           <strong>Умный технолог · {{curSys?.name}}</strong>
-          <div v-for="x in smartIssues" :key="x"><button v-if="issueSel(x)!=null" @click="tab='';goIssue(x)">На чертёж</button> {{x}}</div>
+          <div style="max-height:16vh;overflow:auto"><div v-for="x in smartIssues" :key="x"><button v-if="issueSel(x)!=null" @click="tab='';goIssue(x)">На чертёж</button> {{x}}</div></div>
           <details v-if="result.engineering?.wind?.source">
             <summary>Ветер · {{Math.round(result.engineering.wind.pressure)}} Па · {{result.engineering.wind.source}}</summary>
             <p>Предварительная оценка до верха этажа. Сверьте район, расчётную высоту и коэффициенты с проектом.</p>
@@ -2644,9 +2644,9 @@ export default {
             <button v-if="c.wind_site" :disabled="toolOff" @click="windChange('height',null)">Из настроек</button>
           </details>
           <h4>Остекление · по профилю и толщине</h4>
-          <div v-for="s in glassSummary(result)">{{s}}</div>
+          <div v-for="s in techGlazing(result)">{{s}}</div>
           <p>Меняется основное заполнение. Сверьте формулу, цвет и теплотехнику. Уплотнение подбирается заново.</p>
-          <select v-if="smartGlass.length" @change="tryGlass(+$event.target.value);$event.target.value=''" :disabled="toolOff||smartBusy"><option value="">Подобрать комплект…</option><option v-for="(g,i) in smartGlass" :value="g.id">{{i===0?'★ ':''}}{{g.name}} · {{g.formula}} · {{g.thickness}} мм</option></select>
+          <select aria-label="Подбор остекления" v-if="smartGlass.length" @change="tryGlass(+$event.target.value);$event.target.value=''" :disabled="toolOff||smartBusy"><option value="">Подобрать комплект…</option><option v-for="(g,i) in smartGlass" :value="g.id">{{i===0?'★ ':''}}{{g.name}} · {{g.formula}} · {{g.thickness}} мм</option></select>
           <span v-else>Нет подходящих строк. Проверьте таблицу с технологом.</span>
           <template v-if="!dealer">
             <h4>Фурнитура · по открыванию, размерам и массе</h4>
@@ -8709,6 +8709,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
             const out=JSON.parse(before);job.change(out);
             const res=await capi.calc(withMk(out,mk));
             if(!valid())break;
+            if(!res?.release_check)throw Error('Не получен контрольный расчёт');
             const info=job.inspect(res,out);
             const delta=job.cost?compareCost(base,res):null;
             trials.value=[...trials.value,{title:job.title,...proof(base,res),info,valid,change:job.change,delta,amount:job.cost?res.totals.cost_total:null}].sort((a,b)=>a.delta-b.delta);
@@ -8735,7 +8736,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         for(const a of sealsOf('seal_glass').filter(a=>a.sku&&beadFor(a.id)&&glasses.some(g=>g.seal_sku!==a.sku)).slice(0,5)){
           jobs.push({title:'Штапик + '+a.sku,change:x=>{(x.extras??={}).seal_glass_id=+a.id},inspect:r=>{
             if(!glazing(r).every(g=>g.seal_sku===a.sku&&Object.values(g.beads||{}).length===4))throw Error('Не подтверждён комплект остекления');
-            return glassSummary(r);
+            return techGlazing(r);
           }});
         }
       if(base.cuts?.some(k=>k.paired||k.pair_def||k.pair_own===2)){
@@ -8749,8 +8750,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(!smartGlass.value.some(g=>+g.id===id))return;
       runTrials([{title:'Комплект остекления',change:out=>{out.glass_id=id;if(out.extras)delete out.extras.seal_glass_id},inspect:r=>{
         const used=glazing(r).filter(g=>+g.id===id);
-        if(!used.length||used.some(g=>!Object.keys(g.beads||{}).length)||r.release_check?.review?.some(x=>/нет штапика/i.test(x)))throw Error('Нужна проверка штапика и заполнений по секциям');
-        return glassSummary(r);
+        if(!used.length||used.some(g=>Object.keys(g.beads||{}).length!==4||Object.values(g.beads).some(b=>!b.sku))||r.release_check?.review?.some(x=>/нет штапика/i.test(x)))throw Error('Нужна проверка штапика и заполнений по секциям');
+        if(used.some(g=>!g.seal_sku))r.release_check.review.push('Сверьте уплотнение по узлу с технологом');
+        return techGlazing(r);
       }}]);
     }
     function applyTrial(v){if(v.valid()&&!smartBusy.value&&!v.stop.length){v.change(c.value);clearTrials()}}
@@ -10426,7 +10428,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
     });
     watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
-    return { costTrials,cities,site,siteReady,useSite,smartShift, smartSets, trySets, smartIssues, smartGlass, tryGlass, glassSummary, trials, smartBusy, smartError, applyTrial, passportOrder:computed(()=>orderInfo.value?.number||calcOrder.value?.number||''),reportButtons,openReportLink,toolPrefs,pinMode,pinTool,costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewPart,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { costTrials,cities,site,siteReady,useSite,smartShift, smartSets, trySets, smartIssues, smartGlass, tryGlass, techGlazing, trials, smartBusy, smartError, applyTrial, passportOrder:computed(()=>orderInfo.value?.number||calcOrder.value?.number||''),reportButtons,openReportLink,toolPrefs,pinMode,pinTool,costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewPart,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

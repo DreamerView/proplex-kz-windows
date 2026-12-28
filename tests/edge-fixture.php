@@ -50,7 +50,7 @@ foreach(json_decode(stream_get_contents(STDIN),true) as $n=>$test){
  $cat->g['formula']=match($mm){32=>'4-10-4-10-4',34=>'6-22-6',20=>'4-12-4',default=>'4-16-4'};$cat->g['price_m2']=11500;
  $c['system_id']=$id;
  $r=(new Engine($cat))->calculate($c);
- $out[] = array_intersect_key($r,array_flip(['geometry','alu_review','facade_choices','statics','bom','cuts','joints','warnings','issues','totals']));
+ $out[] = array_intersect_key($r,array_flip(['geometry','alu_review','facade_choices','statics','bom','cuts','joints','warnings','issues','totals','release_check','engineering','hardware_review']));
 }
 if ($issues) throw new \Exception(implode("\n",array_keys($issues)));
 echo json_encode($out,JSON_THROW_ON_ERROR);

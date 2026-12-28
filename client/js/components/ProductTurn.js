@@ -1,3 +1,4 @@
+import {ledgeFaces} from '../ledges.js';
 import {glazingBars} from '../glazingBars.js';
 import { isTiltTurnHinge, windowHingeShape } from '../windowHinge.js';
 import { isSurfaceDoorHinge, fittingShape, DOOR_HINGE } from '../doorHinge.js';
@@ -382,23 +383,7 @@ export default {
         }
         for (let q = n0; q < out.length; q++) out[q].grp = jgrp;
       }
-      const H = g.value.height * K;
-      // Подоконник — под подставочным профилем, если он есть
-      const bottomAdd = Math.max(0, ...(g.value.addons || []).filter((a) => a.side === 'bottom').map((a) => a.y + a.h - g.value.height));
-      if (g.value.sill) {
-        const ovm = g.value.sill_overhang ?? 50, th = Math.max(3, 20 * K), dep = (g.value.sill_depth || 250) * K;
-        for (const sp of spans(-ovm, g.value.width + ovm, g.value.height)) {
-          out.push(...face(sp.a * K, H + bottomAdd * K, (sp.b - sp.a) * K, th, -D * 0.1, D * 0.6 + dep, g.value.acc?.sill || '#f7f7f5', 0.12)
-            .map((f) => ({ ...f, title: 'Подоконник', grp: sp.grp })));
-        }
-      }
-      if (g.value.drip) {
-        const dep = (g.value.drip_depth || 150) * K, th = Math.max(2, 6 * K);
-        for (const sp of spans(-40, g.value.width + 40, g.value.height)) {
-          out.push(...face(sp.a * K, H + bottomAdd * K, (sp.b - sp.a) * K, th, -D / 2 - dep, dep + D * 0.3, g.value.acc?.drip || '#eef0f2', 0.2)
-            .map((f) => ({ ...f, title: 'Отлив', grp: sp.grp })));
-        }
-      }
+      out.push(...ledgeFaces(g.value,K,D,spans));
       return out;
     });
 

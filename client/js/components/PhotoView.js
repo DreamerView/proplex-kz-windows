@@ -6,6 +6,7 @@ import { liveDoor } from '../door3d.js';
 import LiveIcon from './LiveIcon.js';
 import { makeCover } from '../livePack.js';
 import { liveCells, placeLabels, dimensionRuns, projectRuns } from '../liveMeasures.js';
+import {ledges,sillSurface,mountLedges,sillSection} from '../ledges.js';
 import {glazingBars} from '../glazingBars.js';
 import {jointProfile,adapterProfile,jointMesh} from '../connectorSections.js';
 import { proplex, extrudeSection } from '../proplex.js';
@@ -1830,32 +1831,16 @@ export default {
         vase.group.visible = true;
         const s0 = Math.min(1.15, Math.max(0.75, H / 1400), (H - 80) / (vase.height || 530)), rs = (vase.radius || 80) * s0;
         let x0 = -Infinity, front = wz1;                     // подоконник: левый край, передняя кромка (нет — ваза на полу)
-        // Подоконник заканчивается у двери. Под короткой дверью остаётся основание до пола.
-        for (const b of bands) {
-          const y = bottomY(b);
-          if (b.bottom===g.height || y-yF < 180 || b.r-b.l < 80) continue;
-          const z = D/2 - 10, dep = Math.max(wz1-z+30, g.sill && +g.sill_depth || wz1-z+120);
-          box(edgeX(b.l), y-24, edgeX(b.r), y, z, z+dep, sillMat);
-        }
-        if (!floorStand && g.sill && +g.sill_depth > 0) {
-          const dep = Math.max(120, +g.sill_depth);
-          x0 = -W / 2 - 80;
-          const m = new T.Mesh(keep(new RBG(W + 160, 22, dep, 3, 4)), sillMat);
-          m.position.set(0, -H / 2 - 11, D / 2 - 10 + dep / 2);
-          m.castShadow = m.receiveShadow = true;
-          root.add(m);
-          front = D / 2 - 10 + dep;
-        } else if (!floorStand) {
-          // Белый демонстрационный подоконник. Для изделия с подоконником используем параметры заказа.
-          const ahead = Math.max(48,Math.min(92,H*0.06)), x1 = ox + 53;
-          x0 = Math.max(-ox - 53, xs);
-          const dep = wz1 + ahead - (D / 2 - 10);
-          const m = new T.Mesh(keep(new RBG(x1 - x0, 29, dep, 3, 4)), sillMat);
-          m.position.set((x0 + x1) / 2, -H / 2 - 14.5, D / 2 - 10 + dep / 2);
-          m.castShadow = m.receiveShadow = true;
-          root.add(m);
-          front = wz1 + ahead;
-        }
+        const mainBoard=boards.find(b=>!b.unit);
+        if(!floorStand && mainBoard){
+          x0=X(mainBoard.a);
+          front=D/2-10+Math.max(...mainBoard.pts.map(p=>p[0]));
+        }else if(!floorStand && !boards.length){
+          // Демонстрационный подоконник интерьера, если в заказе нет подоконников.
+          x0=Math.max(-ox-53,xs);
+          front=wz1+Math.max(48,Math.min(92,H*.06));
+          mountLedges(T,keep,[{a:x0+W/2-E.l,b:ox+53+W/2-E.l,y:g.height+E.b,bottom:g.height,sill:true,title:'Подоконник интерьера',pts:sillSection(front-D/2+10)}],mountOptions);
+        }else if(!floorStand)front=-Infinity;
 
         // Шторы — два полотна льна по бокам проёма на карнизе над ним: на стене, изделие и размеры не закрывают.
         // У окна — до пола перед подоконником, у двери / балконного блока — до пола у стены (ваза — перед шторой).
@@ -2049,21 +2034,7 @@ export default {
         root.add(bg);
 
         // Отлив (если в заказе) — с улицы под рамой, с уклоном наружу и капельником
-        let zOut = wz0;
-        if (g.drip && !floorStand) {
-          const dep = Math.max(60, +g.drip_depth || 150);
-          const dm = keep(new T.MeshPhysicalMaterial({ color: g.acc?.drip || '#eef0f2', metalness: 0.3, roughness: 0.35, clearcoat: 0.4 }));
-          const grp = new T.Group();
-          const plate = new T.Mesh(keep(new RBG(2 * ox - 4, 2, dep, 1, 0.8)), dm);
-          plate.position.z = -dep / 2;
-          const lip = new T.Mesh(keep(new RBG(2 * ox - 4, 16, 2, 1, 0.8)), dm);
-          lip.position.set(0, -7, -dep + 1);
-          for (const m of [plate, lip]) { m.castShadow = m.receiveShadow = true; grp.add(m); }
-          grp.rotation.x = -0.14;
-          grp.position.set(0, -H / 2 - 1.5, -D / 2 + 14);
-          root.add(grp);
-          zOut = Math.min(wz0, -D / 2 + 14 - dep);
-        }
+        const zOut=Math.min(wz0,...drips.map(r=>-D/2-1+Math.min(...r.pts.map(p=>p[0]))));
 
         // Солнце с улицы сверху-справа: сквозь стекло на подоконник и левый откос. Тень — по комнате у окна
         // (боковая стена и пол повёрнуты к солнцу — без тени были бы залиты светом сквозь стену)
@@ -2169,10 +2140,12 @@ export default {
       const wallMat = keep(new T.MeshStandardMaterial(inRoom ? { color: '#ebe0cf', roughness: 0.95 } : { color: '#efe9e1', roughness: 0.92 })); // штукатурка в комнате и откосы
       const facadeMat = keep(new T.MeshStandardMaterial({ color: '#d9d1c4', roughness: 0.95 }));    // фасад
       const cutMat = keep(new T.MeshStandardMaterial({ color: '#c4ae94', roughness: 1 }));          // срез стены (кладка)
-      const WALL = 400, M = 400;
-      // Откос изнутри: у плоского окна 22 см (окно — в трети стены от улицы); у эркера / угла — мелкий, иначе ниша в углу закрывает створки
-      const rv = B.any ? 60 : WALL - D - 120;
-      const wz1 = D / 2 + rv, wz0 = wz1 - WALL;
+      const ordered=ledges(g);
+      const boards=ordered.filter(r=>r.sill),drips=ordered.filter(r=>!r.sill);
+      // Ограничиваем глубину демонстрационного откоса, чтобы он не закрывал капинос и капельник.
+      const rv=Math.max(12,Math.min(B.any?60:280-D,...boards.map(r=>Math.max(...r.pts.map(p=>p[0]))-50)));
+      const exterior=Math.max(10,Math.min(B.any?340-D:120,...drips.map(r=>-Math.min(...r.pts.map(p=>p[0]))-32)));
+      const wz1=D/2+rv,wz0=-D/2-exterior,WALL=wz1-wz0,M=400;
       /** Кусок стены; cut — грани по краю куска (срез): px, nx, py, ny. */
       const wall = (x0, y0, x1, y1, cut = {}) => {
         const side = (k) => (cut[k] ? cutMat : wallMat);
@@ -2182,7 +2155,11 @@ export default {
         into.add(m);
       };
       const ox = W / 2 + 10, oy = H / 2 + 10;
-      const sillMat = keep(new T.MeshPhysicalMaterial({ color: g.acc?.sill || '#f7f7f5', roughness: 0.3, clearcoat: 0.5 }));
+      const sillMat=sillSurface(T,keep,g);
+      const dripMat=keep(new T.MeshPhysicalMaterial({color:g.acc?.drip||'#eef0f2',metalness:.3,roughness:.35,clearcoat:.4}));
+      const mountOptions={D,X,Y,mmUV,sillMat,dripMat,segments:(a,b,y)=>blockOf?
+        B.spans(a,b,y).map(p=>({...p,parent:blockOf(p.chain)})):[{a,b,parent:root}]};
+      mountLedges(T,keep,ordered,mountOptions);
       if (inRoom) {
         room = interiorRoom({ WALL, wz0, wz1, ox, oy, wallMat, facadeMat, sillMat, obst });
         scene.add(root);
@@ -2217,14 +2194,6 @@ export default {
           if (isBot) wall(xa, -oy - M, xb, -oy - dy, { ny: 1, nx: first, px: last });
           if (first) wall(-ox - M, yb, -ox, yt, { nx: 1 });
           if (last) wall(ox, yb, ox + M, yt, { px: 1 });
-          // Подоконник (изнутри)
-          if (isBot) {
-            const sx0 = first ? -W / 2 - 80 : X(LX[li].r), sx1 = last ? W / 2 + 80 : X(LX[ri].l);
-            const sill = new T.Mesh(keep(new RBG(sx1 - sx0, 22, rv + 40, 3, 4)), sillMat);
-            sill.position.set((sx0 + sx1) / 2, -H / 2 - 11 - dy, D / 2 - 10 + (rv + 40) / 2);
-            sill.castShadow = sill.receiveShadow = true;
-            into.add(sill);
-          }
           // Небо за проёмом (лицом в комнату) и комната (лицом на улицу)
           const px0 = first ? -ox - BEHIND : X(LX[li].r), px1 = last ? ox + BEHIND : X(LX[ri].l);
           const py1 = isTop ? oy + BEHIND : yt, py0 = isBot ? -oy - BEHIND : yb;

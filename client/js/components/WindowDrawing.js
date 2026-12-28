@@ -327,9 +327,11 @@ export default {
         <path :d="slopes.start" class="slope-start"/>
       </g>
       <!-- Подоконник (изнутри) / отлив (снаружи) -->
-      <g v-if="!compact && !bare && g.sill && !outside">
-        <rect :x="-50 - (slopes?.l || 0)" :y="g.height + ext.b" :width="g.width + 100 + (slopes?.l || 0) + (slopes?.r || 0)" height="34" rx="3" :fill="acc.sill || '#f7f7f5'" class="sill"/>
-        <rect :x="-50 - (slopes?.l || 0)" :y="g.height + ext.b + 26" :width="g.width + 100 + (slopes?.l || 0) + (slopes?.r || 0)" height="8" rx="2" fill="#000" fill-opacity=".1"/>
+      <g v-if="!compact && !bare && g.sill && !outside" :transform="'translate('+(-(g.sill_overhang??50))+' '+(g.height+ext.b)+')'">
+        <title>{{g.sill_finish?.name || 'Подоконник'}} · {{g.sill_depth}} мм</title>
+        <rect :width="g.width+2*(g.sill_overhang??50)" height="40" rx="5" :fill="acc.sill || '#f7f7f5'" class="sill"/>
+        <path :d="'M4 6h'+(g.width+2*(g.sill_overhang??50)-8)" stroke="#fff" stroke-width="3" opacity=".68"/>
+        <rect y="32" :width="g.width+2*(g.sill_overhang??50)" height="8" rx="3" fill="#000" fill-opacity=".15"/>
       </g>
       <g v-if="!compact && !bare && g.drip && outside">
         <polygon :points="dripPoints" :fill="acc.drip || '#f2f3f4'" class="drip"/>
@@ -338,8 +340,8 @@ export default {
       <template v-if="!compact && !bare">
         <g v-for="(u, k) in g.unit_sills || []" :key="'us' + k">
           <template v-if="!outside && u.sill_depth">
-            <rect :x="u.x - 50" :y="u.y + u.h + unitBottomAddon(u)" :width="u.w + 100" height="34" rx="3" :fill="acc.sill || '#f7f7f5'" class="sill"/>
-            <rect :x="u.x - 50" :y="u.y + u.h + unitBottomAddon(u) + 26" :width="u.w + 100" height="8" rx="2" fill="#000" fill-opacity=".1"/>
+            <rect :x="u.x - (g.sill_overhang ?? 50)" :y="u.y + u.h + unitBottomAddon(u)" :width="u.w + 2*(g.sill_overhang ?? 50)" height="40" rx="5" :fill="acc.sill || '#f7f7f5'" class="sill"/>
+            <rect :x="u.x - (g.sill_overhang ?? 50)" :y="u.y + u.h + unitBottomAddon(u) + 32" :width="u.w + 2*(g.sill_overhang ?? 50)" height="8" rx="2" fill="#000" fill-opacity=".1"/>
           </template>
           <polygon v-if="outside && u.drip_depth" :points="unitDrip(u)" :fill="acc.drip || '#f2f3f4'" class="drip"/>
         </g>

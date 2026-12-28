@@ -53,6 +53,11 @@ export default {
         <label class="sw"><input type="checkbox" v-model="form.set_status"><span class="sw__track"></span>
           <span class="sw__t">Заказы — «В производстве»<small>сменить статус заказов</small></span></label>
       </div>
+      <div v-if="review" class="alert" role="alert">
+        <b>Проверка технологом · {{review.review.length}} замеч.</b>
+        <ul style="max-height:24vh;overflow:auto"><li v-for="(line,i) in review.review" :key="i">{{line}}</li></ul>
+        <label class="check"><input type="checkbox" v-model="approved"> Замечания проверены технологом. Разрешаю запуск.</label>
+      </div>
       <p v-if="candidateBusy" class="muted" role="status">Загрузка заказов…</p><p v-if="error" class="alert alert--error">{{ error }}</p>
     </order-picker>
 
@@ -179,13 +184,21 @@ export default {
     const totals=computed(()=>({late:filtered.value.filter(j=>j.late).length,
       units:shownJobs.value.reduce((s,j)=>s+(+j.units||0),0),area:shownJobs.value.reduce((s,j)=>s+(+j.m2||0),0)}));
 
+    const review=ref(null),approved=ref(false);
     async function create() {
+      if(busy.value)return;
+      if(review.value&&!approved.value&&review.value.orders===JSON.stringify(form.order_ids)){
+        error.value='Подтвердите проверку перед запуском.';return;
+      }
       busy.value = true;
       error.value = '';
       try {
-        const { data } = await api.createJob(form);
+        const { data } = await api.createJob({...form,review_key:approved.value?review.value?.review_key:null});
         router.push(`/jobs/${data.id}?step=blank`);
       } catch (e) {
+        approved.value=false;
+        review.value=e.errors?.review_key?{...e.errors,orders:JSON.stringify(form.order_ids)}:null;
+        if(review.value)return;
         error.value = (e.errors && Object.values(e.errors).join('; ')) || e.message;
       } finally {
         busy.value = false;
@@ -199,7 +212,7 @@ export default {
     }
     async function loadCandidates() {
       if (candidateBusy.value || candidateReady) return;
-      candidateBusy.value = true; error.value = '';
+      candidateBusy.value = true; error.value = '';review.value=null;approved.value=false;
       // Заказы для нового задания — по правам снабжения или раскроя (у цеха их нет — список заданий всё равно виден)
       for (const list of [api.purchaseCandidates, api.cuttingCandidates]) {
         try {
@@ -228,7 +241,7 @@ export default {
     const m2 = (v) => (+v || 0).toLocaleString('ru-RU', { maximumFractionDigits: 1, minimumFractionDigits: 0 });
     /** «2026-12-17 10:05:00» → «17.12.2026 10:05» — когда задание создано (передано в цех). */
     const dateTime = (v) => { const t = String(v ?? '').slice(11, 16); return date(v) + (t ? ' ' + t : ''); };
-    return { cols, jf, q, sort, overdueCount, loadJobs, openJob, openCreate, candidateBusy, JOB_NAMES, matched, counts, shownJobs, totals, onlyLate, jobs, loading, loadError, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create,
+    return { review,approved,cols, jf, q, sort, overdueCount, loadJobs, openJob, openCreate, candidateBusy, JOB_NAMES, matched, counts, shownJobs, totals, onlyLate, jobs, loading, loadError, candidates, statuses, creating, busy, error, form, overdue, pickStatus, create,
       date, dateTime, m2, orderNo, plural, tone: STATUS_TONE, jobTone: JOB_TONE };
   },
 };

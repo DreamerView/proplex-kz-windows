@@ -127,7 +127,13 @@ final class ProductionController
         $items = (int)$pdo->query('SELECT COUNT(*) FROM ' . self::t('calculations') . " WHERE order_id IN ($in_)")->fetchColumn();
         if (!$items) throw new HttpException('В выбранных заказах нет изделий', 422);
 
-        foreach ($ids as $oid) \App\Orders::checkAluRelease($oid);
+        $review=[];
+        foreach ($ids as $oid) foreach (\App\Orders::checkAluRelease($oid) as $line) $review[]=$line;
+        $reviewKey=hash('sha256',json_encode([$ids,$review],JSON_THROW_ON_ERROR));
+        if ($review && ($in['review_key']??null)!==$reviewKey) {
+            throw new HttpException('Перед запуском требуется проверка технологом',422,
+                ['review_key'=>$reviewKey,'review'=>$review]);
+        }
 
         $year = date('Y');
         $s = $pdo->prepare('SELECT MAX(CAST(SUBSTRING(number, 8) AS UNSIGNED)) FROM ' . self::t('jobs') . ' WHERE number LIKE ?');
@@ -143,7 +149,7 @@ final class ProductionController
         $ins = $pdo->prepare('INSERT INTO ' . self::t('job_orders') . ' (job_id, order_id) VALUES (?, ?)');
         foreach ($ids as $id) $ins->execute([$jobId, $id]);
         $pdo->commit();
-        \App\Audit::log('jobs', $jobId, 'create', "Задание в цех $number", null);
+        \App\Audit::log('jobs', $jobId, 'create', "Задание в цех $number".($review?" · проверка технологом подтверждена (".count($review).")":""), null);
         if (!empty($in['set_status'])) {
             foreach ($ids as $oid) {
                 $st = $pdo->query('SELECT status FROM ' . self::t('orders') . ' WHERE id = ' . (int)$oid)->fetchColumn();

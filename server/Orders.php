@@ -203,22 +203,24 @@ final class Orders
     }
 
     /** Do not reprice a frozen contract. Check the exact specification to be issued. */
-    public static function checkAluRelease(int $id): void
+    public static function checkAluRelease(int $id): array
     {
-        $q=Database::pdo()->prepare('SELECT id,position,construction,frozen,snapshot FROM '.self::t('calculations').' WHERE order_id=? ORDER BY position,id');
+        require_once __DIR__.'/Calc/ReleaseCheck.php';
+        $q=Database::pdo()->prepare('SELECT id,position,construction,frozen FROM '.self::t('calculations').' WHERE order_id=? ORDER BY position,id');
         $q->execute([$id]);
-        $cat=null;
-        foreach ($q->fetchAll() as $row) {
-            $stored=json_decode((string)($row['frozen']?:$row['snapshot']),true);
-            if (($stored['geometry']['material']??$stored['system']['material']??'')!=='alu') continue;
-            $result=$row['frozen']?$stored:self::result($row,$cat??=new Catalog());
-            require_once __DIR__.'/Calc/AluReview.php';
-            $first=null;
-            foreach ($result['alu_review']['stops']??[] as $reason) {
-                if (!Calc\AluReview::provisional($reason)) { $first=$reason; break; }
-            }
-            if ($first) throw new HttpException("Заказ $id · изделие №".$row['position'].". Перед передачей в цех откройте «Технолог». ".$first,422);
+        $cat=null; $review=[]; $rows=$q->fetchAll();
+        if (!$rows) throw new HttpException("Заказ $id · нет изделий для производства",422);
+        foreach ($rows as $row) {
+            $label="Заказ $id · изделие №".$row['position'].' · ';
+            if (!empty($row['frozen'])) {
+                $result=json_decode((string)$row['frozen'],true);
+                if (!is_array($result)) throw new HttpException($label.'повреждена фиксация',422);
+            } else $result=self::result($row,$cat??=new Catalog());
+            $report=Calc\ReleaseCheck::inspect($result);
+            if ($report['stop']) throw new HttpException($label.'перед передачей в цех исправьте ошибки. '.implode(' • ',$report['stop']),422);
+            foreach ($report['review'] as $why) $review[]=$label.$why;
         }
+        return $review;
     }
 
     private static function numberOf(int $id): string
@@ -231,7 +233,11 @@ final class Orders
     /** $number — выдать номер сейчас (заказ переводят в рабочие), не дожидаясь производства. */
     public static function writeFields(int $id, array $fields, bool $number = false): void
     {
-        if (($fields['status']??'')==='production') self::checkAluRelease($id);
+        if (($fields['status']??'')==='production' && ($checks=self::checkAluRelease($id))) {
+            $q=Database::pdo()->prepare('SELECT 1 FROM '.self::t('job_orders').' WHERE order_id=? LIMIT 1');
+            $q->execute([$id]);
+            if (!$q->fetchColumn()) throw new HttpException('Подтвердите замечания технолога через «Производство → Новое задание». '.$checks[0],422);
+        }
         $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($fields)));
         $write = static function (?string $next) use ($set, $fields, $id): void {
             $args = array_values($fields);

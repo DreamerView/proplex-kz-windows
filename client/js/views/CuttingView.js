@@ -3,6 +3,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
 import { num, STATUS_TONE } from '../format.js';
+import { moveCut } from '../manualCut.js';
 import CutBar from '../components/CutBar.js';
 import { markColors } from '../markColors.js';
 import OrderPicker from '../components/OrderPicker.js';
@@ -125,7 +126,7 @@ export default {
                     :title="hasOwn ? 'У задания свои параметры раскроя — щёлкните, чтобы посмотреть или поменять' : 'Параметры раскроя: кант, пила, деловой остаток, резка парами — как в настройках цеха'">⚙ {{ hasOwn ? 'свои параметры' : 'параметры' }}</button>
             <router-link v-if="!embedded" class="btn btn--ghost btn--xs" :to="'/cutting/glass?orders=' + d.order_ids.join(',')" title="Стёкла стеклопакетов этих заказов — по листам">Раскрой стекла</router-link>
             <button v-if="!embedded" type="button" class="btn btn--ghost btn--xs" :aria-expanded="showLen" @click="showLen = !showLen" title="Какой длины хлыст выгоднее заказать для этих заказов">Подбор длины</button>
-            <a class="btn btn--ghost btn--xs" :href="csvUrl">CSV</a>
+            <a v-if="!d.manual" class="btn btn--ghost btn--xs" :href="csvUrl">CSV</a>
             <label class="check cx-listchk" title="Печать списком, как у RasKon: по каждому хлысту отрезки строками — угол, длина, угол, изделие и деталь; компактно, на листе A4 стоя. Без галочки — цветные карты хлыстов"><input type="checkbox" v-model="listPrint"> списком</label>
             <button class="btn btn--sm" @click="print" title="Форма для цеха; в окне печати выберите «Сохранить как PDF», чтобы получить файл">🖨 Печать / PDF</button>
           </div>
@@ -187,6 +188,11 @@ export default {
         </nav>
 
         <!-- Карты: хлысты крупно, в отрезке — длина, деталь и изделие -->
+        <div v-if="d.manual" class="wb-tools" role="status">
+          <b>Ручная карта для печати</b> Только до перерасчёта. Склад и планшеты без изменений.
+          <button type="button" @click="undoCut(false)" :disabled="loading">Отменить перенос</button>
+          <button type="button" @click="undoCut(true)" :disabled="loading">Вернуть автоматическую</button>
+        </div>
         <div ref="mapsEl" class="cx-maps">
           <section v-for="a in shownArts" :key="'m' + akey(a)" class="card card--tight cx-card">
             <div class="cx-card__head">
@@ -195,6 +201,18 @@ export default {
             </div>
             <div v-if="a.batch" class="small muted">Заказов {{ a.batch.orders }} · раздельно {{ a.batch.separate }} хл. · вместе {{ a.batch.joint }} хл. · {{ a.batch.split ? 'выбрана раздельная резка' : a.batch.delta < 0 ? 'сохранены заданные пары' : 'общая карта' }}</div>
             <ul v-if="a.oversize.length" class="warnings"><li v-for="o in a.oversize" :key="o">⚠ Длиннее хлыста: {{ o }}</li></ul>
+            <button v-if="!embedded&&!stored&&!a.oversize.length&&!d.errors.length" class="btn btn--xs btn--ghost" :disabled="loading||storing" type="button" @click="toggleMove(a)">{{editing===a?'Закрыть перенос':'Перенести отрезок'}}</button>
+            <div v-if="editing===a" class="cut-move">
+              <small>Выберите деталь, затем укажите хлыст или перетащите её в нужную строку. Вариант действует до перерасчёта, только для печати.</small>
+              <strong role="status">{{moveMessage}}</strong>
+              <div v-for="(b,i) in a.bars" :key="i" @dragover.prevent @drop.prevent="placeCut(a,i)">
+                <button class="btn btn--xs" type="button" :disabled="!moving||moving.from===i" @click="placeCut(a,i)">→ №{{b.n}}</button>
+                <button type="button" v-for="(p,k) in b.pieces" :key="k" class="cut-chip" :aria-pressed="moving?.from===i&&moving.index===k" draggable="true"
+                  :title="p.mark+' · '+p.label+' · '+angle(p.angle)" @dragstart="pickCut(a,i,k,$event)" @click="pickCut(a,i,k)">{{p.len}} · {{shortMark(p.mark)}}</button>
+                <small>Остаток {{b.free}} мм</small>
+              </div>
+              <button class="btn btn--xs" type="button" :disabled="!moving" @click="placeCut(a,a.bars.length)">На новый хлыст / пару</button>
+            </div>
             <div class="cx-map">
               <div v-for="(g, gi) in grouped(a)" :key="gi" class="cx-row cx-row--big" :class="{ 'is-pair': g.bar.count > 1, 'is-solo': a.paired && g.bar.count === 1 }">
                 <!-- Пара (два хлыста сложены вместе) — красной плашкой «2 хлыста»; одиночный среди пар — «1 хлыст» -->
@@ -234,7 +252,7 @@ export default {
         <div class="cx-bottom">
           <section class="card card--tight">
             <h4 class="cx-h">Деловые остатки <small class="muted">по нормам артикулов · на склад</small>
-              <button v-if="canStore && (d.remnants.length || d.remnants_used?.length)" class="btn btn--xs" :disabled="stored || storing || loading || !!d.errors.length" @click="storeRem"
+              <button v-if="!d.manual && canStore && (d.remnants.length || d.remnants_used?.length)" class="btn btn--xs" :disabled="stored || storing || loading || !!d.errors.length" @click="storeRem"
                       title="Положить эти обрезки на склад деловых остатков, а использованные остатки списать">{{ storing ? 'Проведение…' : stored || 'Сохранить остатки на склад' }}</button></h4>
             <p v-if="!d.remnants.length" class="muted small">Деловых остатков нет.</p>
             <table v-else class="cx-small">
@@ -255,7 +273,7 @@ export default {
       <!-- ===== Печать / PDF: белый лист, хлысты крупно, подписи — в отрезках; каждый профиль — своей картой ===== -->
       <div class="cx-print" :class="{ 'cx-print--pages': manyPages && !listPrint, 'cx-print--list': listPrint }">
         <div class="cx-print__head">
-          <b>КАРТА РАСКРОЯ</b>
+          <b>КАРТА РАСКРОЯ <template v-if="d.manual">· РУЧНОЙ ВАРИАНТ · вне планшетов и склада</template></b>
           <span>Заказы: {{ who(true) }}</span>
           <span>Кант: начало {{ d.options.trim }} / конец {{ d.options.trim_end }} мм · пила {{ d.options.kerf }} мм · болгарка {{ d.options.kerf_reinf }} мм · общий порог {{ d.options.remnant_min }} мм<template v-if="d.options.tail_to"> · без остатков {{ d.options.tail_from }}–{{ d.options.tail_to }} мм</template><template v-if="d.options.sizes_max"> · размеров на хлысте до {{ d.options.sizes_max }}</template><template v-if="aluLine"> · {{ aluLine }}</template></span>
         </div>
@@ -343,7 +361,7 @@ export default {
     const canStore = computed(() => can('cutting') || can('jobs'));
     const stored = ref(false),storing=ref(false);
     async function storeRem() {
-      if(stored.value||storing.value||loading.value||!d.value||d.value.errors.length)return;
+      if(stored.value||storing.value||loading.value||!d.value||d.value.manual||d.value.errors.length)return;
       const plan=d.value;
       error.value='';
       const n = d.value.remnants.reduce((a, r) => a + r.qty, 0), u = d.value.remnants_used?.length || 0;
@@ -356,6 +374,28 @@ export default {
       } catch (e) { error.value = e.message; } finally {storing.value=false}
     }
     const d = ref(null);
+    const editing=ref(null),moving=ref(null),moveMessage=ref('');
+    let original=null,history=[];
+    function toggleMove(a){editing.value=editing.value===a?null:a;moving.value=null;moveMessage.value=''}
+    function pickCut(a,from,index,event){
+      moving.value={a,from,index};moveMessage.value='Выбрано · '+a.bars[from].pieces[index].len+' мм';
+      event?.dataTransfer?.setData('text/plain','cut');
+    }
+    function placeCut(a,to){
+      const m=moving.value,idx=d.value.articles.indexOf(a);
+      if(loading.value||storing.value||stored.value||props.embedded||!m||m.a!==a||idx<0)return;
+      try{
+        const after=moveCut(d.value,idx,m.from,m.index,to);
+        original??=d.value;history.push(d.value);if(history.length>20)history.shift();
+        d.value=after;editing.value=d.value.articles[idx];moving.value=null;moveMessage.value='Перенесено. Итоги и остатки обновлены.';
+      }catch(e){moveMessage.value=e.message}
+    }
+    function undoCut(all){
+      if(!original||loading.value)return;
+      d.value=all?original:(history.pop()||original);
+      toggleMove(null);
+      if(!d.value.manual){original=null;history=[]}
+    }
     const loading = ref(false);
     const error = ref('');
     // Какой профиль показан: 'all' — все карты подряд, иначе ключ профиля
@@ -537,6 +577,7 @@ export default {
         if (!props.embedded) router.replace({ query: { orders: picked.value.join(',') } });
         const r = (await api.cutting(query())).data;
         if (my !== runNo) return;
+        toggleMove(null);original=null;history=[];
         d.value = r;
         len.rows = null;
         for (const k of ['kerf', 'kerf_reinf', 'trim', 'trim_end', 'remnant_min', 'pairs']) opt[k] ??= d.value.options[k];
@@ -578,7 +619,7 @@ export default {
       }
     });
 
-    return { showLen, len, findLen, canStore, storing, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
+    return { editing,moving,moveMessage,toggleMove,pickCut,placeCut,undoCut,showLen, len, findLen, canStore, storing, stored, storeRem, grouped, candidates, statuses, picked, opt, d, loading, error, sel, showOpt, byGroup, remnantsSorted, remnantPcs, color, angle, pickStatus, csvUrl, build,
       toGlass, toSpacers, offNorm, optLine, aluLine, resetOpt, hasOwn, saveOpt, resetOwn, roleT, shortMark, shownArts, manyPages, listPrint, ends, shape, mapsEl, scaleOf,
       akey, who, num, tone: STATUS_TONE, print: () => window.print() };
   },

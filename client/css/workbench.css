@@ -229,3 +229,9 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 @media screen and (max-width:720px){.jb-assembly__plan{grid-template-columns:1fr}}
 @media print{.jb-assembly__plan{font-size:8pt;line-height:1.2}.jb-assembly__row{padding:0.6mm 0}.jb-assembly .jb__dwg .drawing{max-height:78mm}}
 @media screen{.jb-list>.jb-marks:nth-of-type(n+4){content-visibility:auto;contain-intrinsic-size:auto 900px}}
+
+.cut-move{padding:6px 0;font-size:12px}
+.cut-move>div{display:flex;flex-wrap:wrap;gap:4px;align-items:center;border-bottom:1px solid #8596ab55;padding:4px}
+.cut-chip{font:inherit;border:1px solid #76a9ce;color:inherit;border-radius:4px;background:#4799c81a;padding:5px;cursor:grab}
+.cut-chip[aria-pressed=true]{color:#fff;background:#09598d}
+.cut-move strong{display:block;margin:4px 0}

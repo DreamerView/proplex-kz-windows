@@ -27,6 +27,7 @@ import { planGrid, gridTree, solution } from '../facadeGrid.js';
 import { draftScope } from '../draftScope.js';
 import { compactQty, materialList, orderQty, stepFor, priceSum } from '../materialList.js';
 import { whipPurchase } from '../whipPurchase.js';
+import {calcQueue} from '../calcQueue.js';
 import {fittingTrial} from '../engineering.js';
 import {compareCost,verifySteel,checkSet,packages,glazing,glassSummary,proof} from '../smartTech.js';
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, shallowRef, triggerRef, toRaw } from 'vue';
@@ -2960,7 +2961,10 @@ export default {
       select('m:'+bar.path+':'+bar.i);
       nextTick(()=>document.querySelector('.ctor .drawing')?.scrollIntoView({block:'nearest'}));
     }
+    const prodIdx = ref(0);
     const tab = ref('');
+    const pricing=calcQueue(data=>capi.calc(data));
+    let priceEpoch=0;
     watch(tab,k=>{if(!k)reviewStart.value='heat'}); // вкладка «Деталей расчёта»; '' — свёрнуто
     const hwView = ref('table'); // вкладка «Фурнитура»: таблица или схема сборки по створкам
     // Окно деталей расчёта: размер тянут за правый нижний угол (мышью и пальцем), он запоминается; окно — по центру,
@@ -3315,7 +3319,7 @@ export default {
       calcDue = true;
       stale.value = true;
       clearTimeout(timer);
-      timer = setTimeout(recalc, 180);
+      timer = setTimeout(recalc, busy.value?180:125);
     }, { deep: true });
 
     // ----- Цена в спецификации: только для изделия (c.price_over) или постоянно в справочнике -----
@@ -3497,7 +3501,9 @@ export default {
       const mk = activeMk.value;
       busy.value = true;
       try {
-        const r = await capi.calc(withMk(c.value, mk));
+        const epoch=priceEpoch;
+        const r = await (force===true||dealer?capi.calc(withMk(c.value,mk)):pricing.request(body,mk,withMk(c.value,mk)));
+        if(epoch!==priceEpoch&&owner!==activeProd())return;
         // Пока считали, открыли другое изделие списка — ответ в его карточку, на экран не выводим
         if (owner !== activeProd()) { if (owner) cacheRes(owner, r, body, mk); return; }
         if (my === seq && (mk!==activeMk.value||body !== JSON.stringify(c.value))) {
@@ -9515,7 +9521,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
      * Список — только в быстром расчёте: в заказе изделия — строки заказа.
      */
     const prods = shallowRef([]);
-    const prodIdx = ref(0);
+    // prodIdx is initialized alongside the active tab.
     let prodSeq = 0;
     const mkProd = (o) => ({ uid: ++prodSeq, name: '', c: null, res: null, resKey: '', resMk: null, calcId: null, orderOf: null, home: null, saved: '', base: '', ver: '', hist: null,
       locked: false, lockOrder: null, savedItem: null, pending: null, failKey: '', wait: false, err: '', ...o });
@@ -9629,7 +9635,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const body = JSON.stringify(con);
       const mk = prodMk(p);
       let stale = false;
-      p.pending = capi.calc(withMk(con, mk)).then((r) => {
+      const epoch=priceEpoch;
+      p.pending = (dealer?capi.calc(withMk(con,mk)):pricing.request(body,mk,withMk(con,mk))).then((r) => {
+        if(epoch!==priceEpoch){stale=true;return}
         if (p.c !== con || JSON.stringify(con) !== body) return;
         p.res = r;
         p.resKey = body;
@@ -9642,7 +9650,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           con.width = r.geometry.width;
           con.height = r.geometry.height;
         }
-      }, () => { if (p.c === con) p.failKey = body; })
+      }, () => { if (epoch!==priceEpoch) stale=true;else if(p.c===con)p.failKey=body; })
         .finally(() => { p.pending = null; touchProds(); if (stale || (p.c === con && JSON.stringify(con) !== body)) warmUp(); });
       touchProds();
       return p.pending;
@@ -9666,6 +9674,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     }
     /** Цены в справочнике сменились: ответы остальных изделий устарели — досчитать заново. */
     function staleOthers() {
+      pricing.clear();priceEpoch++;
       prods.value.forEach((p, i) => { if (i !== prodIdx.value) { p.resKey = ''; p.failKey = ''; } });
       warmUp();
     }
@@ -9851,11 +9860,12 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     }
     async function switchProd(i) {
       const p = prods.value[i];
-      if (!p || i === prodIdx.value || saving.value) return;
+      if (!p || saving.value) return;
+      if (i===prodIdx.value){switchTok++;return}
       pop.value = '';
       const tok = ++switchTok;
       // Ещё ни разу не считали (после обновления страницы) — сначала расчёт, чтобы чертёж и цена не пропадали
-      if (!p.res && p.c) {
+      if (p.c && (!p.res || (p.pending && !resFresh(p)))) {
         p.wait = true;
         touchProds();
         await calcProd(p);

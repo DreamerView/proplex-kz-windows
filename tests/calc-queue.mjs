@@ -1,0 +1,14 @@
+import {calcQueue} from '../client/js/calcQueue.js';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const view=readFileSync(new URL('../client/js/views/ConstructorView.js',import.meta.url),'utf8');
+assert.ok(view.indexOf('const prodIdx = ref')<view.indexOf('watch([tab,prodIdx'));
+let calls=0;
+const q=calcQueue(async data=>{calls++;if(data.fail)throw Error('err');return data});
+const rows=await Promise.all(Array.from({length:100},()=>q.request('A',null,{price:1})));
+assert.equal(calls,1);rows[0].price=2;assert.equal(rows[1].price,1);
+await Promise.all([q.request('A',5,{}),q.request('A',10,{}),q.request('A',null,{})]);
+assert.equal(calls,4);
+const one=q.request('B',1,{});q.clear();await Promise.all([one,q.request('B',1,{})]);assert.equal(calls,6);
+await assert.rejects(q.request('C',1,{fail:true}));await q.request('C',1,{});assert.equal(calls,8);
+console.log('100 simultaneous identical requests = 1 call. Markup, refresh, retry and isolation OK');

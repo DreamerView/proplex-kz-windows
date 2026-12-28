@@ -36,12 +36,12 @@ export default {
       </details>
       <details class="card adm-fold" :open="fold.company" @toggle="setFold('company', $event.target.open)">
         <summary><b>Реквизиты компании</b><small class="muted">название, БИН, руководитель, банк — для КП, договора и счёта</small></summary>
-        <p class="muted small adm-about">Выводятся в КП, договоре и счёте на оплату. ИИК, БИК и Кбе нужны для счёта.</p>
+        <p class="muted small adm-about">В КП печатаются название, БИН / ИИН, адрес, контакты и ссылка на сайт. Для счёта нужны ИИК, БИК и Кбе.</p>
         <settings-form grp="company"/>
       </details>
       <details class="card adm-fold" :open="fold.kp" @toggle="setFold('kp', $event.target.open)">
         <summary><b>Коммерческое предложение</b><small class="muted">срок действия, оплата, гарантия, текст внизу КП</small></summary>
-        <p class="muted small adm-about">Условия, которые печатаются в каждом КП. Срок изготовления и гарантия подставляются и в договор.</p>
+        <p class="muted small adm-about">В КП отдельно включаются изготовление, оплата и гарантия. Эти галочки не меняют договор.</p>
         <settings-form grp="kp"/>
       </details>
       <details class="card adm-fold" :open="fold.orders" @toggle="setFold('orders', $event.target.open)">

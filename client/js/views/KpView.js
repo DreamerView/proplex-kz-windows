@@ -1,4 +1,5 @@
-import { auth as draftAuth } from '../auth.js';
+import {panesOf,offerCompany,website,leadLine,stripThanks,terms} from '../offerLayout.js';
+import { can,auth as draftAuth } from '../auth.js';
 import { draftScope } from '../draftScope.js';
 import { ref, computed, onMounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -27,6 +28,14 @@ export default {
         <label class="check"><input type="checkbox" v-model="showParts"> Изделие / стекло / сборка / монтаж</label>
         <label v-if="o.items.length > 1" class="check" title="Таблица в начале КП: все изделия одной строкой — размер, количество, сумма"><input type="checkbox" v-model="showSum" @change="sumSet"> Сводная таблица</label>
         <label class="check" title="Эскизы меньше — на лист помещается больше изделий"><input type="checkbox" v-model="compact"> Компактно</label>
+        <span class="kp-terms-pick" v-if="!kp.public">
+          <label class="check"><input type="checkbox" v-model="lead"> Изготовление</label>
+          <label class="check"><input type="checkbox" v-model="payment"> Оплата</label>
+          <label class="check"><input type="checkbox" v-model="guarantee"> Гарантия</label>
+        </span>
+        <button v-if="!kp.draft&&!kp.public&&can('orders')" class="btn btn--ghost" @click="copyOffer">Скопировать ссылку</button>
+        <span role="status" v-if="copyStatus">{{copyStatus}}</span>
+        <router-link v-if="!kp.public&&can('company')&&!c.company_name" class="btn btn--ghost" to="/company">Заполнить реквизиты</router-link>
         <lang-switch title="Язык подписей КП / КҰ тілі" />
         <button class="btn" @click="print">Печать / сохранить в PDF</button>
       </div>
@@ -34,11 +43,14 @@ export default {
       <article class="kp kp--offer" :class="{ 'kp--compact': compact }">
         <header class="kp__head">
           <div class="kp__company">
-            <div class="kp__logo">{{ (c.company_name || 'P').replace(/[^A-Za-zА-Яа-яЁё]/g, '').charAt(0) }}</div>
+            <div v-if="c.company_name" class="kp__logo">{{ (c.company_name || 'P').replace(/[^A-Za-zА-Яа-яЁё]/g, '').charAt(0) }}</div>
             <div>
-              <h1>{{ c.company_name }}</h1>
-              <p>{{ [c.company_address, c.company_phone, c.company_email, c.company_site].filter(Boolean).join(' · ') }}</p>
-              <p v-if="c.company_bin">БИН {{ c.company_bin }}</p>
+              <h1 v-if="c.company_name">{{ c.company_name }}</h1>
+              <p v-if="c.company_address">{{ c.company_address }}</p>
+              <p>{{ [c.company_phone,c.company_email].filter(Boolean).join(' · ') }}
+                <a v-if="site" :href="site" target="_blank" rel="noopener noreferrer">{{ c.company_site }}</a>
+              </p>
+              <p v-if="c.company_bin || c.company_inn">{{c.company_bin?'БИН / ИИН '+c.company_bin:''}} {{c.company_inn?'ИНН '+c.company_inn:''}}</p>
             </div>
           </div>
           <div class="kp__doc">
@@ -57,7 +69,7 @@ export default {
           <div v-if="o.object_address"><span class="kp__label">Объект</span>{{ o.object_address }}</div>
         </section>
 
-        <p class="kp__intro">{{ intro }}</p>
+        <p v-if="intro" class="kp__intro">{{ intro }}</p>
 
         <!-- Сводная таблица: все изделия одной строкой — видно состав и суммы до подробных карточек -->
         <section v-if="showSum && o.items.length > 1" class="kp-sum">
@@ -79,6 +91,7 @@ export default {
             <h3>{{ it.name }}</h3>
             <dl class="specs specs--kp">
               <template v-for="(label, k) in DESC" :key="k"><template v-if="it.snapshot?.description?.[k] && k !== 'lam' && k !== 'splits' && (k !== 'opening' || !it.snapshot?.geometry || it.snapshot.geometry.item) && (k !== 'weight' || kp?.show_weight) && (k !== 'thermal' || kp?.show_thermal)"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
+              <template v-if="showDims&&panesOf(it)"><dt>На 1 шт., мм</dt><dd>{{panesOf(it)}}</dd></template>
             </dl>
           </div>
           <div class="kp-item__price">
@@ -111,8 +124,8 @@ export default {
             <h4>Этапы работ</h4>
             <ol class="kp-stages"><li v-for="(x, i) in stages" :key="i"><i>{{ i + 1 }}</i><span>{{ x }}</span></li></ol>
           </section>
-          <div v-if="sched.length || warranty" class="kp-obj-grid">
-            <section v-if="sched.length" class="kp-obj">
+          <div v-if="payment&&sched.length || guarantee&&warranty" class="kp-obj-grid">
+            <section v-if="payment&&sched.length" class="kp-obj">
               <h4>График оплаты</h4>
               <table class="kp-sched">
                 <thead><tr><th class="c">№</th><th>Платёж</th><th class="c">%</th><th class="c">Сумма</th></tr></thead>
@@ -120,7 +133,7 @@ export default {
                 <tfoot><tr><td></td><td>Итого</td><td class="c">100%</td><td class="c">{{ money(o.total) }}</td></tr></tfoot>
               </table>
             </section>
-            <section v-if="warranty" class="kp-obj"><h4>Гарантии</h4><p class="pre">{{ warranty }}</p></section>
+            <section v-if="guarantee&&warranty" class="kp-obj"><h4>Гарантии</h4><p class="pre">{{ warranty }}</p></section>
           </div>
           <section v-if="risks.length" class="kp-obj"><h4>Риски и условия</h4>
             <ul class="kp-list"><li v-for="(x, i) in risks" :key="i">{{ x }}</li></ul></section>
@@ -128,11 +141,11 @@ export default {
             <ul class="kp-list"><li v-for="(x, i) in exclusions" :key="i">{{ x }}</li></ul></section>
         </template>
 
-        <section v-if="c.kp_lead_time || (c.kp_payment_terms && !sched.length) || (c.kp_warranty && !isObj) || c.company_bank" class="kp__terms kp__terms--lines" aria-label="Условия предложения">
-          <div v-if="c.kp_lead_time"><h4>Изготовление</h4><p>{{ c.kp_lead_time }}<template v-if="hasLam && +c.lam_lead_days > 0"> + {{ c.lam_lead_days }} дн. на ламинацию профиля</template></p></div>
+        <section v-if="lead&&c.kp_lead_time || payment&&c.kp_payment_terms&&!sched.length || guarantee&&c.kp_warranty&&!isObj || c.company_bank" class="kp__terms kp__terms--lines" aria-label="Условия предложения">
+          <div v-if="lead&&c.kp_lead_time"><h4>Изготовление</h4><p>{{ leadLine(c.kp_lead_time,payment) }}<template v-if="hasLam && +c.lam_lead_days > 0"> + {{ c.lam_lead_days }} дн. на ламинацию профиля</template></p></div>
           <!-- у объекта оплата — графиком, гарантия — своим разделом выше -->
-          <div v-if="c.kp_payment_terms && !sched.length"><h4>Оплата</h4><p>{{ c.kp_payment_terms }}</p></div>
-          <div v-if="c.kp_warranty && !isObj"><h4>Гарантия</h4><p>{{ c.kp_warranty }}</p></div>
+          <div v-if="payment && c.kp_payment_terms && !sched.length"><h4>Оплата</h4><p>{{ c.kp_payment_terms }}</p></div>
+          <div v-if="guarantee && c.kp_warranty && !isObj"><h4>Гарантия</h4><p>{{ c.kp_warranty }}</p></div>
           <div v-if="c.company_bank"><h4>Реквизиты</h4><p class="pre">{{ c.company_bank }}</p></div>
         </section>
 
@@ -144,7 +157,7 @@ export default {
               <span class="kp__sign-cap">Исполнитель</span>
               <b>{{ c.company_name }}</b>
               <div>Менеджер: {{ o.manager || '________________' }}<template v-if="c.company_phone"> · {{ c.company_phone }}</template></div>
-              <div class="kp__line"><span>Подпись</span><i></i><span>М.П.</span></div>
+              <div class="kp__line"><span>Подпись</span><i></i></div>
             </div>
             <div class="kp__sign-col">
               <span class="kp__sign-cap">С предложением согласен</span>
@@ -168,7 +181,19 @@ export default {
     const showUnit = ref(true);
     const showDims = ref(pref.dims ?? true);
     const showSum = ref(pref.sum ?? false);
-    const compact = ref(pref.compact ?? false);
+    const compact = ref(pref.compact ?? true);
+    const [lead,payment,guarantee]=terms(pref,route.query.terms,!!route.params.token).map(x=>ref(x));
+    const copyStatus=ref('');
+    async function copyOffer(){
+      if(kp.value?.public||kp.value?.draft||!can('orders'))return;
+      try{
+        const {token}=await api.shareKp(o.value.id);
+        if(!token)throw Error('Нет ссылки');
+        const code=[lead,payment,guarantee].map(x=>+x.value).join('');
+        await navigator.clipboard.writeText(location.origin+'/s/kp/'+token+'?terms='+code);
+        copyStatus.value='Ссылка с выбранными условиями скопирована';
+      }catch{copyStatus.value='Не удалось скопировать ссылку'}
+    }
     /** Из чего изделия в КП: все алюминиевые — «алюминиевого профиля», есть и те и другие — оба, иначе ПВХ. */
     const kpProfile = (items) => {
       const a = (items || []).filter(it => it.snapshot?.geometry && !it.snapshot.geometry.item).map(it => {
@@ -192,13 +217,14 @@ export default {
       return Math.round(Math.min(200, Math.max(130, (m / 4000) * 190))) + 'mm';
     };
     const o = computed(() => kp.value?.order);
-    const c = computed(() => kp.value?.company || {});
+    const c = computed(() => offerCompany(kp.value?.company||{}));
+    const site=computed(()=>website(c.value.company_site));
     const showParts = ref(pref.parts ?? false);
     // «Сводная таблица» запоминается, только когда её переключили сами: иначе решает число изделий
     let sumOwn = pref.sum != null;
     const sumSet = () => { sumOwn = true; };
     function savePrefs() {
-      try { localStorage.setItem(PREF, JSON.stringify({ unit: showUnit.value, dims: showDims.value, big: bigDraw.value, parts: showParts.value, compact: compact.value, ...(sumOwn ? { sum: showSum.value } : {}) })); } catch { /* приватный режим */ }
+      try { localStorage.setItem(PREF, JSON.stringify({ terms:route.params.token?pref.terms:[lead.value,payment.value,guarantee.value],unit: showUnit.value, dims: showDims.value, big: bigDraw.value, parts: showParts.value, compact: compact.value, ...(sumOwn ? { sum: showSum.value } : {}) })); } catch { /* приватный режим */ }
     }
     /** Размер изделия для сводной таблицы: по чертежу, иначе из описания. */
     const sizeOf = (it) => {
@@ -226,7 +252,7 @@ export default {
      */
     const noInstall = computed(() => !hasInstall.value);
     const intro = computed(() => {
-      const t = isObj.value ? String(ob.value.obj_kp_intro || '').trim() : '';
+      const t = isObj.value ? stripThanks(ob.value.obj_kp_intro) : '';
       if (t) {
         const work = noInstall.value ? 'изготовить и поставить' : 'изготовить, поставить и смонтировать';
         const s = t.replace(/\{работы\}/gi, work)
@@ -234,7 +260,7 @@ export default {
           .replace(/из\s+ПВХ-профиля(?=\s|[.,;:]|$)/gi, 'из ' + kpProfile(o.value?.items));
         return noInstall.value ? s.replace(/изготовить,\s*поставить\s+и\s+смонтировать/gi, work) : s;
       }
-      return `Благодарим за обращение! Предлагаем изготовить и ${hasInstall.value ? 'установить' : 'поставить'} светопрозрачные конструкции из ${kpProfile(o.value?.items)} по следующей спецификации:`;
+      return '';
     });
     /** Строки без монтажа: этапы — любые про монтаж, остальные — только те, что о монтаже целиком («Монтаж начинается…»). */
     const dropInstall = (list, any) => (noInstall.value ? list.filter((x) => !(any ? /монтаж/i : /^монтаж/i).test(x)) : list);
@@ -318,7 +344,7 @@ export default {
         error.value = e.message;
       }
     });
-    return { showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, print: () => window.print(),
+    return { panesOf,lead,payment,guarantee,copyStatus,copyOffer,can,site,leadLine,showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, print: () => window.print(),
       isObj, docTitle, intro, stages, sched, warranty, risks, exclusions, totalRows, pctText };
   },
 };

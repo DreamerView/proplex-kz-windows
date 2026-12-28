@@ -55,7 +55,7 @@ export default {
           <div v-if="kp.client?.address"><span class="kp__label">Адрес</span>{{ kp.client.address }}</div>
         </section>
 
-        <p class="kp__intro">Благодарим за обращение! Предлагаем изготовить и {{ hasInstall ? 'установить' : 'поставить' }} светопрозрачные конструкции из {{ kpProfile(kp.items) }} по следующей спецификации:</p>
+
 
         <section v-for="(it, i) in kp.items" :key="it.id" class="kp-item" :class="{ 'kp-item--big': kpBig(it) }" :style="kpBig(it) ? { '--kp-h': kpBig(it) } : null">
           <div class="kp-item__num">{{ i + 1 }}</div>

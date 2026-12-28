@@ -283,3 +283,45 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .jb-summary footer{margin-top:2mm;border-top:1px solid #788795;padding-top:1mm}
 @media screen and (max-width:700px){.jb-summary__body{display:block}.jb-summary__kit{columns:1}}
 @media print{.jb-summary{max-width:190mm;padding:2mm 0;font-size:8pt}.jb-summary .jb-t :is(td,th){font-size:8pt;padding:.35mm}}
+
+/* Предложение A4. У крупноформатных изделий сохранён свой масштаб. */
+.kp-toolbar{gap:5px 12px;font-size:13px;line-height:1.25}
+.kp-terms-pick{display:inline-flex;gap:5px 12px;flex-wrap:wrap;align-items:center;padding:3px 7px;border:1px solid var(--c-border,#cad4df);border-radius:5px}
+.kp.kp--offer{gap:8px;padding:7mm 10mm;color:#080b10;line-height:1.28;font-variant-numeric:tabular-nums}
+.kp--offer .kp__head{gap:6px 14px;padding-bottom:5px;align-items:start;border-bottom-width:2px}
+.kp--offer .kp__company{gap:7px;min-width:0;overflow-wrap:anywhere}
+.kp--offer .kp__company a{color:#124a84;text-decoration:underline}
+.kp--offer .kp__company p,.kp--offer .muted,.kp--offer .specs dt{color:#242c36}
+.kp--offer .kp__logo{width:34px;height:34px;flex-shrink:0}
+.kp--offer .kp__doc{line-height:1.22;font-size:12px}
+.kp--offer .kp__doc-title{font-size:15px;letter-spacing:0}
+.kp--offer .kp__to{padding:4px 8px;font-size:12px}
+.kp--offer .kp-item{padding:5px 0;gap:6px;align-items:start}
+.kp--offer .kp-item__info{min-width:0;overflow-wrap:anywhere}
+.kp--offer .kp-item__info h3{margin:0 0 3px;font-size:13px}
+.kp--offer .specs.specs--kp{grid-template-columns:fit-content(30%) minmax(0,1fr);font-size:12px;line-height:1.22;gap:2px 7px}
+.kp--offer .specs--kp dd,.kp--offer .kp-item__price,.kp--offer .kp-sched td{color:#000;font-weight:600}
+.kp--offer .kp-item__drawing .drawing text{fill:#000!important;fill-opacity:1;opacity:1;font-family:Arial,sans-serif;font-weight:700!important;text-rendering:geometricPrecision}
+.kp--offer .drawing :is(.glass-tag,.cell-sub,.dims text){paint-order:stroke fill;stroke:white;stroke-linejoin:round}
+.kp--offer .kp__totals{gap:2px;font-size:12px}
+.kp--offer .kp__totals td{padding:2px 0 2px 10px}
+.kp--offer .kp__terms--lines>div{grid-template-columns:98px minmax(0,1fr);padding:2px 0;gap:6px}
+.kp--offer .kp__foot{gap:4px;padding-top:4px;font-size:12px}
+.kp--offer .kp__sign{gap:4px 18px}
+.kp--offer .kp__line{margin-top:4px}
+.kp--offer .kp-item:not(.kp-item--big) .kp-item__drawing .drawing{width:100%;max-height:66mm}
+.kp--offer.kp--compact .kp-item:not(.kp-item--big) .kp-item__drawing .drawing{max-height:54mm}
+@media print,screen and (min-width:761px){
+.kp--offer .kp-item:not(.kp-item--big){grid-template-columns:17px 36% minmax(0,1fr) 31mm}
+.kp--offer.kp--compact .kp-item:not(.kp-item--big){grid-template-columns:17px 31% minmax(0,1fr) 31mm}
+.kp--offer .kp-item--big{grid-template-columns:17px minmax(0,1fr) 31mm}
+}
+@media screen and (max-width:760px){
+.kp.kp--offer{padding:12px}
+.kp--offer .kp__head{flex-wrap:wrap}
+.kp--offer .kp__doc{text-align:left}
+.kp--offer .kp-item{grid-template-columns:18px minmax(0,1fr)}
+.kp--offer .kp-item :is(.kp-item__price,.kp-item__info,.kp-item__drawing){grid-column:2;grid-row:auto}
+}
+@page kpdoc{margin:7mm 10mm 11mm}
+@media print{.kp.kp--offer{gap:2mm}.kp--offer .kp__head{flex-wrap:nowrap}.kp--offer .kp-item__info,.kp--offer .kp-item__price{grid-column:auto}.kp--offer .kp-item--big .kp-item__info{grid-column:2}.kp--offer .kp-item--big .kp-item__price{grid-column:3}.kp--offer .kp__sign{grid-template-columns:repeat(2,minmax(0,1fr))}}

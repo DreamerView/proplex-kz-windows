@@ -45,7 +45,7 @@ import JointIcon from '../components/JointIcon.js';
 import TplIcon from '../components/TplIcon.js';
 import {canAddPart,pinLabel,vhsBottom,vals,short,hint as paramHint} from '../hwkit/cond.js';
 import HardwareChoice from '../components/HardwareChoice.js';
-import { hardwareIssue, pickable } from '../hardwareChoice.js';
+import { hardwareIssue, pickable, paramSku } from '../hardwareChoice.js';
 import { doorPartKind, doorMaterialOk, doorPartIssue, doorPartDetail } from '../doorHardware.js';
 import { splitIcon, connSection, connElementIcon } from '../profileIcons.js';
 import { hwOptIcon, glassOptIcon } from '../optIcons.js';
@@ -1441,7 +1441,7 @@ export default {
                     </label>
                     <label class="wb-pair" v-for="p in sashHwParams" :key="p.code"><span>{{p.name.split(' (')[0]}}</span>
                       <select :disabled="orderLocked||busy||stale" :value="selNode.hw_params?.[p.code]??''" @change="pickParam(p,$event.target.value)">
-                        <option v-for="a in paramChoices(p)" :key="a.value" :value="a.value" :disabled="a.disabled">{{a.label}}</option>
+                        <option v-for="a in paramChoices(p)" :key="a.value" :value="a.value" :disabled="a.disabled">{{a.label}}{{a.sku?' · '+a.sku:''}}</option>
                       </select>
                     </label>
                     <QuickGrip v-if="selCell.hw_kit?.grip" :cells="[selCell]" :selected="selCell.path" :locked="orderLocked||busy||stale" :quantity="qtyNow" @change="asmEdit"/>
@@ -8254,7 +8254,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const contexts=hardwareContexts(kind);
       const list=(catalog.value?.hardware||[]).filter(h=>(kind==='door')===(h.kind==='door')).map(h=>{
         const reason=hardwareIssue(h,contexts);
-        return {value:h.id,limit:+h.max_sash_kg,label:h.name,detail:h.required_axis?'Паз '+h.required_axis+' мм':'',disabled:!!reason,reason};
+        return {value:h.id,sku:h.sku||h.article,limit:+h.max_sash_kg,label:h.name,detail:h.required_axis?'Паз '+h.required_axis+' мм':'',disabled:!!reason,reason};
       });
       if(kind!=='window')return list;
       const h=(catalog.value?.hardware||[]).find(h=>+h.id===+c.value.hardware_id);
@@ -8271,15 +8271,8 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(kind==='door'){if(targets.value.length===1&&isDoor(selNode.value?.sash))c.value.door_hardware_id=+v;return;}
       setAll('hardware_id',+v||undefined,isWinSash);
     }
-    function previewFor(k,slot){
-      const exact=catalogPhotoUrl({src:{type:'hw_kit',id:k.id}},photoIndex.value);
-      const svg=slotIcon(slot);
-      if(exact)return {src:exact,svg,caption:'Фото из справочника'};
-      const known=k.sku?materialPhoto(k.sku,false,k.name,slot):null;
-      return known?.src?{src:known.src,svg,caption:known.kind||'Иллюстрация'}:{svg,caption:'Схема'};
-    }
-    function kitTile(k,slot){
-      return {value:k.id,limit:+k.kg_to,sku:k.sku||'',label:[k.brand,k.name].filter(Boolean).join(' · '),detail:[displayMaterialSku({t:'hw_kits',id:k.id,sku:k.sku},materialAliases.value),+k.kg_2>0?'2 шт до '+k.kg_2+' кг':'',(+k.kg_to>0?'до '+k.kg_to+' кг':['tilt_turn','turn','tilt'].includes(k.opening)?'Допустимая масса не задана':'')].filter(Boolean).join(' · '),preview:previewFor(k,slot)};
+    function kitTile(k){
+      return {value:k.id,limit:+k.kg_to,sku:k.sku?displayMaterialSku({t:'hw_kits',id:k.id,sku:k.sku},materialAliases.value):'',label:[k.brand,k.name].filter(Boolean).join(' · '),detail:[+k.kg_2>0?'2 шт до '+k.kg_2+' кг':'',(+k.kg_to>0?'до '+k.kg_to+' кг':['tilt_turn','turn','tilt'].includes(k.opening)?'Допустимая масса не задана':'')].filter(Boolean).join(' · ')};
     }
     function aluKitChoices(){
       const n=selNode.value;
@@ -8321,19 +8314,18 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     function pickDoor(d,v){if(!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&isDoor(selNode.value?.sash)&&pickable(doorChoices(d),v))setDoorPart(d,'id',+v);}
     function slideChoices(){return [{value:'',label:'По комплекту'},...slideHandles.value.map(k=>kitTile(k,'handle'))];}
     function pickSlide(v){if(!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&String(selNode.value?.sash||'').startsWith('slide')&&pickable(slideChoices(),v))setSlideHandle('id',+v);}
-    function choicePhoto(t,id,fallback){const src=catalogPhotoUrl({t,id},photoIndex.value);return src?{...fallback,src,caption:'Фото из справочника'}:fallback;}
-    function handleColorChoices(){return [{value:'',label:'Как у изделия'},...accList('handle').map(a=>({value:a.id,label:a.name,preview:choicePhoto('acc_colors',a.id,{hex:a.hex,svg:slotIcon('handle'),caption:a.hex?'Цвет':'Схема'})}))];}
+    function handleColorChoices(){return [{value:'',label:'Как у изделия'},...accList('handle').map(a=>({value:a.id,label:a.name,sku:a.sku||a.article}))];}
     function pickHandleColor(v){if(!orderLocked.value&&!hardwareDisabledAll.value&&pickable(handleColorChoices(),v))setAll('acc_handle',+v||undefined,activeSash);}
-    function optionChoices(grp){return grp.list.map(o=>({value:o.id,label:o.name,detail:o.descr,preview:choicePhoto('hw_options',o.id,{svg:hwOptIcon(o),caption:'Схема'})}));}
+    function optionChoices(grp){return grp.list.map(o=>({value:o.id,label:o.name,detail:o.descr,sku:o.sku||o.article||o.code}));}
     function optionValue(grp){const list=grp.list.filter(o=>effOpts.value.includes(o.id)).map(o=>o.id);return grp.choice==='one'?(list[0]??''):list;}
     function pickOption(grp,v){const o=grp.list.find(x=>String(x.id)===String(v));if(o&&!orderLocked.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1)toggleOpt(o,grp);}
     function paramChoices(p){
-      const auto=hwParamAuto(p),door=isDoor(selNode.value?.sash);
-      const slots={cyl:['cylinder'],cyl_size:['cylinder'],cyl_color:['cylinder'],backset:['drive'],pz:['drive'],bolt:['drive'],grip:['handle'],hinge_adj:['door_hinge','hinge_top','hinge_bottom','hinge_mid']}[p.code]||[];
-      const kit=!busy.value&&!stale.value&&door?selCell.value?.hw_kit:null;
-      const sku=(kit?.items||[]).filter(it=>slots.includes(it.slot)).map(it=>it.sku).filter(Boolean).join(' / ');
+      const auto=hwParamAuto(p);
+      const kit=!busy.value&&!stale.value&&targets.value.length===1?selCell.value?.hw_kit:null;
+      const sku=paramSku(p.code,kit?.items);
       const current=String(selNode.value?.hw_params?.[p.code]??'');
-      return [{value:'',label:'Авто'+(auto?' · '+auto:''),sku:!current?sku:'',preview:{mark:'A'}},...vals(p.raw||p.vals).map(([v,l])=>({value:v,label:door?String(l):short(l),sku:current===String(v)?sku:'',detail:door?'':paramHint(l),preview:{svg:paramIcon(p.code,v,l),caption:'Схема'}}))];
+      const row=(value,label)=>({value,label,sku:current===String(value)?sku:'',skuHint:current===String(value)&&kit?'По составу':'После расчёта'});
+      return [row('','Авто'+(auto?' · '+auto:'')),...vals(p.raw||p.vals).map(([v,l])=>row(v,String(l)))];
     }
     function pickParam(p,v){const current=sashHwParams.value.find(x=>x.code===p.code);if(current&&!orderLocked.value&&!busy.value&&!stale.value&&!hardwareDisabledAll.value&&!selNode.value?.no_hw&&targets.value.length===1&&pickable(paramChoices(current),v))setHwParam(p.code,v);}
     function openCellModal(path) {

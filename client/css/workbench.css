@@ -325,3 +325,24 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 }
 @page kpdoc{margin:7mm 10mm 11mm}
 @media print{.kp.kp--offer{gap:2mm}.kp--offer .kp__head{flex-wrap:nowrap}.kp--offer .kp-item__info,.kp--offer .kp-item__price{grid-column:auto}.kp--offer .kp-item--big .kp-item__info{grid-column:2}.kp--offer .kp-item--big .kp-item__price{grid-column:3}.kp--offer .kp__sign{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Чёткий текст и плотные списки подбора */
+@media screen {
+  :root,body,#app,.ctor,dialog,.modal {--c-text:#090b0d;--c-muted:#414b55;text-rendering:auto;-webkit-font-smoothing:auto;font-variant-numeric:tabular-nums}
+  body :is(input,select,textarea,button,td,th,label) {font-variant-numeric:tabular-nums;text-rendering:auto;text-shadow:none}
+  body :is(input:not([type=button]):not([type=submit]),select,textarea):enabled:not([type=color]),body .modal,body dialog.hw-choice-dialog {color:#050505;font-weight:500}
+  body :is(.ctor,.modal,dialog,.card) :is(input[type=number],input[inputmode=numeric],.num,.hw-choice__value,.hw-choice-row__sku,.wb-pair b) {font-weight:600;color:#000}
+  body .ctor .drawing :is(.dims text,text.cell-sub){fill:#000;font-weight:600;opacity:1;text-rendering:optimizeLegibility}
+  .modal-back .modal__head,.modal-back .modal__foot{padding:7px 10px;gap:6px;flex-wrap:wrap}
+  .modal-back .modal :is(.field,.form-row),dialog .field{gap:4px}
+  .wb-fit button.wb-kit{grid-template-columns:minmax(72px,28%) minmax(0,1fr);padding:5px 8px;gap:8px;line-height:1.25}
+  .wb-kit-code{overflow-wrap:anywhere;font-size:12px;color:#101820}
+  .wb-fit .wb-kit small,.wb-eng .wb-pair{line-height:1.25;color:#1a2531}
+  .wb-eng .wb-pair{padding:4px 7px}
+  .hw-choice-dialog--list .hw-choice-row,.hw-choice-dialog--list .hw-choice-rowhead{padding:5px 7px;color:#000;font-size:12px}
+  .hw-choice-dialog--list .hw-choice-row b,.hw-choice-dialog--list .hw-choice-row__sku{font-size:12px;font-weight:600;color:#000}
+  .hw-choice-dialog--list .hw-choice-row small:not(.hw-choice-tile__reason){color:#293645}
+  .hw-choice-dialog--list .hw-choice-row:disabled{background:#f4f5f7;opacity:.82}
+  .hw-choice .hw-choice__value{padding:4px 7px;min-height:28px;font-size:12px}
+  @media(pointer:coarse){.hw-choice .hw-choice__value,.hw-choice-dialog .hw-choice-row{min-height:40px}}
+}

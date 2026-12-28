@@ -26,3 +26,10 @@ export function filterChoices(options,query){
   return q?options.filter(x=>[x.label,x.detail,x.reason,x.sku].join(' ').toLocaleLowerCase('ru').includes(q)):options;
 }
 export const colorHex=value=>/^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):'';
+
+export function paramSku(code,items=[]){
+  const slots={cyl:['cylinder'],cyl_size:['cylinder'],cyl_color:['cylinder'],backset:['drive'],pz:['drive'],bolt:['drive'],grip:['handle'],
+    hinge_adj:['door_hinge','hinge_top','hinge_bottom','hinge_mid'],vhcorner:['corner'],vhdrive:['drive'],vhsc:['scissors'],vhext:['ext'],cover:['cover']}[code]||[];
+  const parts=items.filter(it=>code==='cam'?+it.locks>0||!!it.cam:slots.includes(it.slot));
+  return [...new Set(parts.map(it=>it.sku).filter(Boolean))].join(' / ');
+}

@@ -96,13 +96,9 @@ export default {components:{OpeningChart},
                 <label><input type="checkbox" v-model="fits"> Скрыть недоступные</label>
                 <button v-if="trial&&cell" type="button" class="btn btn--sm" :disabled="pending" @click="compare">{{running?'Остановить':'Проверить варианты'}}</button>
                 <button v-if="trial&&!running" type="button" class="link-btn" @click="clear">Сброс</button></div>
-              <div class="wb-rowhead">Схема　 Комплектация · {{visible.length}}</div>
+              <div class="wb-rowhead">Комплектация · {{visible.length}}</div>
               <button type="button" class="wb-kit" v-for="r in visible" :key="r.value" :disabled="locked||pending||r.disabled" :aria-pressed="String(current)===String(r.value)" @click="choose(r)">
-                <svg viewBox="0 0 38 46" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
-                  <rect x="2" y="2" width="34" height="42"/><rect x="5" y="5" width="28" height="36"/>
-                  <path v-if="info.side" :d="info.side==='Левые'?'M5 5L33 23 5 41':'M33 5L5 23 33 41'"/>
-                  <path v-if="info.mode?.includes('tilt')" d="M5 41L19 5 33 41"/>
-                </svg>
+                <strong class="wb-kit-code">{{r.sku||'По составу'}}</strong>
                 <span><b>{{r.label}}</b><small>{{[r.detail,r.limit>0&&!r.detail?.includes('до '+r.limit+' кг')?'до '+r.limit+' кг':''].filter(Boolean).join(' · ')}}</small><small v-if="r.test" :title="r.test.detail" :class="{'wb-over':r.test.blocked}">{{r.test.text}}</small><em v-if="r.reason">{{r.reason}}</em></span>
               </button>
               <p v-if="!visible.length">Совпадений нет</p>

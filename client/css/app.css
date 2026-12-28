@@ -1984,6 +1984,9 @@ html[data-theme="ocean"] .jl-row--in_work { --jl-tone: var(--c-warn); }
 .gc-in--mark { width: 100%; min-width: 90px; text-align: left; }
 .gc-manual__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .gc-manual__run { margin-left: auto; }
+.gc-stock { margin-bottom: 8px; }
+.gc-stock > summary, .gc-defaults > summary { justify-content: flex-start; }
+@media (max-width: 600px) { .gc-manual .gc-in { width: 54px; } .gc-manual .gc-in--mark { width: 100%; min-width: 48px; } .gc-manual th, .gc-manual td { padding-inline: 3px; } }
 .gc-skip { margin: 4px 0; }
 .gc-group { margin-top: 10px; }
 .gc-group__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; }

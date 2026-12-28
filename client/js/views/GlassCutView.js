@@ -57,18 +57,21 @@ const GC_SETUP = `
         <details v-if="canSettings" class="fold gc-defaults"><summary>Параметры по умолчанию: кромка, зазор, деловой остаток, какое стекло закаляют</summary><settings-form grp="glass_cut"/></details>
       </section>
       <section class="card card--tight">
-        <details><summary>Остатки стекла со склада ({{stock.length}})</summary>
-          <p>По одной строке на заготовку. Укажите код из формулы и номер со склада. Для расчёта без списания и резервирования.</p>
-          <fieldset :disabled="busy">
-            <div v-for="(m,k) in stock" :key="k">
-              <input class="gc-in" v-model.trim="m.id" placeholder="Номер" maxlength="48">
-              <input class="gc-in" list="gc-codes" v-model.trim="m.code" placeholder="Стекло">
-              <input class="gc-in" type="number" v-model.number="m.w" placeholder="Ш, мм"> ×
-              <input class="gc-in" type="number" v-model.number="m.h" placeholder="В, мм">
-              <button type="button" @click="stock.splice(k,1)">Убрать</button>
-            </div>
-            <button class="btn btn--xs" type="button" @click="stock.push({code:'4'})">+ Остаток</button>
-          </fieldset>
+        <details class="fold gc-stock"><summary>Остатки стекла со склада{{ stock.length ? ' · ' + stock.length : '' }}</summary>
+          <p class="muted small">Одна строка — одна заготовка: номер со склада, стекло как в формуле и размеры. Со склада не списывается.</p>
+          <table v-if="stock.length" class="cx-small gc-manual">
+            <thead><tr><th>Номер</th><th>Стекло</th><th class="r">Ширина</th><th class="r">Высота</th><th></th></tr></thead>
+            <tbody>
+              <tr v-for="(m, k) in stock" :key="k">
+                <td><input v-model.trim="m.id" class="gc-in gc-in--mark" maxlength="48" placeholder="А-1" :disabled="busy"></td>
+                <td><input v-model.trim="m.code" list="gc-codes" class="gc-in gc-in--code" placeholder="4" :disabled="busy"></td>
+                <td class="r"><input type="number" min="1" v-model.number="m.w" class="gc-in" :disabled="busy"></td>
+                <td class="r"><input type="number" min="1" v-model.number="m.h" class="gc-in" :disabled="busy"></td>
+                <td><button type="button" class="icon-btn icon-btn--danger" title="Убрать строку" :disabled="busy" @click="stock.splice(k, 1)">✕</button></td>
+              </tr>
+            </tbody>
+          </table>
+          <button class="btn btn--ghost btn--sm" type="button" :disabled="busy" @click="stock.push({ id: '', code: '4', w: null, h: null })">+ Остаток</button>
         </details>
         <h4 class="cx-h">Стёкла вручную <small class="muted">добавятся к стёклам заказов (или раскрой только их)</small></h4>
         <table class="cx-small gc-manual">
@@ -298,9 +301,9 @@ export default {
     const showTpl = ref(false);
     const res = ref(null);
     const groups = ref([]);
-    watch(stock,()=>{if(!busy.value){res.value=null;groups.value=[]}},{deep:true});
-    const stock=ref([]);
     const busy = ref(false);
+    const stock=ref([]);
+    watch(stock,()=>{if(!busy.value){res.value=null;groups.value=[]}},{deep:true});
     const progress = ref('');
     const error = ref('');
     const canSheets = computed(() => can('cutting') || can('catalog'));

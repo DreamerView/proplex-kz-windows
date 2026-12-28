@@ -224,11 +224,50 @@ function fits(it, fm, o) {
  *   sheets[k] = { fmt, w, h, placed: [{ x, y, w, h, rot, piece }], free: [{ x, y, w, h, useful }], cuts: [{ x1, y1, x2, y2 }],
  *                 area, used, useful, waste, usedPct, usefulPct, wastePct } (площади — мм²)
  */
+export function checkedStock(rows){
+ const ids=new Set();
+ return rows.map(({code,w,h,id})=>{
+   const stockId=String(id||'').trim().toUpperCase();
+   if(!code||!stockId||ids.has(stockId)||![w,h].every(n=>Number.isInteger(n)&&n>0&&n<=9000))
+     throw Error('Проверьте уникальные номера, код стекла и размеры остатков в мм');
+   ids.add(stockId);
+   return {code,w,h,stockId};
+ });
+}
+
+function fromStock(pieces,formats,o,stock){
+ const base=cutGlass(pieces,formats,o);
+ let best=base, purchased=base.totals.area;
+ const items=pieces.map((p,i)=>({p,i,w:Math.round(p.w),h:Math.round(p.h)})).filter(t=>t.w>0&&t.h>0);
+ for(const sign of [1,-1]){
+   let left=items.slice().sort((a,b)=>b.h*b.w-a.h*a.w);
+   const used=[];
+   for(const fm of [...stock].sort((a,b)=>sign*(a.w*a.h-b.w*b.h))){
+     if(!left.length)break;
+     const choices=['slas','maxas'].map(split=>packSheet(left,fm.w,fm.h,o,'baf',split));
+     const r=choices.sort((a,b)=>b.used-a.used)[0];
+     if(!r.used)continue;
+     used.push({fm,r});left=r.rest;
+   }
+   if(!used.length)continue;
+   const rest=cutGlass(left.map(t=>t.p),formats,o);
+   const picked=finish(used,[],o,0);
+   const plan=summarize([...picked.sheets,...rest.sheets],rest.oversize,rest.tried);
+   if(plan.oversize.length<best.oversize.length||plan.oversize.length===best.oversize.length&&
+      (rest.totals.area<purchased||rest.totals.area===purchased&&plan.totals.waste<best.totals.waste)){
+     best=plan;purchased=rest.totals.area;
+   }
+ }
+ best.savedArea=Math.max(0,base.totals.area-purchased);
+ return best;
+}
+
 export function cutGlass(pieces, formats, opt = {}) {
   const o = {
     trim: Math.max(0, +opt.trim || 0), gap: Math.max(0, +opt.gap || 0), remnantMin: Math.max(0, +opt.remnantMin || 0),
     rotate: opt.rotate !== false, effort: opt.effort ?? 2,
   };
+  if(opt.stock?.length)return fromStock(pieces,formats,o,opt.stock);
   const fms = (formats || []).filter((f) => +f.w > 0 && +f.h > 0).map((f) => ({ ...f, w: Math.round(+f.w), h: Math.round(+f.h) }));
   const items = [], oversize = [];
   (pieces || []).forEach((p, i) => {
@@ -305,6 +344,9 @@ function finish(sheets, oversize, o, tried) {
       area, used: r.used, useful, waste, ...pcts(r.used, useful, area),
     };
   });
+  return summarize(out,oversize,tried);
+}
+function summarize(out,oversize,tried){
   const area = out.reduce((a, s) => a + s.area, 0), used = out.reduce((a, s) => a + s.used, 0), useful = out.reduce((a, s) => a + s.useful, 0);
   const byFormat = {};
   for (const s of out) {
@@ -341,7 +383,7 @@ export function groupSheets(sheets) {
     const order = s.placed.map((p, j) => j).sort((a, b) => s.placed[a].y - s.placed[b].y || s.placed[a].x - s.placed[b].x);
     // Одинаковые листы — те же стёкла на тех же местах (с подписью, закалкой, фигурой), те же резы и остатки:
     // карта и печать показывают первый лист группы, поэтому любое отличие — уже другой лист
-    const sig = s.w + 'x' + s.h + ':' + order.map((j) => {
+    const sig = JSON.stringify(s.fmt?.stockId||'')+'|'+s.w + 'x' + s.h + ':' + order.map((j) => {
       const p = s.placed[j], q = p.piece || {};
       return `${p.x},${p.y},${p.w},${p.h},${p.rot ? 1 : 0},${q.label ?? ''},${q.temper ?? ''},${q.shape ?? ''}`;
     }).join(';') + '|' + s.cuts.map((c) => `${c.x1},${c.y1},${c.x2},${c.y2}`).sort().join(';')

@@ -3,7 +3,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
 import { num, STATUS_TONE } from '../format.js';
-import { glassCutter, groupSheets, ranges } from '../glassCut.js';
+import { checkedStock, glassCutter, groupSheets, ranges } from '../glassCut.js';
 import GlassSheet from '../components/GlassSheet.js';
 import { markColors, groupShown } from '../markColors.js';
 import OrderPicker from '../components/OrderPicker.js';
@@ -57,6 +57,19 @@ const GC_SETUP = `
         <details v-if="canSettings" class="fold gc-defaults"><summary>Параметры по умолчанию: кромка, зазор, деловой остаток, какое стекло закаляют</summary><settings-form grp="glass_cut"/></details>
       </section>
       <section class="card card--tight">
+        <details><summary>Остатки стекла со склада ({{stock.length}})</summary>
+          <p>По одной строке на заготовку. Укажите код из формулы и номер со склада. Для расчёта без списания и резервирования.</p>
+          <fieldset :disabled="busy">
+            <div v-for="(m,k) in stock" :key="k">
+              <input class="gc-in" v-model.trim="m.id" placeholder="Номер" maxlength="48">
+              <input class="gc-in" list="gc-codes" v-model.trim="m.code" placeholder="Стекло">
+              <input class="gc-in" type="number" v-model.number="m.w" placeholder="Ш, мм"> ×
+              <input class="gc-in" type="number" v-model.number="m.h" placeholder="В, мм">
+              <button type="button" @click="stock.splice(k,1)">Убрать</button>
+            </div>
+            <button class="btn btn--xs" type="button" @click="stock.push({code:'4'})">+ Остаток</button>
+          </fieldset>
+        </details>
         <h4 class="cx-h">Стёкла вручную <small class="muted">добавятся к стёклам заказов (или раскрой только их)</small></h4>
         <table class="cx-small gc-manual">
           <thead><tr><th>Стекло</th><th class="r">Ширина</th><th class="r">Высота</th><th class="r">Шт</th><th>Метка</th><th></th></tr></thead>
@@ -171,7 +184,8 @@ export default {
           <header class="gc-group__head">
             <!-- Вид стекла — крупно и цветом: бронзу, энергосберегающее и прозрачное в цеху не перепутать -->
             <div class="gc-group__t"><span class="gc-type"><span class="gl-tag" :class="'gl-tag--' + gType(g)">{{ GLASS_TYPES[gType(g)] }}</span> <b>{{ g.label }}</b></span><span class="muted small">код «{{ g.code }}» · {{ glassN(g.pieces.length) }} · {{ num(sqm(g.pieceArea), 2) }} м²</span></div>
-            <div class="gc-group__kpi" v-if="g.res && g.res.totals.sheets">
+            <b v-if="g.res?.sheets.some(x=>x.fmt.stockId)">Остатков использовано {{g.res.sheets.filter(x=>x.fmt.stockId).length}} · экономия новых листов {{num(g.res.savedArea/1e6,2)}} м²</b>
+          <div class="gc-group__kpi" v-if="g.res && g.res.totals.sheets">
               <span><b>{{ g.res.totals.sheets }}</b> лист.</span>
               <span>полезно <b>{{ p0(g.res.totals).u }}%</b></span>
               <span class="is-ok">деловые <b>{{ p0(g.res.totals).r }}%</b></span>
@@ -193,7 +207,7 @@ export default {
             <article v-for="(s, k) in g.grouped" :key="k" class="gc-map">
               <div class="gc-map__head">
                 <b>{{ s.count > 1 ? 'Листы ' + ranges(s.nums) : 'Лист ' + s.nums[0] }}</b><span v-if="s.count > 1" class="pill pill--xs pill--blue">×{{ s.count }}</span>
-                <span class="muted small">{{ s.sheet.w }}×{{ s.sheet.h }} · {{ glassN(s.sheet.placed.length) }}</span>
+                <b v-if="s.sheet.fmt.stockId">Остаток №{{s.sheet.fmt.stockId}}</b><span class="muted small">{{ s.sheet.w }}×{{ s.sheet.h }} · {{ glassN(s.sheet.placed.length) }}</span>
               </div>
               <glass-sheet :sheet="s.sheet" :color="color" :shown="groupShown(s.marks)"/>
               <div class="gc-bar" :title="'Полезно ' + s.sheet.usedPct + '%, деловой остаток ' + s.sheet.usefulPct + '%, отход ' + s.sheet.wastePct + '%'">
@@ -228,7 +242,7 @@ export default {
         <template v-for="g in groups" :key="'pg' + g.code">
           <div v-for="(s, k) in g.grouped" :key="'ps' + g.code + k" class="gcp-sheet">
             <div class="cxp-art__head"><b class="gcp-type">{{ GLASS_TYPES[gType(g)] }} · {{ g.label }}</b> · {{ s.count > 1 ? 'листы ' + ranges(s.nums) + ' (×' + s.count + ')' : 'лист ' + s.nums[0] }}
-              <span>· {{ s.sheet.w }}×{{ s.sheet.h }} мм · полезно {{ p0(s.sheet).u }}% · деловые {{ p0(s.sheet).r }}% · отход {{ p0(s.sheet).w }}%</span></div>
+              <b v-if="s.sheet.fmt.stockId"> · Остаток №{{s.sheet.fmt.stockId}}</b><span>· {{ s.sheet.w }}×{{ s.sheet.h }} мм · полезно {{ p0(s.sheet).u }}% · деловые {{ p0(s.sheet).r }}% · отход {{ p0(s.sheet).w }}%</span></div>
             <div class="gcp-body">
               <glass-sheet :sheet="s.sheet" :color="color" :shown="groupShown(s.marks)" print class="gcp-map"/>
               <table class="cxp-table gcp-list">
@@ -284,6 +298,8 @@ export default {
     const showTpl = ref(false);
     const res = ref(null);
     const groups = ref([]);
+    watch(stock,()=>{if(!busy.value){res.value=null;groups.value=[]}},{deep:true});
+    const stock=ref([]);
     const busy = ref(false);
     const progress = ref('');
     const error = ref('');
@@ -434,8 +450,9 @@ export default {
     async function cutGroup(g, my) {
       const c = cfgOf(g);
       const fmts = allFormats.value.filter((f) => c.fmts.includes(f.key));
-      const r = fmts.length && g.pieces.length
-        ? await cutter.cut(g.pieces, fmts, { trim: res.value.opt.trim, gap: res.value.opt.gap, remnantMin: res.value.opt.remnant_min, rotate: c.rotate, effort: res.value.opt.effort })
+      const available=res.value.opt.stock.filter(x=>x.code===g.code);
+      const r = (fmts.length||available.length) && g.pieces.length
+        ? await cutter.cut(g.pieces, fmts, { stock:available, trim: res.value.opt.trim, gap: res.value.opt.gap, remnantMin: res.value.opt.remnant_min, rotate: c.rotate, effort: res.value.opt.effort })
         : null;
       if (my !== runNo) return false;
       g.res = r;
@@ -500,7 +517,7 @@ export default {
         const d = (await api.glassCutting(params)).data;
         defaults.value = d.options;
         if (!base.value && !('deduct' in params)) base.value = { ...d.options };
-        const o = { trim: eff('trim'), gap: eff('gap'), remnant_min: eff('remnant_min'), deduct: d.options.deduct, effort: +opt.effort || 2 };
+        const o = { stock:checkedStock(stock.value.map(x=>({...x,code:normCode(x.code)}))), trim: eff('trim'), gap: eff('gap'), remnant_min: eff('remnant_min'), deduct: d.options.deduct, effort: +opt.effort || 2 };
         // Стёкла заказов — по одному на каждое стекло каждого экземпляра изделия
         const byCode = new Map();
         for (const gr of d.groups) {
@@ -570,6 +587,7 @@ export default {
       if (offOpt.value) out.push('параметры');
       if (custom.value.length) out.push('свои форматы листов');
       if (groups.value.some((g) => { const c = cfg[g.code]; return c && (c.on.length || c.off.length || typeof c.rotate === 'boolean'); })) out.push('выбор листов');
+      if (res.value.opt.stock.length) out.push('введены складские остатки');
       if (res.value.manualN) out.push('стёкла вручную');
       return out;
     });
@@ -629,7 +647,7 @@ export default {
       const cell = (v) => '"' + safe(v).replace(/"/g, '""') + '"';
       const rows = [['Стекло', 'Лист №', 'Формат', '№ на листе', 'Ширина', 'Высота', 'X', 'Y', 'Повёрнуто', 'Заказ/изделие', 'Место']];
       for (const g of groups.value) (g.res?.sheets || []).forEach((s, k) => s.placed.forEach((p, j) => rows.push([
-        g.code, k + 1, s.w + '×' + s.h, j + 1, p.piece.w, p.piece.h, p.x, p.y, p.rot ? 'да' : '', p.piece.mark, p.piece.label])));
+        g.code, k + 1, (s.fmt.stockId?'Остаток №'+s.fmt.stockId+' · ':'')+s.w + '×' + s.h, j + 1, p.piece.w, p.piece.h, p.x, p.y, p.rot ? 'да' : '', p.piece.mark, p.piece.label])));
       for (const u of unplaced.value) rows.push([u.code, 'не раскроено', u.why, '', u.piece.w, u.piece.h, '', '', '', u.piece.mark, u.piece.label]);
       const blob = new Blob(['\ufeff' + rows.map((r) => r.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
       const a = document.createElement('a');
@@ -659,7 +677,7 @@ export default {
 
     /** Вид стекла группы — по названию листа и коду («4 мм бронза» → бронза). */
     const gType = (g) => glassType((g.label || '') + ' ' + (g.code || ''));
-    return { gType, GLASS_TYPES, groupShown, candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
+    return { stock,gType, GLASS_TYPES, groupShown, candidates, statuses, picked, opt, defaults, templates, custom, manual, own, ownOk, showTpl, res, groups, busy, progress, error,
       canSheets, canSettings, sheetCols, templatesChanged, allFormats, addCustom, dropCustom, saveTemplate, cfgOf, toggleFmt, setRotate,
       manualCount, useManual, saving, tplKey, unplaced, unplacedN, allN, who, knownCodes, legend, color, build, total, marksOf, csv, ranges, num, sqm, glassN, p0, tone: STATUS_TONE, print: () => window.print(),
       offOpt, offNorm, optLine, resetOpt, toProfile, toSpacers };

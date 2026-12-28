@@ -1,0 +1,18 @@
+import {cutGlass,checkedStock,groupSheets} from '../client/js/glassCut.js';
+import assert from 'node:assert/strict';
+const p={w:500,h:600},sheet={w:520,h:620},a={...sheet,id:'R1',code:'4'};
+assert.throws(()=>checkedStock([a,{...a,id:'r1'}]));
+const o={trim:10,gap:3,stock:checkedStock([a])};
+const res=cutGlass([p,p],[sheet],o);
+assert.equal(res.sheets.length,2);
+assert.equal(groupSheets(res.sheets).length,2);
+assert.deepEqual(res.sheets.map(s=>s.fmt.stockId),['R1',undefined]);
+assert.equal(res.savedArea,520*620);
+assert.equal(cutGlass([p],[],{...o,trim:11}).oversize.length,1);
+assert.equal(cutGlass([{w:600,h:500}],[],{...o,rotate:false}).oversize.length,1);
+assert.equal(cutGlass([{w:600,h:500}],[],o).totals.pieces,1);
+const pieces=Array.from({length:80},(_,mark)=>({w:100+mark*3,h:200+mark,mark}));
+const q=cutGlass(pieces,[{w:1200,h:1800}],{...o,stock:checkedStock([a,{...a,id:'R2'}])});
+assert.equal(new Set(q.sheets.flatMap(s=>s.placed.map(x=>x.piece.mark))).size,80);
+assert.equal(q.totals.pieces,80);
+console.log('Unique glass remnants, rotation, edges and complete coverage OK');

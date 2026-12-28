@@ -757,6 +757,7 @@ final class Engine
                 array_values(array_diff_key($this->catalog->notices, array_flip($this->noticeSkip))), $this->warnings, $this->unconfirmedWarnings()))),
             'unconfirmed' => $this->unconfirmed(),
             'no_price' => $this->noPrice,
+            'compatibility'=>array_values($this->compatibility),
             'issues' => $this->issues,
             ...($this->limitSettings ? ['limit_settings'=>$this->limitSettings] : []),
             ...($this->facadeChoices ? ['facade_choices'=>$this->facadeChoices] : []),
@@ -769,6 +770,12 @@ final class Engine
         $result['hardware_review']=HardwareAudit::inspect($result);
         require_once __DIR__.'/ReleaseCheck.php';
         $result['release_check']=ReleaseCheck::inspect($result,$result['hardware_review']);
+        foreach ($result['geometry']['cells']??[] as $cell) {
+            $n=$cell['sash']['n']??null;
+            if (!$n || !isset($cell['path'])) continue;
+            foreach (array_merge(...array_values($result['release_check'])) as $text)
+                if (preg_match('/^Створка №?'.$n.'(?![0-9])/u',$text)) $result['issues'][]=['text'=>$text,'sel'=>$cell['path']];
+        }
         return $result;
     }
 
@@ -3209,6 +3216,10 @@ final class Engine
                 'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
         ];
+        if (!$fac) {
+            $this->auditPart($bead,true,(float)$glass['thickness']);
+            $this->auditPart($selectedSeal??null,false,(float)$glass['thickness']);
+        }
         if (isset($selectedSeal['sku'])) $part['glass']['seal_sku']=$selectedSeal['sku'];
         if (!$fac && $adj['bead']) $part['glass']['beads'] = $adj['bead'];
         if ($lambri) $part['glass']['slats']=$slats;
@@ -5300,6 +5311,19 @@ final class Engine
     private bool $ctxCell = false;
     /** Предупреждения с элементом: [{text, sel}] — на чертеже подсвечиваются красным. */
     private array $issues = [];
+    private array $compatibility=[];
+    private function auditPart(?array $a,bool $cut=false,?float $depth=null): void
+    {
+        if (!$a) return;
+        require_once __DIR__.'/ReleaseCheck.php';
+        foreach (ReleaseCheck::compatibility($a,$this->sys,$cut,$depth) as $level=>$list) foreach ($list as $text) {
+            $sel=$this->ctx!=='' || $this->ctxCell ? $this->ctx : 'frame';
+            $key=$sel."\0".$text;
+            if (isset($this->compatibility[$key])) continue;
+            $this->compatibility[$key]=compact('level','text','sel');
+            $this->issues[]=compact('text','sel');
+        }
+    }
 
     /**
      * Статика импостов алюминия — ОЦЕНКА (не расчёт по нормам): прогиб от ветра у импоста как у балки на двух опорах,
@@ -7049,6 +7073,7 @@ final class Engine
     private function profileArticle(?array $a, float $lenMm, string $label, bool $laminated, int|string $angle = 45, ?string $bar = null, ?string $lamSide = null, string $note = '', array $extra = []): void
     {
         if (!$a) return;
+        $this->auditPart($a,true);
         $this->add($a, $lenMm / 1000, $note);
         // Запоминаем систему именно этого блока до возврата к родительской конструкции.
         $key = CutOptimizer::pvcKey((string)($a['role'] ?? ''), ($this->sys['kind'] ?? '') === 'door', ($this->sys['material'] ?? 'pvc') === 'alu');
@@ -7501,6 +7526,7 @@ final class Engine
     private function add(?array $a, float $net, string $note = '', ?string $group = null, ?int $order = null, ?string $rule = null): void
     {
         if (!$a) return;
+        $this->auditPart($a);
         // Алюминий: у погонного артикула без своей цены — цена по массе: кг/м × цена за кг системы (price_kg)
         if ((float)$a['price'] <= 0 && $a['unit'] === 'м' && (float)($a['weight_kg_m'] ?? 0) > 0 && ($this->sysNum('price_kg') ?? 0) > 0
             && ($a['system_id'] === null || (int)$a['system_id'] === (int)$this->sys['id'])) {

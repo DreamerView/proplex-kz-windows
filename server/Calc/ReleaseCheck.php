@@ -5,11 +5,30 @@ require_once __DIR__.'/AluReview.php';
 
 final class ReleaseCheck
 {
+    public static function compatibility(array $a,array $system,bool $cut=false,?float $depth=null): array
+    {
+        $sku=trim((string)($a['sku']??''))?:($a['name']??'Без артикула');
+        $role=$a['role']??'';
+        $stop=[]; $review=[];
+        if (isset($a['active']) && !$a['active']) $stop[]="$sku · позиция отключена в каталоге";
+        if ($cut && ($a['unit']??'')!=='м') $stop[]="$sku · проверьте единицу длины профиля";
+        if ($depth!==null && (($a['glass_from']??0)>$depth || (($a['glass_to']??0)>0 && $a['glass_to']<$depth)))
+            $stop[]="$sku · заполнение $depth мм вне диапазона артикула";
+        if (!empty($a['system_id']) && (int)$a['system_id']!==(int)($system['id']??0))
+            $review[]="$sku · артикул другой системы, проверьте совместимость с ".($system['code']??$system['name']??'блоком');
+        if ($cut && empty($a['role'])) $review[]="$sku · не указана роль профиля";
+        return compact('stop','review');
+    }
+
     public static function inspect(array $r, ?array $hardware=null): array
     {
         require_once __DIR__.'/HardwareAudit.php';
         $hardware??=HardwareAudit::inspect($r);
         $stop=$hardware['stop']; $review=$hardware['review'];
+        foreach ($r['compatibility']??[] as $issue) {
+            if ($issue['level']==='stop') $stop[]=$issue['text'];
+            else $review[]=$issue['text'];
+        }
         if (empty($r['geometry'])) $stop[]='Нет геометрии изделия';
         if (($r['geometry']['material']??$r['system']['material']??'')==='alu') {
             foreach ($r['alu_review']['stops']??[] as $why) {

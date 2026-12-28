@@ -29,7 +29,7 @@ import { compactQty, materialList, orderQty, stepFor, priceSum } from '../materi
 import { whipPurchase } from '../whipPurchase.js';
 import {calcQueue} from '../calcQueue.js';
 import {fittingTrial} from '../engineering.js';
-import {compareCost,verifySteel,checkSet,packages,glazing,glassSummary as techGlazing,proof} from '../smartTech.js';
+import {doorScope,setLimits,compareCost,verifySteel,checkSet,packages,glazing,glassSummary as techGlazing,proof} from '../smartTech.js';
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent, shallowRef, triggerRef, toRaw } from 'vue';
 import { can, auth } from '../auth.js';
 import { useRoute, useRouter } from 'vue-router';
@@ -2666,7 +2666,7 @@ export default {
             <div v-for="s in v.info">{{s}}</div>
             <div v-for="s in v.stop">⛔ {{s}}</div>
             <details v-if="v.review.length"><summary>Проверить с технологом ({{v.review.length}})</summary><div v-for="s in v.review">{{s}}</div></details>
-            <button :disabled="toolOff||smartBusy||!!v.stop.length" @click="applyTrial(v)">Применить и пересчитать</button>
+            <button v-if="!v.stop.length" :disabled="toolOff||smartBusy" @click="applyTrial(v)">Применить и пересчитать</button>
           </article>
         </section>
         <ProductPassport v-else-if="tab==='passport'" :key="prodIdx" :result="result" :order="String(passportOrder)" :title="meta.name" :allowed="canCost&&!dealer" :disabled="!!(busy||stale||error)"/>
@@ -8664,7 +8664,10 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     const smartSets=computed(()=>{
       const n=selNode.value;
       if(dealer||!n||multiSel.value||!selCell.value?.sash||n.no_hw||n.hw_edit||n.awning||hardwareDisabledAll.value)return [];
-      return (aluKits.value?aluKitChoices():hardwareChoices(isDoor(n.sash)?'door':'window')).filter(x=>+x.value>0&&!x.disabled);
+      const door=isDoor(n.sash);
+      if(door&&selPassive.value)return [];
+      return (aluKits.value?aluKitChoices():hardwareChoices(door?'door':'window')).filter(x=>+x.value>0&&!x.disabled&&
+        (!door||doorScope(x.label,!!parent.value?.shtulp,deskSystem.value?.depth_mm??curSys.value?.depth_mm)));
     });
     function trySets(){
       const path=selCell.value.path,offset=Number(smartShift.value),door=isDoor(selNode.value.sash),alu=aluKits.value;
@@ -8686,7 +8689,9 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         },inspect(calc){
           const info=checkSet(calc,affected,id,offset),audit=fittingTrial({calc,affected},id);
           if(audit.blocked)throw Error(x.label+' · '+audit.text);
-          return [...info,audit.text,...calc.geometry.cells.filter(c=>affected.includes(c.path)).map(c=>[...new Set((c.hw_kit?.items||[]).map(i=>i.sku).filter(Boolean))].join(' · '))];
+          const limits=setLimits(calc,affected);
+          calc.release_check.stop.push(...limits);
+          return [...info,...(limits.length?[]:[audit.text]),...calc.geometry.cells.filter(c=>affected.includes(c.path)).map(c=>[...new Set([...(c.hw_kit?.items||[]),...(c.hw_articles||[])].map(i=>i.sku).filter(Boolean))].join(' · '))];
         }};
       }));
     }

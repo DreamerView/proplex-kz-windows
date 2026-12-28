@@ -52,3 +52,20 @@ export function verifySteel(base,r,sku){
  }))throw Error('Нет подтверждения замены без снижения J');
  return changes.map(x=>x.label+' · '+x.sku+' · J '+x.j+' см⁴');
 }
+
+export function doorScope(label,pair,depth){
+  if(!pair&&/дву[х]?створ|штульп|2[- ]?створ/i.test(label))return false;
+  if(pair&&/одноствор|1[- ]?створ/i.test(label))return false;
+  const limit=label.match(/профиль\s+(\d{2,3}(?:\s*\/\s*\d{2,3})*)\b/i);
+  return !limit||limit[1].split('/').map(Number).includes(+depth);
+}
+export function setLimits(calc,paths){
+  const warnings=[];
+  for(const path of paths){
+    const cell=calc.geometry.cells.find(c=>c.path===path&&c.sash);
+    const row=calc.engineering.leaves.find(x=>x.n===cell?.sash.n);
+    if(!(row?.kg>0)||!(row.hardware_kg>0||row.diagram?.kg>0))
+      warnings.push('№'+(row?.n||'?')+' · нет данных о массе или пределе комплекта. Только сравнение до подтверждения технологом.');
+  }
+  return warnings;
+}

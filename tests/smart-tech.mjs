@@ -25,3 +25,12 @@ assert.match(src,/glassSummary as techGlazing/);
 assert.match(src,/in techGlazing\(result\)/);
 assert.doesNotMatch(src,/\b(?:const|function) techGlazing\b/);
 assert.match(src,/tryGlass, techGlazing, trials/);
+
+import {doorScope,setLimits} from '../client/js/smartTech.js';
+assert.ok(!doorScope('Двустворчатая дверь',false,75));
+assert.ok(!doorScope('Одностворчатая дверь',true,75));
+assert.ok(!doorScope('обычный профиль 50/55',false,75));
+assert.ok(doorScope('обычный профиль 50/55',false,55));
+assert.equal(setLimits(calc,['']).length,1);
+Object.assign(calc.engineering.leaves[0],{kg:40,hardware_kg:80});
+assert.equal(setLimits(calc,['']).length,0);

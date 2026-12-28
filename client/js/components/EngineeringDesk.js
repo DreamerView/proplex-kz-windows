@@ -3,10 +3,10 @@ import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection,j
 import OpeningChart from './OpeningChart.js';
 import BeamDesk from './BeamDesk.js';
 export default {components:{OpeningChart,BeamDesk},
-  name:'EngineeringDesk',props:{result:Object,disabled:Boolean},
+  name:'EngineeringDesk',emits:['drawing'],props:{result:Object,disabled:Boolean,initial:String},
   setup(p){
     const model=computed(()=>p.result.engineering);
-    const tab=ref('heat'),source=ref(null),entries=ref({});
+    const tab=ref(p.initial||'heat'),source=ref(null),entries=ref({});
     const fmt=(n,d=2)=>n==null||!Number.isFinite(+n)?'—':(+n).toLocaleString('ru',{maximumFractionDigits:d});
     const heat=computed(()=>thermal(model.value,entries.value));
     const wind=computed(()=>model.value.wind);
@@ -95,7 +95,7 @@ export default {components:{OpeningChart,BeamDesk},
           <div class="wb-tools"><label>Давление, Па <input inputmode="decimal" :value="entries.pressure??(wind.pressure||'')" data-review="pressure" placeholder="по проекту" @input="entries.pressure=$event.target.value"></label>
           <span v-if="wind.divisor">База {{fmt(wind.pressure)}} Па · {{wind.source}} · предел L/{{wind.divisor}}</span></div>
           <div class="wb-scroll" v-if="loads.length"><table><thead><tr><th>Элемент</th><th>Источник J</th><th>Пролёт, мм</th><th>Полоса, мм</th><th>J / нужно, см⁴</th><th>Прогиб / предел, мм</th><th>От предела</th></tr></thead>
-          <tbody><tr v-for="b in loads" :key="b.no" tabindex="-1" :data-review="'wind'+b.no"><td>№{{b.no}} · {{b.dir==='v'?'верт.':'гор.'}} {{b.sku}}</td><td>{{!b.j?'Нет данных':b.manual?'Вручную':names[b.source]}}</td><td>{{fmt(b.len)}}</td><td>{{fmt(b.strip)}}</td><td><input inputmode="decimal" :aria-label="'J элемента '+b.no" :value="b.value" placeholder="из паспорта" @input="entries['j'+b.no]=$event.target.value"> / {{fmt(b.upgrade.required==null?null:Math.ceil(b.upgrade.required*1000)/1000,3)}}</td><td>{{fmt(b.test?.deflection)}} / {{fmt(b.test?.limit)}}</td>
+          <tbody><tr v-for="b in loads" :key="b.no" tabindex="-1" :data-review="'wind'+b.no"><td>№{{b.no}} · {{b.dir==='v'?'верт.':'гор.'}} {{b.sku}} <button type="button" class="link-btn" v-if="result.geometry.mullions?.[b.no-1]?.i!=null&&!result.geometry.mullions[b.no-1].inner" @click="$emit('drawing',b.no)" title="Закрыть отчёт и выделить импост. Ручные значения отчёта сбросятся">На чертёж ↗</button></td><td>{{!b.j?'Нет данных':b.manual?'Вручную':names[b.source]}}</td><td>{{fmt(b.len)}}</td><td>{{fmt(b.strip)}}</td><td><input inputmode="decimal" :aria-label="'J элемента '+b.no" :value="b.value" placeholder="из паспорта" @input="entries['j'+b.no]=$event.target.value"> / {{fmt(b.upgrade.required==null?null:Math.ceil(b.upgrade.required*1000)/1000,3)}}</td><td>{{fmt(b.test?.deflection)}} / {{fmt(b.test?.limit)}}</td>
           <td :class="{'wb-alert':b.test?.ratio>1}">{{b.test?fmt(b.test.ratio*100,1)+' %'+(b.test.ratio>1?' · выше':''):b.j>0?'Укажите давление':'Укажите J'}}</td></tr></tbody></table></div>
           <div v-if="loads.length" class="wk">
             <h3>Подбор усиления по ветру</h3>

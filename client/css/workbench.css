@@ -159,3 +159,14 @@ dialog.wb-fit::backdrop{background:#0a23454f}
  .jb-list .jb__head,.jb-list .jb__top{break-inside:avoid}
  .jb-list .jb-t thead{display:table-header-group}
 }
+
+.ctor .qc-doc-row .qc-review{flex:0 0 27px;color:var(--c-primary);padding:3px}
+.spec-dlg__box .spec-dlg__tabs{flex-wrap:nowrap;gap:2px;overflow-x:auto}
+.spec-dlg__box .spec-dlg__tab{padding:5px 7px;gap:4px;white-space:nowrap;min-width:max-content}
+.spec-dlg__box .wb-eng .wb-title{padding:6px 8px;gap:5px}
+.spec-dlg__box .wb-eng .wb-title strong{font-size:14px}
+.spec-dlg__box .wb-eng .wb-switch{margin:4px 0;gap:2px}
+.spec-dlg__box .wb-eng .wb-switch button{padding:4px 7px}
+.spec-dlg__box .wb-eng th,.spec-dlg__box .wb-eng td{padding:4px 6px}
+.spec-dlg__box .wb-eng .wb-tools{gap:6px 12px}
+@media(max-width:680px){.spec-dlg__box .wb-eng .wb-switch button{padding:7px 6px}.spec-dlg__box .spec-dlg__tab{padding:7px 8px}}

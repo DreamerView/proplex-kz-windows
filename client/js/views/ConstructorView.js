@@ -2224,6 +2224,9 @@ export default {
                 <span class="stage-spec__ico" v-html="SPEC_ICONS.bom"></span> Состав
               </button>
             <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" aria-label="Чертёж на печать" title="Чертёж на печать — отдельно от КП, без цен: виды с размерами, сечения профилей, система, цвет, заполнение, фурнитура. Несколько изделий расчёта — все на одном чертеже, компактно"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7V2H15V7M5 14H2V7H18V14H15M5 11H15V18H5Z"/></svg></button>
+              <button type="button" v-if="result && specTabs.some(s=>s.k==='engineering')" class="btn btn--sm btn--ghost qc-review" aria-label="Проверка изделия" title="Лист проверки изделия · нагрузки, фурнитура, соединения" @click="openReview">
+                <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 4H4v14h12V4h-3M7 2h6v4H7zM6.5 11l2.5 2.5 5-5"/></svg>
+              </button>
               <button v-if="result && specTabs.some(s=>s.k==='cuts')" type="button" class="btn btn--sm btn--ghost" @click="pop='';tab='cuts'">Раскрой</button>
           </div>
             <div class="qc-commit-actions" @focusin="toolFocus" @focusout="focusHint=null">
@@ -2588,7 +2591,7 @@ export default {
           </div>
           <material-card v-if="materialCardRow" :row="materialCardRow" :locked="orderLocked" @close="materialCardRow=null" @saved="materialCardSaved"/>
           <div class="spec-dlg__body">
-        <EngineeringDesk v-if="tab==='engineering'" :key="prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
+        <EngineeringDesk v-if="tab==='engineering'" :initial="reviewStart" @drawing="showWindBar" :key="prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
         <div v-else-if="tab === 'hw'" class="hwl hwl--tab" :class="{'hw-assembly':hwView==='asm' && hwList.hasKit}">
           <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
@@ -2853,7 +2856,18 @@ export default {
     const stale = ref(false);
     const selected = ref(null);
     watch(() => selected.value, () => { hint.value = ''; });
-    const tab = ref(''); // вкладка «Деталей расчёта»; '' — свёрнуто
+    const reviewStart=ref('heat');
+    function openReview(){pop.value='';reviewStart.value='issues';tab.value='engineering'}
+    function showWindBar(no){
+      if(stale.value||busy.value||error.value)return;
+      const bar=result.value?.geometry?.mullions?.[no-1];
+      if(!bar||bar.path==null||bar.i==null||bar.inner)return;
+      tab.value='';
+      select('m:'+bar.path+':'+bar.i);
+      nextTick(()=>document.querySelector('.ctor .drawing')?.scrollIntoView({block:'nearest'}));
+    }
+    const tab = ref('');
+    watch(tab,k=>{if(!k)reviewStart.value='heat'}); // вкладка «Деталей расчёта»; '' — свёрнуто
     const hwView = ref('table'); // вкладка «Фурнитура»: таблица или схема сборки по створкам
     // Окно деталей расчёта: размер тянут за правый нижний угол (мышью и пальцем), он запоминается; окно — по центру,
     // поэтому угол идёт за указателем при двойном шаге размера
@@ -3153,7 +3167,8 @@ export default {
     const markupDefault = (key) => catalog.value.settings?.markups?.[key] ?? (c.value?.markup_pct ?? mkPh.value);
     const isCellSel = (s) => s != null && s !== '*' && !/^(?:[mjup]|im|sh):/.test(String(s));
     const selNode = computed(() => (c.value && isCellSel(selected.value) ? getNode(c.value.root, selected.value) : null));
-    const selCell = computed(() => (isCellSel(selected.value) && result.value?.geometry.cells.find((x) => x.path === selected.value)) || null);
+    const cellIndex=computed(()=>new Map((result.value?.geometry?.cells||[]).map(c=>[c.path,c])));
+    const selCell = computed(() => (isCellSel(selected.value) && cellIndex.value.get(selected.value)) || null);
     /** Подпись под заголовком ячейки: размеры створки и стеклопакетов / панелей. */
     const cellDims = computed(() => {
       const cl = selCell.value;
@@ -3348,7 +3363,7 @@ export default {
       error.value = '';
     }
     /** Тело последнего запроса расчёта: то же изделие второй раз не отправляем. */
-    let sentJson = '';
+    let sentJson = '',sentMk=null;
     /** Номер запроса, чей ответ сейчас на экране: более новый ответ показываем сразу, даже если ушёл ещё запрос. */
     let shownSeq = 0;
     /** Тело запроса, по которому посчитан result на экране ('' — промежуточный ответ или нет ответа). */
@@ -3377,11 +3392,12 @@ export default {
       // layout()/syncGaps() сами дописывают размеры в c — наблюдатель зовёт пересчёт ещё раз с тем же изделием:
       // его не отправляем (если тот расчёт не упал)
       const body = JSON.stringify(c.value);
-      if (force !== true && body === sentJson && !calcFailed) {
+      if (force !== true && body === sentJson && sentMk===activeMk.value && !calcFailed) {
         if (!busy.value) stale.value = false; // считать нечего — на экране уже это изделие
         return;
       }
       sentJson = body;
+      sentMk=activeMk.value;
       const my = ++seq;
       const owner = activeProd();
       const mk = activeMk.value;
@@ -3390,8 +3406,9 @@ export default {
         const r = await capi.calc(withMk(c.value, mk));
         // Пока считали, открыли другое изделие списка — ответ в его карточку, на экран не выводим
         if (owner !== activeProd()) { if (owner) cacheRes(owner, r, body, mk); return; }
-        if (my === seq && body !== JSON.stringify(c.value)) {
+        if (my === seq && (mk!==activeMk.value||body !== JSON.stringify(c.value))) {
           sentJson = '';
+          if(mk!==activeMk.value&&!calcDue){stale.value=true;clearTimeout(timer);timer=setTimeout(recalc,0)}
           return;
         }
         if (my !== seq || my < shownSeq) return;   // опоздал: уже показан ответ на более новое изделие
@@ -5819,8 +5836,16 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if(target==='addons'||target==='glass'){pop.value=target;return;}
       tab.value=target;
     }
-    const issueSel = (text) => { const it = (result.value?.issues || []).find((x) => x.text === text); return it ? it.sel : null; };
-    const problemSels = computed(() => [...new Set((result.value?.issues || []).map((x) => x.sel))]);
+    const issueIndex=computed(()=>{
+      const first=new Map(),sel=new Set();
+      for(const x of result.value?.issues||[]){
+        if(!first.has(x.text))first.set(x.text,x.sel);
+        sel.add(x.sel);
+      }
+      return {first,list:[...sel]};
+    });
+    const issueSel=text=>issueIndex.value.first.get(text)??null;
+    const problemSels=computed(()=>issueIndex.value.list);
     function goIssue(text) {
       const sel = issueSel(text);
       if (sel === null) return;
@@ -6438,7 +6463,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     const selPart = computed(() => {
       const mm = /^p:(.*):(\d+)$/.exec(String(selected.value ?? ''));
       if (!mm || !result.value) return null;
-      const cell = result.value.geometry.cells.find((x) => x.path === mm[1]);
+      const cell = cellIndex.value.get(mm[1]);
       const k = +mm[2];
       const node = getNode(c.value.root, mm[1]);
       const p = cell?.parts?.[k];
@@ -6450,7 +6475,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     const selInner = computed(() => {
       const mm = /^im:(.*):(\d+)$/.exec(String(selected.value ?? ''));
       if (!mm || !result.value) return null;
-      const cell = result.value.geometry.cells.find((x) => x.path === mm[1]);
+      const cell = cellIndex.value.get(mm[1]);
       const k = +mm[2];
       const m = cell?.inner_mullions?.[k];
       if (!m) return null;
@@ -6471,7 +6496,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     /** Все части заполнения створки — одинаковые (по полю заполнения, как при перетаскивании импоста в створке). */
     function equalizeInner(path) {
       error.value = '';
-      const cell = result.value?.geometry.cells.find((x) => x.path === path);
+      const cell = cellIndex.value.get(path);
       const node = getNode(c.value.root, path);
       if (!cell?.glazing || !node?.inner) return;
       const v = node.inner.split === 'v', total = v ? cell.glazing.w : cell.glazing.h, n = node.inner.children.length;
@@ -7670,7 +7695,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         moveMany(selMullions.value.filter((x) => x.m.dir === dir).map((x) => [x, delta]));
         return;
       }
-      const cell = result.value?.geometry.cells.find((x) => x.path === path);
+      const cell = cellIndex.value.get(path);
       const node = getNode(c.value.root, path);
       if (!cell || !node?.inner) return;
       const v = node.inner.split === 'v', gz = cell.glazing;
@@ -7996,7 +8021,8 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         const n=x.path===''?c.value.root:getNode(c.value.root,x.path);
         return n && !n.hardware_id && !n.no_hw && isWinSash(n);
       });
-      const mass=Math.max(0,...linked.map(x=>result.value.engineering?.leaves.find(y=>y.n===x.sash.n)?.kg||0));
+      const weights=new Map((result.value?.engineering?.leaves||[]).map(y=>[y.n,y.kg]));
+      const mass=linked.reduce((m,x)=>Math.max(m,weights.get(x.sash.n)||0),0);
       return [...hwFor('window').map(h=>({value:h.id,label:h.name,limit:+h.max_sash_kg,
         detail:h.required_axis?'Паз '+h.required_axis+' мм':'',disabled:hwBlocked(h),reason:hwBlocked(h)?'Проверьте паз системы и створки':h.max_sash_kg>0&&mass>h.max_sash_kg?'Есть створка тяжелее '+h.max_sash_kg+' кг':''})),
         {value:0,label:'Без фурнитуры'}];
@@ -8247,7 +8273,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       applyOpen(openMode.value);
     }
     function toggleOpen(path) {
-      const cell = result.value?.geometry.cells.find((x) => x.path === path);
+      const cell = cellIndex.value.get(path);
       if (!cell) return;
       const cur = openCells.value[path];
       const kind = cell.type.replace(/_[lr]$/, '');
@@ -9487,6 +9513,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       calcId.value = p.calcId;
       calcHome.value = p.home ?? null;
       // ответ в карточке с другой наценкой объектов (сменили «куда») — тот же запрос не пропускать: пересчитать
+      sentMk=resMk;
       sentJson = resMk === activeMk.value ? resBody : '';
       lastGood.value = resBody;
       saveConflict.value = !!p.conflict;
@@ -10082,7 +10109,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
     });
     watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
-    return { previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { openReview,reviewStart,showWindBar,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

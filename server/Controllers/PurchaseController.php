@@ -199,6 +199,7 @@ final class PurchaseController
         $lamPanels = [];  // сэндвич-панели в цвет профиля: размер + цвета сторон → штук
         $lines = [];      // ключ → строка закупки
         $pieces = [];     // article_id → отрезки профиля по всем изделиям
+        $lamSplit = CuttingController::lamSplitForOrders($orderIds);
         $glass = [];      // формула+размер → стеклопакеты
         $errors = [];
         // Стеклопакеты своего производства (настройка igu_purchase): их стеклопакеты — для раскроя рамок и расхода материалов
@@ -340,8 +341,10 @@ final class PurchaseController
                     if ($audit && preg_match('/^№(\d+) /u',$it['name'],$num) && preg_match('/^(XJ-|ZJYF-)/',$cut['sku'])) {
                         $actual[]=[(int)$num[1],$cut['sku'],(float)$p['len'],$qty];
                     }
+                    // Цвет ламинации: из одного хлыста два цвета не нарезать — хлысты считаются по цветам (как в карте раскроя)
+                    $lc = $lamSplit ? CuttingController::lamColor($lam, $p) : '';
                     for ($k = 0; $k < $qty; $k++) {
-                        $pieces[$pk][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}"] + $pp;
+                        $pieces[$pk][] = ['len' => $p['len'], 'angle' => $p['angle'] ?? 45, 'label' => "$mark {$p['label']}", 'lc' => $lc] + $pp;
                     }
                 }
             }
@@ -403,8 +406,12 @@ final class PurchaseController
                 // Припуски пилы: у алюминия — свои
                 [$kerf, $trim, $trimEnd] = CutOptimizer::saw($set, CutOptimizer::isAlu($a['system_id'] ?? null));
                 if (str_starts_with((string)($a['role'] ?? ''), 'reinf_')) $kerf = (float)($set['saw_kerf_reinf'] ?? $kerf);
-                $cut = CutOptimizer::plan($pieces[$l['key']], $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null), $trimEnd, $patterns);
-                $n = $cut['whips'];
+                $byColor = [];
+                foreach ($pieces[$l['key']] as $p) $byColor[$p['lc']][] = $p;
+                $n = 0;
+                foreach ($byColor as $list) {
+                    $n += CutOptimizer::plan($list, $whip, $kerf, $trim, 0, CutOptimizer::pairedRole($set, $a['role'] ?? null, $a['system_id'] ?? null), $trimEnd, $patterns)['whips'];
+                }
                 $l['whips'] = $n;
                 $l['whip_len'] = $whip;
                 $l['to_order'] = round($n * $whip / 1000, 3);

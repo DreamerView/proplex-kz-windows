@@ -146,7 +146,7 @@ final class ProductionController
         $pdo->beginTransaction();
         $pdo->prepare('INSERT INTO ' . self::t('jobs') . ' (number, title, due_date, notes, cut_opt) VALUES (?, ?, ?, ?, ?)')
             ->execute([$number, mb_substr(trim((string)($in['title'] ?? '')), 0, 160) ?: null, $due ?: null, trim((string)($in['notes'] ?? '')) ?: null,
-                json_encode(['patterns' => true, 'batch_cut' => true])]);
+                json_encode(['patterns' => true, 'batch_cut' => true, 'lam_split' => true])]);
         $jobId = (int)$pdo->lastInsertId();
         $ins = $pdo->prepare('INSERT INTO ' . self::t('job_orders') . ' (job_id, order_id) VALUES (?, ?)');
         foreach ($ids as $id) $ins->execute([$jobId, $id]);
@@ -170,7 +170,7 @@ final class ProductionController
         // Cart capacity lives in the existing JSON column, separately from cutting parameters.
         $job['cart_cells'] = is_array($own['cart_cells'] ?? null) ? $own['cart_cells'] : null;
         $job['manual_rev']=isset($own['manual'])?hash('sha256',json_encode($own['manual'])):null;
-        if (is_array($own)) unset($own['manual'],$own['cut_posted'],$own['cart_cells'], $own['patterns'], $own['batch_cut']);
+        if (is_array($own)) unset($own['manual'],$own['cut_posted'],$own['cart_cells'], $own['patterns'], $own['batch_cut'], $own['lam_split']);
         $job['cut_opt'] = is_array($own) && $own ? $own : null;
         $units = self::units($job['id']);
         $progress = [];
@@ -297,6 +297,7 @@ final class ProductionController
         $stored = $cut ?? $prev;
         if (isset($prev['batch_cut'])) $stored['batch_cut'] = $prev['batch_cut'];
         if (isset($prev['patterns'])) $stored['patterns'] = $prev['patterns'];
+        if (isset($prev['lam_split'])) $stored['lam_split'] = $prev['lam_split'];
         if ($cart !== null) $stored['cart_cells'] = $cart;
         elseif (isset($prev['cart_cells'])) $stored['cart_cells'] = $prev['cart_cells'];
         return $stored;

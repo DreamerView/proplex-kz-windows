@@ -65,6 +65,41 @@ final class CuttingController
         return true;
     }
 
+    /**
+     * Резать ли профиль разного цвета ламинации из отдельных хлыстов: да — у заказов без задания и у заданий, созданных
+     * с признаком lam_split (версия 373 и новее). У прежних заданий карта та же: к номерам хлыстов привязаны отметки цеха.
+     */
+    public static function lamSplitForOrders(array $ids): bool
+    {
+        if (!$ids) return false;
+        $rows = Database::pdo()->query('SELECT j.cut_opt FROM ' . Database::table('jobs') . ' j WHERE j.id IN (SELECT job_id FROM '
+            . Database::table('job_orders') . ' WHERE order_id IN (' . implode(',', array_map('intval', $ids)) . '))');
+        foreach ($rows as $row) {
+            if ((json_decode((string)$row['cut_opt'], true)['lam_split'] ?? false) !== true) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Цвет ламинации отрезка — для карты, остатков и закупки: «Золотой дуб», «Золотой дуб снаружи», «Орех снаружи / Дуб изнутри».
+     * '' — отрезок не ламинируется. Стороны разные, а профиль стоит не как у окна (дверь наружу, штульп) — с пометкой:
+     * такой остаток к обычному не подходит. Не длиннее 60 знаков (поле остатка на складе).
+     */
+    public static function lamColor(array $lam, array $p): string
+    {
+        $l = $p['lam'] ?? null;
+        $out = $l === 'both' || $l === 'out' ? ($lam['out'] ?? null) : null;
+        $in = $l === 'both' || $l === 'in' ? ($lam['in'] ?? null) : null;
+        if (!$out && !$in) return '';
+        if ($out && $in && (int)$out['id'] === (int)$in['id']) $c = (string)$out['name'];
+        else {
+            $c = implode(' / ', array_filter([$out ? $out['name'] . ' снаружи' : '', $in ? $in['name'] . ' изнутри' : '']));
+            if (($p['why'] ?? '') === 'door_out') $c .= ' · дверь наружу';
+            elseif (isset(\App\Calc\Engine::LAM_NAMES[$p['face'] ?? ''])) $c .= ' · ' . \App\Calc\Engine::LAM_NAMES[$p['face']];
+        }
+        return mb_strlen($c) <= 60 ? $c : mb_substr($c, 0, 53) . '~' . substr(md5($c), 0, 6);
+    }
+
     /** Параметры пилы по настройкам цеха (whip 0 — длина хлыста по справочнику). */
     public static function defaults(array $set): array
     {
@@ -134,6 +169,7 @@ final class CuttingController
         $errors = [];
         $orderByMark = [];
         $legend = [];   // маркировка → описание позиции
+        $lamSplit = self::lamSplitForOrders($ids);
         foreach ($items as $it) {
             $mark = $orders[$it['order_id']] . '/' . ($it['position'] ?: $it['id']);
             $qty = max(1, (int)$it['quantity']);
@@ -178,6 +214,7 @@ final class CuttingController
                     foreach (CutOptimizer::pieces($cut) as $p) {
                         // Москитный профиль — по цвету: белые и коричневые рамки не режутся из одного хлыста
                         $color = $role === 'mosq_profile' ? self::pieceColor($p) : (($cut['finish'] ?? '') ?: ($massOf[(int)($cut['article_id'] ?? 0)] ?? ''));
+                        if ($lamSplit && $colored && ($lc = self::lamColor($res['lamination'], $p)) !== '') $color = $color !== '' ? mb_substr($color, 0, 28) . ' · ' . mb_substr($lc, 0, 29) : $lc;
                         $var = $colored ? \App\Calc\Engine::lamVariant($p) : '';
                         $key = $a['sku'] . ($color !== '' ? '|' . $color : '') . ($var !== '' ? '|lam:' . $var : '');
                         if ($stock) $key .= '|' . $cut['stock_key'];
@@ -185,7 +222,7 @@ final class CuttingController
                         if (in_array($cut['pvc_min_key'] ?? '', ['pvc_min_frame','pvc_min_door_frame','pvc_min_sash','pvc_min_door_sash','pvc_min_mullion'], true)) $minKey = $cut['pvc_min_key'];
                         $minimum = CutOptimizer::tailMin($set, $minKey, (float)$opt['remnant_min']);
                         $groups[$key] ??= [
-                            'sku' => $a['sku'], 'name' => $a['name'] . ($var !== '' ? ' · ' . $var : ''), 'role' => $role, 'color' => $color, 'sid' => $cut['saw_system'] ?? $a['system_id'] ?? null, 'pair_role'=>$cut['paired_like']??$role,
+                            'sku' => $a['sku'], 'name' => $a['name'] . ($var !== '' ? ' · ' . $var : ''), 'role' => $role, 'color' => $color, 'var' => $lamSplit ? $var : '', 'sid' => $cut['saw_system'] ?? $a['system_id'] ?? null, 'pair_role'=>$cut['paired_like']??$role,
                             'group' => self::ROLE_GROUP[$role] ?? 'Профиль',
                             'whip' => $opt['whip'] > 0 ? $opt['whip'] : CutOptimizer::whipFor($a, $set),
                             'pieces' => [],
@@ -299,8 +336,8 @@ final class CuttingController
                 $bars[] = $b + ['n' => $label, 'pct' => round($b['used'] / $g['whip'] * 100, 1)];
             }
             $out[] = [
-                // gkey — ключ группы для отметок «нарезано»: артикул, у москитного профиля — артикул|цвет
-                'sku' => $g['sku'], 'gkey' => $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : ''), 'name' => $g['name'], 'group' => $g['group'], 'role' => $g['role'], 'color' => $g['color'], 'whip' => $g['whip'],
+                // gkey — ключ группы для отметок «нарезано»: артикул, у цветного профиля — артикул|цвет (и как ламинируется, если не как у окна)
+                'sku' => $g['sku'], 'gkey' => $g['sku'] . ($g['color'] !== '' ? '|' . $g['color'] : '') . ($g['var'] !== '' ? '|' . $g['var'] : ''), 'name' => $g['name'], 'group' => $g['group'], 'role' => $g['role'], 'color' => $g['color'], 'whip' => $g['whip'],
                 'remnant_min' => $minTail, 'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'kerf' => $kerf, 'whips' => $r['whips'], 'paired' => $r['paired'],
                 // Канты этого артикула (у алюминия — свои) и алюминий ли
                 'trim' => $trim, 'trim_end' => $trimEnd ?? $trim, 'alu' => $alu,

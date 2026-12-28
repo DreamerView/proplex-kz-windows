@@ -1,5 +1,5 @@
 import {ref,computed,watch,nextTick} from 'vue';
-import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection} from '../engineering.js';
+import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection,jointAudit} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 import BeamDesk from './BeamDesk.js';
 export default {components:{OpeningChart,BeamDesk},
@@ -20,7 +20,8 @@ export default {components:{OpeningChart,BeamDesk},
       return model.value.leaves.map(r=>computed(()=>({...r,review:envelope(r,kits.get(r.n),entries.value['curve'+r.n],entries.value['nitoly'+r.n])})));
     });
     const checks=computed(()=>leaves.value.map(slot=>slot.value));
-    const report=computed(()=>inspection({checks:checks.value,loads:loads.value,bars:bars.value,transfer:transfer.value,
+    const joints=computed(()=>jointAudit(p.result));
+    const report=computed(()=>inspection({joints:joints.value,checks:checks.value,loads:loads.value,bars:bars.value,transfer:transfer.value,
       heat:heat.value,complex:model.value.complex,target:p.result.totals.ro_required,
       omitted:(p.result.geometry.mullions?.length||0)-loads.value.length,warnings:p.result.warnings}));
     async function locate(row){
@@ -51,7 +52,7 @@ export default {components:{OpeningChart,BeamDesk},
       frame.contentWindow.onafterprint=()=>frame.remove();
       try{frame.contentWindow.print()}finally{setTimeout(()=>frame.remove(),120000)}
     }
-    return {model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,report,locate,bars,transfer,
+    return {joints,model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,report,locate,bars,transfer,
       names:{steel:'Вкладыш ПВХ',catalog:'Каталог',analog:'Аналог',box:'Оценка сечения'}};
   },
   template:`
@@ -114,6 +115,13 @@ export default {components:{OpeningChart,BeamDesk},
           <small>Две шарнирные опоры, равномерная нагрузка. Для алюминия E = 70 000 МПа, для ПВХ учитывается только стальной вкладыш с E = 210 000 МПа. J можно уточнить по паспорту в см⁴. Сверьте ось, опоры и расчётное давление по проекту. Вес стекла и реакции см. в разделе «Ригели и опоры».</small>
         </section>
         <section v-show="tab==='support'">
+          <div v-if="joints.rows.length||joints.issues.length" data-review="connections" tabindex="-1">
+            <h3>Соединения и крепёж · {{joints.issues.length}} замеч.</h3>
+            <p v-for="(a,i) in joints.issues" :key="i" class="wb-alert">{{a.name}} · {{a.text}}</p>
+            <details><summary>Показать узлы и позиции спецификации · {{joints.rows.length}}</summary>
+            <div v-for="(a,i) in joints.rows" :key="i" class="wk-line"><b>{{a.name}}</b><span>{{a.value}}</span><span>{{a.detail}}</span></div>
+            <small>Крест учитывает два торца. Крепёж найден по названиям и правилам спецификации. Количество и несущую способность каждого узла сверяйте по проекту.</small></details>
+          </div>
           <beam-desk :entries="entries" :fmt="fmt" :bars="bars" :transfer="transfer" :wind="loads" :steel="model.steel"/>
         </section>
         <section v-show="tab==='leaf'">

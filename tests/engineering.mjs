@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {fittingTrial,windRows,gravityRow,inspection,thermal,bending,leafStatus,scalar,transoms,transomTest,beamReactions,envelope,postReactions,passport} from '../client/js/engineering.js';
+import {jointAudit,fittingTrial,windRows,gravityRow,inspection,thermal,bending,leafStatus,scalar,transoms,transomTest,beamReactions,envelope,postReactions,passport} from '../client/js/engineering.js';
 const demo={area:1.96,profile_r:0.81,fills:[{area:0.76,r:0.78,edge:3.74},{area:0.59,r:0.78,edge:3.35}]};
 const t=thermal(demo,{psi:'0,07'});
 assert.equal(t.r0.toFixed(2),'0.66');
@@ -142,3 +142,13 @@ assert.ok(!fittingTrial(preview(65),7).blocked);
 assert.match(fittingTrial(preview(65,9),7).text,/не подтверждено/);
 const groupTry=preview(40);groupTry.affected.push('1');
 assert.equal(fittingTrial(groupTry,7).rank,1);
+
+const jointCase={geometry:{mullions:[{len:1300,conn:true},{len:900},{len:900}]},joints:[{code:'t_mech',count:4},{code:'cross',count:1}],bom:[{sku:'A',qty:4,name:'Соединитель импоста'}]};
+assert.equal(jointAudit(jointCase).issues.length,0);
+jointCase.joints[0].count=5;
+assert.ok(jointAudit(jointCase).issues[0].conflict);
+const facade={geometry:{facade_bars:[...posts,{dir:'h',x:50,w:1500,y:600,h:50}]},joints:[{code:'fac',count:2}],bom:[...jointCase.bom,{name:'Анкер',qty:2,sku:'B'}]};
+assert.equal(jointAudit(facade).issues.length,0);
+facade.geometry.facade_bars[2].w=1400;
+assert.match(jointAudit(facade).issues[0].text,/Справа/);
+assert.equal(jointAudit({geometry:{connectors:[{h:1000,dir:'v',sku:'A',adapter:true}]},bom:jointCase.bom}).issues.length,1);

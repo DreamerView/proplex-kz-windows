@@ -282,7 +282,7 @@ export function gravityRow(b,entries,steel){
 }
 
 const number=new Intl.NumberFormat('ru',{maximumSignificantDigits:5});
-export function inspection({checks,loads,bars,transfer,heat,complex,target,omitted,warnings}){
+export function inspection({checks,loads,bars,transfer,heat,complex,target,omitted,warnings,joints}){
  const failed=[],missing=[],base=[];
  const add=(list,tab,id,title,text)=>list.push({tab,id,title,text});
  const fmt=n=>number.format(n);
@@ -332,6 +332,7 @@ export function inspection({checks,loads,bars,transfer,heat,complex,target,omitt
  if(complex)add(missing,'heat','heat','Теплопередача','Для составного блока или фасада нужен расчёт отдельных узлов.');
  else if(!heat.r0)add(missing,'heat','heat','Теплопередача',heat.base?'Уточните Ψ края по паспорту.':'Проверьте площади и R профиля и заполнений.');
  else if(target>0&&heat.r0<target)add(failed,'heat','heat','Теплопередача','R₀ '+fmt(heat.r0)+' ниже цели '+fmt(target)+' м²·К/Вт.');
+ for(const issue of joints?.issues||[])add(issue.conflict?failed:missing,'support','connections',issue.name,issue.text);
  for(const message of warnings||[])add(base,null,null,'Основной расчёт',message);
  const groups=[['Отклонения',failed],['Уточнить',missing],['Из расчёта',base]];
  return {groups:groups.filter(([,rows])=>rows.length),count:failed.length+missing.length+base.length,failed:failed.length};
@@ -357,4 +358,63 @@ export function fittingTrial({calc,affected},id){
  return {rank:errors.length?3:notes.length?1:0,blocked:!!errors.length,
    text:errors[0]||(notes.length?'Сверить · '+notes[0]:'В пределах таблицы')+label,
    detail:[...errors,...new Set(notes)].join('\n')};
+}
+
+// Check actual ends rather than counting every intersection as two T joints.
+export function jointAudit(result){
+ const g=result.geometry,issues=[],rows=[],bom=result.bom||[],used=new Map();
+ const counts=new Map((result.joints||[]).map(r=>[r.code,+r.count]));
+ const count=k=>counts.get(k)||0;
+ const flag=(name,text,conflict=false)=>issues.push({name,text,conflict});
+ const compare=(name,n,m)=>{
+   rows.push({name,value:n+' / '+m,detail:'геометрия / расчёт'});
+   if(n!==m)flag(name,'По геометрии '+n+', по расчёту '+m+'. Сверьте стыки.',true);
+ };
+ const skus=new Set(bom.filter(r=>r.qty>0&&r.sku).map(r=>r.sku));
+ for(const [i,c] of (g.connectors||[]).entries()){
+   const name='Соединитель №'+(i+1),len=c.dir==='v'?c.h:c.w;
+   rows.push({name,value:[c.sku,c.adapter_sku].filter(Boolean).join(' + ')||'—',detail:len+' мм · '+(c.name||c.kind||'')});
+   if(!(len>0))flag(name,'Длина должна быть положительной.',true);
+   for(const [label,sku] of [['Соединитель',c.sku],...(c.adapter?[['Адаптер',c.adapter_sku]]:[])]){
+     if(!sku||!skus.has(sku))flag(name,label+' '+(sku||'без артикула')+' · сверьте наличие в спецификации.');
+   }
+ }
+ const bars=g.facade_bars||[],posts=bars.filter(b=>b.dir==='v'),rails=bars.filter(b=>b.dir==='h');
+ if(bars.length){
+   let ends=0;
+   for(const [i,b] of bars.entries()){
+     const vertical=b.dir==='v',axis=vertical?b.x+b.w/2:b.y+b.h/2;
+     for(const far of [false,true]){
+       const edge=vertical?b.y+(far?b.h:0):b.x+(far?b.w:0);
+       const near=(a,b)=>Math.abs(a-b)<1;
+       const hits=vertical?rails.filter(r=>near(r.y+(far?0:r.h),edge)&&axis>=r.x&&axis<=r.x+r.w)
+         :posts.filter(r=>near(r.x+(far?0:r.w),edge)&&axis>=r.y&&axis<=r.y+r.h);
+       if(vertical&&!hits.length)continue;
+       ends++;
+       if(hits.length!==1)flag((vertical?'Стойка':'Ригель')+' №'+(i+1),(vertical?(far?'Низ':'Верх'):(far?'Справа':'Слева'))+' · примыканий '+hits.length+'. Сверьте опору.');
+     }
+   }
+   compare('Стойка — ригель',ends,count('fac'));
+ }
+ const dividers=(g.mullions||[]).filter(m=>!m.fac&&!m.inner);
+ if(dividers.length&&!bars.length){
+   compare('Торцы импостов',2*dividers.length,count('t_mech')+count('t_weld')+2*count('cross'));
+   for(const [i,b] of dividers.entries()){
+     if(!(b.len>0))flag('Импост №'+(i+1),'Проверьте длину заготовки.',true);
+   }
+ }
+ const connectors=dividers.filter(m=>m.conn).length;
+ for(const r of bom){
+   if(!(r.qty>0))continue;
+   const src=[r.name,...(Array.isArray(r.rules)?r.rules:[])].join(' ');
+   if(!/соединител|закладн|кронштейн|анкер|саморез|винт|креп[её]ж|стык ригеля|болт /iu.test(src))continue;
+   const name=r.sku||'Без артикула';
+   if(!r.sku)flag(r.name,'Уточните артикул крепежа.');
+   rows.push({name,value:r.qty+' '+(r.unit||''),detail:r.name});
+   if(/соединител|закладн|стык ригеля|импост/iu.test(src))used.set('joint',true);
+   if(/анкер|кронштейн|крепление стойки/iu.test(src))used.set('mount',true);
+ }
+ if((connectors||rails.length)&&!used.has('joint'))flag('Стыки','Не распознаны детали стыка в спецификации. Сверьте правила и крепёж.');
+ if(posts.length&&!used.has('mount'))flag('Крепление стоек','Сверьте кронштейны и анкеры с проектом.');
+ return {rows,issues};
 }

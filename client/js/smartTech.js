@@ -35,3 +35,20 @@ export function checkSet(r,paths,id,offset){
    return '№'+row.n+' · '+row.w+'×'+row.h+' мм · '+row.kg+' кг'+(offset?' · смещение '+offset+' мм · '+g.note:'');
  });
 }
+
+export function compareCost(base,r){
+  const cost=x=>x?.totals?.cost_total;
+  if([base,r].some(x=>!Number.isFinite(cost(x))||cost(x)<=0||Object.keys(x.no_price||{}).length))throw Error('Проверьте цены до сравнения');
+  if(!r.release_check||r.release_check.stop.length||r.release_check.review.some(t=>!base.release_check?.review.includes(t)))throw Error('Есть ограничения или новые замечания');
+  return Math.round((cost(r)-cost(base))*100)/100;
+}
+export function verifySteel(base,r,sku){
+ const old=base.engineering.reinforcement,now=r.engineering.reinforcement;
+ const changes=now.filter((x,i)=>x.sku!==old[i]?.sku);
+ if(!changes.length||old.length!==now.length||now.some((x,i)=>{
+   const y=old[i];
+   return x.profile!==y.profile||x.span!==y.span||x.sku!==y.sku&&
+   (!x.bar||x.sku!==sku||x.fit!==true||x.derived||!(x.j>=y.j&&y.j>0)||!(x.j>=x.floor));
+ }))throw Error('Нет подтверждения замены без снижения J');
+ return changes.map(x=>x.label+' · '+x.sku+' · J '+x.j+' см⁴');
+}

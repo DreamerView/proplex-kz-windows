@@ -11,3 +11,10 @@ import {checkSet} from '../client/js/smartTech.js';
 const calc={geometry:{cells:[{path:'',sash:{n:1},hw_kit:{grip:{offset:-200,plan:{},note:'test'}}}]},engineering:{leaves:[{n:1,selected_set:2}]}};
 assert.throws(()=>checkSet(calc,[''],1,0));assert.throws(()=>checkSet(calc,[''],2,-50));
 assert.match(checkSet(calc,[''],2,-200)[0],/-200/);
+
+import {compareCost,verifySteel} from '../client/js/smartTech.js';
+a.totals.cost_total=42;assert.equal(compareCost(a,{...a,totals:{cost_total:37}}),-5);
+assert.throws(()=>compareCost(a,{...a,no_price:['S']}));
+const steel=(sku,j)=>({engineering:{reinforcement:[{sku,j,bar:1,profile:'M',fit:true,floor:2}]}});
+assert.throws(()=>verifySteel(steel('a',3),steel('b',2),'b'));
+assert.equal(verifySteel(steel('a',3),steel('b',3),'b').length,1);

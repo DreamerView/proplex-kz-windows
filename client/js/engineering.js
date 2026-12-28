@@ -336,3 +336,25 @@ export function inspection({checks,loads,bars,transfer,heat,complex,target,omitt
  const groups=[['Отклонения',failed],['Уточнить',missing],['Из расчёта',base]];
  return {groups:groups.filter(([,rows])=>rows.length),count:failed.length+missing.length+base.length,failed:failed.length};
 }
+
+// Check the returned set, not the requested label. Other leaves may have individual overrides.
+export function fittingTrial({calc,affected},id){
+ const rows=calc.engineering?.leaves||[],cells=calc.geometry?.cells||[];
+ const notes=[],errors=[];
+ let reserve=Infinity;
+ for(const path of affected){
+   const cell=cells.find(c=>c.path===path&&c.sash),r=cell&&rows.find(x=>x.n===cell.sash.n);
+   if(!r||+r.selected_set!==+id){notes.push('Назначение не подтверждено');continue}
+   const a=envelope(r,cell.hw_kit);
+   const prefix='№'+r.n+' · ';
+   errors.push(...a.errors.map(t=>prefix+t));
+   notes.push(...a.notes.map(t=>prefix+t));
+   if(r.kg>0&&Number.isFinite(a.maxKg))reserve=Math.min(reserve,a.maxKg-r.kg);
+ }
+ if(!affected.length)notes.push('Нет связанных створок');
+ for(const w of calc.warnings||[])if(/фурнит|комплект|петл|ножниц|привод|планк|паз|цапф|створк/i.test(w))notes.push(w);
+ const label=Number.isFinite(reserve)?' · запас '+reserve.toLocaleString('ru',{maximumFractionDigits:2})+' кг':'';
+ return {rank:errors.length?3:notes.length?1:0,blocked:!!errors.length,
+   text:errors[0]||(notes.length?'Сверить · '+notes[0]:'В пределах таблицы')+label,
+   detail:[...errors,...new Set(notes)].join('\n')};
+}

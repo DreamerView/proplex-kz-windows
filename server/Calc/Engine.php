@@ -3763,6 +3763,7 @@ final class Engine
             'min_w'=>$minOk?(float)$lim['min_w']:null,'min_h'=>$minOk?(float)$lim['min_h']:null,
             'ratio'=>(float)($lim['max_ratio'] ?? 0),
             'system_kg'=>(float)($s['max_sash_kg'] ?? 0), 'hardware_kg'=>is_finite($boundKg)?$boundKg:null,
+            'selected_set'=>($s['material']??'')==='alu'?($this->aluLimits[$n]['id']??null):($chosenHw['id']??null),
             'hardware'=>$this->aluLimits[$n]['name'] ?? ($chosenHw['name'] ?? null),
             'diagram'=>$chart, 'fw'=>$kit['w'] ?? null,'fh'=>$kit['h'] ?? null];
         if ($kg > $maxKg) $this->warnLimit("Створка $n: масса ≈" . round($kg) . " кг больше допустимой " . (int)$maxKg . ' кг (система/фурнитура)', [
@@ -4271,7 +4272,7 @@ final class Engine
         if ($kit['kg_to'] !== null && (int)$kit['kg_to'] < $kg) {
             $this->warnLimit("Створка $n: масса около " . round($kg) . " кг — больше, чем держит комплект «{$kit['name']}» (до {$kit['kg_to']} кг)", [['kit', $kit['id'], 'kg_to']]);
         }
-        $this->aluLimits[$n] = ['name'=>trim(($kit['brand'] ?? '').' '.$kit['name']),
+        $this->aluLimits[$n] = ['id'=>$kit['id'],'name'=>trim(($kit['brand'] ?? '').' '.$kit['name']),
             'kg'=>($kit['kg_to'] ?? 0)>0?(float)$kit['kg_to']:null];
         if ($open === 'door') $doorBundle = $kit;
         $price = $black && (float)$kit['price_black'] > 0 ? (float)$kit['price_black'] : (float)$kit['price'];

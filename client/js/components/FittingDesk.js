@@ -1,9 +1,9 @@
-import {computed,ref,nextTick} from 'vue';
-import {envelope} from '../engineering.js';
+import {computed,ref,nextTick,watch,onBeforeUnmount} from 'vue';
+import {envelope,fittingTrial} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 export default {components:{OpeningChart},
   name:'FittingDesk',
-  props:{product:Boolean,rows:Array,current:[Number,String],cells:Array,checks:Array,system:String,scope:String,axis:[String,Number],locked:Boolean,pending:Boolean,opening:String},
+  props:{trial:Function,product:Boolean,rows:Array,current:[Number,String],cells:Array,checks:Array,system:String,scope:String,axis:[String,Number],locked:Boolean,pending:Boolean,opening:String},
   emits:['choose'],
   setup(p,{emit}){
     const query=ref(''),fits=ref(false),focus=ref(''),dlg=ref(null),opened=ref(false);
@@ -25,13 +25,34 @@ export default {components:{OpeningChart},
       const list=cell.value?.hw_kit?.items||[],q=parts.value.trim().toLowerCase();
       return q?list.filter(it=>[it.sku,it.name].join(' ').toLowerCase().includes(q)):list;
     });
+    const trials=ref({}),running=ref(false);
+    let revision=0;
+    function cancel(){revision++;running.value=false}
+    function clear(){cancel();trials.value={}}
+    watch([focus,opened,()=>p.pending,()=>p.checks,()=>p.current],clear);
+    onBeforeUnmount(cancel);
+    async function compare(){
+      if(running.value){cancel();return}
+      const queue=visible.value.filter(r=>+r.value>0&&!r.disabled&&!r.test);
+      const rev=++revision;
+      running.value=true;
+      for(const row of queue){
+        if(rev!==revision||!opened.value||p.pending)break;
+        let test;
+        try{test=fittingTrial(await p.trial(+row.value,p.product,cell.value.path),+row.value)}
+        catch{test={rank:2,text:'Не удалось проверить. Повторите расчёт.'}}
+        if(rev===revision)trials.value[row.value]=test;
+      }
+      if(rev===revision)running.value=false;
+    }
     const visible=computed(()=>p.rows.map(r=>{
       const kg=info.value.kg, reason=r.reason||(!p.product&&r.limit>0&&kg>r.limit?'Масса выше предела '+r.limit+' кг':'');
-      return {...r,reason,disabled:!!r.disabled||!!reason};
-    }).filter(r=>(!fits.value||!r.disabled)&&[r.label,r.sku,r.reason,r.detail].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())));
+      const test=trials.value[r.value];
+      return {...r,test,reason,disabled:!!r.disabled||!!reason||!!test?.blocked};
+    }).filter(r=>(!fits.value||!r.disabled)&&[r.label,r.sku,r.reason,r.detail].join(' ').toLowerCase().includes(query.value.trim().toLowerCase())).sort((a,b)=>(a.test?.rank??2)-(b.test?.rank??2)));
     function show(path){opened.value=true;parts.value='';query.value='';fits.value=false;focus.value=String(p.cells?.find(c=>c.path===path)?.path??p.cells?.[0]?.path??'');nextTick(()=>dlg.value?.showModal())}
     function choose(row){if(!p.pending&&!row.disabled&&!p.locked)emit('choose',row.value)}
-    return {dlg,opened,info,cell,review,items,parts,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
+    return {compare,running,clear,dlg,opened,info,cell,review,items,parts,visible,focus,query,fits,show,choose,fmt:v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:2}):'—'};
   },
   template:`
     <div class="wb-fit-trigger">
@@ -49,7 +70,9 @@ export default {components:{OpeningChart},
           <div class="wb-split">
             <div class="wb-setlist">
               <div class="wb-tools"><input type="search" v-model="query" placeholder="Название, паз, артикул…" aria-label="Искать комплект">
-                <label><input type="checkbox" v-model="fits"> Скрыть недоступные</label></div>
+                <label><input type="checkbox" v-model="fits"> Скрыть недоступные</label>
+                <button v-if="trial&&cell" type="button" class="btn btn--sm" :disabled="pending" @click="compare">{{running?'Остановить':'Проверить варианты'}}</button>
+                <button v-if="trial&&!running" type="button" class="link-btn" @click="clear">Сброс</button></div>
               <div class="wb-rowhead">Схема　 Комплектация · {{visible.length}}</div>
               <button type="button" class="wb-kit" v-for="r in visible" :key="r.value" :disabled="locked||pending||r.disabled" :aria-pressed="String(current)===String(r.value)" @click="choose(r)">
                 <svg viewBox="0 0 38 46" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true">
@@ -57,7 +80,7 @@ export default {components:{OpeningChart},
                   <path v-if="info.side" :d="info.side==='Левые'?'M5 5L33 23 5 41':'M33 5L5 23 33 41'"/>
                   <path v-if="info.mode?.includes('tilt')" d="M5 41L19 5 33 41"/>
                 </svg>
-                <span><b>{{r.label}}</b><small>{{[r.detail,r.limit>0&&!r.detail?.includes('до '+r.limit+' кг')?'до '+r.limit+' кг':''].filter(Boolean).join(' · ')}}</small><em v-if="r.reason">{{r.reason}}</em></span>
+                <span><b>{{r.label}}</b><small>{{[r.detail,r.limit>0&&!r.detail?.includes('до '+r.limit+' кг')?'до '+r.limit+' кг':''].filter(Boolean).join(' · ')}}</small><small v-if="r.test" :title="r.test.detail" :class="{'wb-over':r.test.blocked}">{{r.test.text}}</small><em v-if="r.reason">{{r.reason}}</em></span>
               </button>
               <p v-if="!visible.length">Совпадений нет</p>
             </div>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {windRows,gravityRow,inspection,thermal,bending,leafStatus,scalar,transoms,transomTest,beamReactions,envelope,postReactions,passport} from '../client/js/engineering.js';
+import {fittingTrial,windRows,gravityRow,inspection,thermal,bending,leafStatus,scalar,transoms,transomTest,beamReactions,envelope,postReactions,passport} from '../client/js/engineering.js';
 const demo={area:1.96,profile_r:0.81,fills:[{area:0.76,r:0.78,edge:3.74},{area:0.59,r:0.78,edge:3.35}]};
 const t=thermal(demo,{psi:'0,07'});
 assert.equal(t.r0.toFixed(2),'0.66');
@@ -135,3 +135,10 @@ assert.equal(suggested.choices[0].delta,47.5);
 assert.ok(suggested.choices[0].deflection<10);
 assert.equal(windRows(cases,wind,{pressure:''},upgrades)[0].upgrade.choices.length,0);
 assert.ok(windRows(cases,wind,{j1:''},upgrades)[0].upgrade.required>17);
+
+const preview=(kg,id=7)=>({affected:['0'],calc:{geometry:{cells:[{path:'0',sash:{n:2},hw_kit:set}]},engineering:{leaves:[{...base,kg,n:2,selected_set:id}]}}});
+assert.ok(fittingTrial(preview(66),7).blocked);
+assert.ok(!fittingTrial(preview(65),7).blocked);
+assert.match(fittingTrial(preview(65,9),7).text,/не подтверждено/);
+const groupTry=preview(40);groupTry.affected.push('1');
+assert.equal(fittingTrial(groupTry,7).rank,1);

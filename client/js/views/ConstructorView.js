@@ -2615,7 +2615,7 @@ export default {
           </div>
           <material-card v-if="materialCardRow" :row="materialCardRow" :locked="orderLocked" @close="materialCardRow=null" @saved="materialCardSaved"/>
           <div class="spec-dlg__body">
-        <EngineeringDesk v-if="tab==='engineering'" :initial="reviewStart" @drawing="showWindBar" :key="prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
+        <EngineeringDesk v-if="tab==='engineering'" :initial="reviewStart" @drawing="showWindBar" :locked="orderLocked" @height="windChange('height',$event)" @insert="windChange('insert',$event)" :key="prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
         <div v-else-if="tab === 'hw'" class="hwl hwl--tab" :class="{'hw-assembly':hwView==='asm' && hwList.hasKit}">
           <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
@@ -4577,6 +4577,13 @@ export default {
       })(c.value.root);
       return id ? catalog.value.reinf?.[id] || null : null;
     });
+    function windChange(kind,value){
+      if(!c.value||orderLocked.value||stale.value||busy.value||error.value)return;
+      if(kind==='height'){
+        if(value==null)delete c.value.wind_height_m;
+        else if(value>0&&value<=200)c.value.wind_height_m=value;
+      }else if(reinfOptions.value.mullion?.some(a=>+a.id===value))setReinf('mullion',value);
+    }
     function setReinf(key, value) {
       c.value.reinf = { ...(c.value.reinf || {}) };
       if (value) c.value.reinf[key] = +value;
@@ -10221,7 +10228,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       longLabels, barTop, partAuto, nmEdit, nmVal, startNm, endNm, selPassive, priceToCatalog, CUR_SIGN, objNew, objMode, objMarkup, objHint, mkPh, activeIn, objMkSkipped, applyObjMk, orderId, orderInfo, orders, blockGroups, licensedOnly, checkProfiles, pickProfile, checkStart, doroInfo, openDoro, ctxBox, SLOT_NAMES, kitSwap, kitRemove, kitAdd, asmEdit, asmNode, asmHandleModels, hwItemsAll, kitAddGroups, kitRemovedNames, selPart, SIDE_NAMES, plainAddons, addonOpts, issueSel, problemSels, goIssue, hwList, SHAPES, setShape, films, lamMode, setLamMode, setFilm, curSys, shtulpPossible, shtulpBlocked, makeShtulp, sealPulled, setSealPulled, noHwAll, setHwAll, sealDlg, sealPick, sealGlassMm, sealsOf, sealFit, sealDefault, setSeal, sealSummary, blockAddons, addBlockAddon, removeBlockAddon, blockSill, setBlockSill, selInner, setInnerPart, centerInner, alignTargets, alignTo, priceEdit, priceTarget, openPrice, savePrice, topReady, glassRange, statuses, dealClient, dealStatus, pickClient, dealOrders, setDealClient, STATUS_TONE,
       selNode, selCell, parent, SASH_TYPES, SASH_GROUPS, isDoor, TEMPLATES, tplGroups, money, num, prodMat, pvcDlg, pvcTab, pvcGroups, pvcList, pvcSizes, applyPvc, SHAPE_TPLS, applyShapeTpl, aluDlg, aluTab, aluSet, hasAlu, aluAddons, sysTag, aluGroups, doorSheets, aluList, aluNoSys, aluSetCur, aluSetRows, applyAlu, DOOR_SETS,
       isDoorSystem, hasDoorSash, hasWindowSash, onTypeChange, addInner, innerLabel, setInner,
-      addonArt, steelOn, reinfOptions, doorReinf, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
+      addonArt, steelOn, reinfOptions, doorReinf, windChange, setReinf, reinfText, reinfAutoText, reinfNowList, setMode, addAddon, ADD_SIDES, addSides, toggleAddSide, addTo, addonUnits, addSidesText, addSidesShort, setAddonUnit, onEditDim, SECTIONS, folds, glassSummary, extrasSummary,
       view, turning, showLocks, turn, lockCount, ACC_LABELS, accList, setAcc, accSummary, AUTO_ACC, resetAcc, showHandleOut,
       isAluSystem, matBadge, coatings, coatByRal, setCoat, RAL, aluKits, kitOpening, kitsFor, setAluHw, doorPartCats, setDoorPart,
       dragAllowed,lineMode,lineBars,lineNodes,lineChanges,mergeLine,resetFailedLine,axisForm,axisModel,movingLine,chooseAxis,editAxis,axisPlan,axisPath,pickAxisAt,applyAxis,spliceInfo,quickGrid,hasVoid,sizeText,commitSize,sizeNote,workstation,nodeEdit,panel,showPanel,navigateFacade,preview,solution,issueCount,fieldInfo,fieldPath,sectionBig,chosenBar,mqDesign,design,meeting,meetingOpen,axisPick,nodePick,axes,orphan,saveDesign,setDepth,saveMeeting,resetAxes,isFacadeSystem, grid, buildGrid, sectionInfo, sectionDetails, aluSections, glassDepths, sectionPart, sectionRole, inspectPart, missingSections, ay, ax, free3d, sysDepth, enter3d, exit3d, mullionLimits, onMoveMullion, selMullion, setMullionPart, pilasterOpts, pilasterFrom, setPilaster, mullionList, cellDims, sashKindTitle, colorSummary, togglePilaster, showLine, addonsSummary, addonsCount, extrasCount, holeCount, toggleHoles, DRILL_DOC, glassSet, centerMullion, removeMullion,

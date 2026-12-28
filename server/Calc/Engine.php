@@ -5237,7 +5237,8 @@ final class Engine
         $alu = ($this->sys['material'] ?? 'pvc') === 'alu';
         if (!$alu && (!$this->steelByBar || $this->unitSystems)) return;
         [$p, $how] = $this->windPressure($alu);
-        $this->windBasis = ['pressure'=>$p, 'source'=>trim($how) ?: 'Задано вручную',
+        $this->windBasis = ['pressure'=>$p,'height'=>trim($how)!==''?$this->windHeight():null,
+            'own_height'=>isset($this->c['wind_height_m']), 'source'=>trim($how) ?: 'Задано вручную',
             'divisor'=>max(50.0,(float)($this->set['static_defl_div'] ?? 200))];
         if (!$this->isFacade() && empty($this->geo['mullions']) && empty($this->roles['mullion'])) return;
         if ($alu && $p<=0 && empty($this->roles['mullion']) && empty($this->over['mullion'])) return;
@@ -5423,7 +5424,7 @@ final class Engine
                     $estimate=$j<=0 || str_contains((string)($a['data_source']??''),'по аналог');
                     if ($steel && $j<=0) $j=Section::stiffness($a);
                     if (!($j>0)) continue;
-                    $sets[$key][]=['sku'=>$a['sku'],'name'=>$a['name']??'', 'j'=>$j,'estimate'=>$estimate,'fit'=>$fit,
+                    $sets[$key][]=['id'=>(int)$a['id'],'sku'=>$a['sku'],'name'=>$a['name']??'', 'j'=>$j,'estimate'=>$estimate,'fit'=>$fit,
                         'price'=>$price($a),'stock'=>(float)($a['whip_len']??0)];
                 }
             }
@@ -5448,6 +5449,14 @@ final class Engine
      * qp(z) = [1 + 7·Iv(z)] · cr(z)² · qb, cr = kr·ln(z/z0), kr = 0,19·(z0/0,05)^0,07, Iv = 1/ln(z/z0), z не меньше zmin
      * (рельеф плоский, co = 1); на изделие — qp × аэродинамический коэффициент.
      */
+    private function windHeight(): float
+    {
+        $v=$this->c['wind_height_m']??null;
+        if ($v!==null && (!is_numeric($v) || (float)$v<=0 || (float)$v>200))
+            throw new HttpException('Уточните высоту для расчёта ветра. Для ввода на изделии допустимо до 200 м.',422);
+        return (float)($v??$this->set['static_height_m']??10);
+    }
+
     private function windPressure(bool $warn = true): array
     {
         $zone = (string)($this->set['static_wind_zone'] ?? 'manual');
@@ -5464,7 +5473,7 @@ final class Engine
         $qb = 0.5 * 1.25 * $v * $v;
         $ter = (string)($this->set['static_terrain'] ?? '3');
         [$z0, $zmin] = self::TERRAIN[$ter] ?? self::TERRAIN['3'];
-        $z = max($zmin, (float)($this->set['static_height_m'] ?? 10));
+        $z = max($zmin, $this->windHeight());
         $ln = log($z / $z0);
         $ce = (1 + 7 / $ln) * (0.19 * ($z0 / 0.05) ** 0.07 * $ln) ** 2;
         $cp = max(0.0, (float)($this->set['static_cp'] ?? 1.0));

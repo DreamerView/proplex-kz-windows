@@ -499,3 +499,15 @@ export function reviewSwap(calc,path,original,to){
  const notes=[...check.notes,...(calc.warnings||[]).filter(w=>/петл|прижим|ножниц|планк|фурнитур/i.test(w))];
  return {label:[chosen.sku,chosen.name,chosen.qty+' '+(chosen.unit||'шт.')].join(' · '),note:[...new Set(notes)].join(' · ')};
 }
+
+// A single mullion override affects every frame mullion of the product.
+export function commonInsert(loads,model,omitted=0){
+ if(!model?.steel||model.complex||omitted||!loads.length||loads.some(b=>b.source!=='steel'||b.manual||!b.upgrade?.required||!b.j))return null;
+ const rows=loads.map(b=>model.options?.bars?.[b.no]);
+ if(rows.some(m=>!m?.length||m.group!==rows[0].group))return null;
+ const need=Math.max(...loads.map(b=>Math.max(b.j,b.upgrade.required)));
+ if(loads.every(b=>b.j>=b.upgrade.required&&!b.upgrade.derived))return null;
+ const length=Math.max(...rows.map(m=>m.length));
+ const choices=(model.options.sets?.[rows[0].group]||[]).filter(a=>a.id>0&&!a.estimate&&a.j>=need&&a.stock>=length&&loads.some(b=>b.sku!==a.sku));
+ return choices.sort((a,b)=>a.j-b.j||a.id-b.id)[0]||null;
+}

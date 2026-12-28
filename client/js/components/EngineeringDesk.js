@@ -1,9 +1,9 @@
 import {ref,computed,watch,nextTick} from 'vue';
-import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection,jointAudit,steelRows} from '../engineering.js';
+import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection,jointAudit,steelRows,commonInsert} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 import BeamDesk from './BeamDesk.js';
 export default {components:{OpeningChart,BeamDesk},
-  name:'EngineeringDesk',emits:['drawing'],props:{result:Object,disabled:Boolean,initial:String},
+  name:'EngineeringDesk',emits:['drawing','height','insert'],props:{locked:Boolean,result:Object,disabled:Boolean,initial:String},
   setup(p){
     const model=computed(()=>p.result.engineering);
     const tab=ref(p.initial||'heat'),source=ref(null),entries=ref({});
@@ -12,6 +12,7 @@ export default {components:{OpeningChart,BeamDesk},
     const wind=computed(()=>model.value.wind);
     const loads=computed(()=>windRows(model.value.beams,wind.value,entries.value,model.value.options));
     // Editing one span or one passport must not rebuild its neighbours.
+    const insert=computed(()=>entries.value.pressure==null?commonInsert(loads.value,model.value,(p.result.geometry.mullions?.length||0)-loads.value.length):null);
     const slots=computed(()=>transoms(p.result.geometry).map(b=>computed(()=>gravityRow(b,entries.value,model.value.steel))));
     const bars=computed(()=>slots.value.map(slot=>slot.value));
     const transfer=computed(()=>postReactions(p.result.geometry,bars.value));
@@ -53,7 +54,7 @@ export default {components:{OpeningChart,BeamDesk},
       frame.contentWindow.onafterprint=()=>frame.remove();
       try{frame.contentWindow.print()}finally{setTimeout(()=>frame.remove(),120000)}
     }
-    return {steel,joints,model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,report,locate,bars,transfer,
+    return {insert,steel,joints,model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,report,locate,bars,transfer,
       names:{steel:'Вкладыш ПВХ',catalog:'Каталог',analog:'Аналог',box:'Оценка сечения'}};
   },
   template:`
@@ -103,6 +104,11 @@ export default {components:{OpeningChart,BeamDesk},
               <td :class="{'wb-alert':r.state==='error'}">{{r.text}}</td></tr></tbody></table></div>
             <small>Порог по длине из настроек. Для рассчитанных импостов учтён и ветер. Здесь J установленного вкладыша, ручная проба ниже его не заменяет.</small>
           </div>
+          <div v-if="wind.height!=null" class="wb-tools">
+            <label>Высота на объекте, м <input type="number" min="0.01" max="200" step="any" :disabled="locked||disabled" :value="wind.height" @change="($event.target.validity.valid&&$event.target.value)?$emit('height',+$event.target.value):($event.target.value=wind.height)"></label>
+            <button v-if="wind.own_height" :disabled="locked||disabled" @click="$emit('height',null)">Из настроек</button>
+            <small>Изменяет расчёт изделия. Давление ниже можно менять для пробы.</small>
+          </div>
           <div class="wb-tools"><label>Давление, Па <input inputmode="decimal" :value="entries.pressure??(wind.pressure||'')" data-review="pressure" placeholder="по проекту" @input="entries.pressure=$event.target.value"></label>
           <span v-if="wind.divisor">База {{fmt(wind.pressure)}} Па · {{wind.source}} · предел L/{{wind.divisor}}</span></div>
           <div class="wb-scroll" v-if="loads.length"><table><thead><tr><th>Элемент</th><th>Источник J</th><th>Пролёт, мм</th><th>Полоса, мм</th><th>J / нужно, см⁴</th><th>Прогиб / предел, мм</th><th>От предела</th></tr></thead>
@@ -110,6 +116,11 @@ export default {components:{OpeningChart,BeamDesk},
           <td :class="{'wb-alert':b.test?.ratio>1}">{{b.test?fmt(b.test.ratio*100,1)+' %'+(b.test.ratio>1?' · выше':''):b.j>0?'Укажите давление':'Укажите J'}}</td></tr></tbody></table></div>
           <div v-if="loads.length" class="wk">
             <h3>Подбор усиления по ветру</h3>
+            <div class="wb-tools" v-if="insert">
+              <b>Все рамные импосты · {{insert.sku}} · J {{fmt(insert.j,3)}} см⁴</b>
+              <button type="button" :disabled="disabled||locked" @click="$emit('insert',insert.id)">Применить и пересчитать</button>
+              <small>Предварительный подбор. Проверьте опоры и нагрузку по проекту.</small>
+            </div>
             <small>По одному элементу. Учитывается минимум J из настроек вкладыша. Разница по прайсу за длину детали, без отходов, наценки и покрытия. Цены могут быть условными. Сверьте паспорт, ось J, соединения и вычеты. Выбор изделия сохраняется.</small>
             <details v-for="b in loads" :key="b.no" :open="b.test?.ratio>1">
               <summary>№{{b.no}} · {{b.sku}} · {{!b.upgrade.required?'Проверьте давление':b.j>=b.upgrade.required?'Жёсткости по этой проверке достаточно':!b.j?'Уточните J': 'Требуется усиление'}} · вариантов {{b.upgrade.choices.length}}</summary>

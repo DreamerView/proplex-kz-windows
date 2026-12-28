@@ -1458,7 +1458,7 @@ export default {
                         <div v-if="doorPick.incomplete"><b>Цена неполная</b>
                           <router-link v-if="canCatalog && !dealer" to="/catalog/hw_kits" target="_blank" rel="noopener">Открыть справочник ↗</router-link>
                         </div>
-                        <div v-else-if="doorPick.sum!=null"><b>За три позиции</b><span></span><b>{{money(doorPick.sum)}}</b></div>
+                        <div v-else-if="doorPick.sum!=null"><b>За четыре позиции</b><span></span><b>{{money(doorPick.sum)}}</b></div>
                       </div>
                       <small class="hw-choice-status" v-else-if="['multi','latch'].includes(selNode.door_pair)">{{aluKits && selNode.hw_kit_id===-1 ? 'Без артикулов ручка и замок не включены в цену.' : 'Предварительно по цене набора. Уточните артикулы, ответную планку и стоимость.'}}</small>
                     <small class="hw-choice-status" v-else-if="selNode.door_parts?.handle || selNode.door_parts?.lock">Смена типа заменит выбранные ручку, замок и ответную планку.</small>
@@ -4691,8 +4691,8 @@ export default {
     const doorPick=computed(()=>{
       const pick=selCell.value?.door_pick;
       if(!pick||busy.value||stale.value||!pullMode())return null;
-      const rows=Object.entries({handle:'Ручка',lock:'Замок',strike:'Планка'}).map(([k,label])=>{
-        const part=pick.parts[k], issue=pick.missing[k]||'';
+      const rows=Object.entries({handle:'Ручка',lock:'Замок',strike:'Планка',cyl:'Цилиндр'}).map(([k,label])=>{
+        const part=pick.parts[k], issue=pick.missing[k]||(!part?'обновите расчёт':'');
         const row=part && doorRow(k,part.id);
         const b=part && result.value?.bom?.find(x=>x.key==='hwk_'+part.id+(c.value?.hw_color==='black'?'_b':''));
         const sku=row?.sku?displayMaterialSku({t:'hw_kits',id:row.id,sku:row.sku},materialAliases.value):'';

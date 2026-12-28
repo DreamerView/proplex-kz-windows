@@ -15,7 +15,7 @@ function callp($o,$k,...$args){return (new \ReflectionMethod($o,$k))->invoke($o,
 function kit($id,$cat,$name,$note,$extra=[]){return $extra+['id'=>$id,'opening'=>'door_'.$cat,'name'=>$name,'note'=>$note,'sku'=>'TEST-'.$id,'price'=>100,'price_black'=>0,'data_status'=>'ok','brand'=>'TEST','kg_to'=>0,'kg_2'=>0];}
 $rows=[
  kit(1,'handle','Ручка-дуга 1000 мм','для ПВХ',['shape'=>'pull_arc','size_mm'=>1000]),
- kit(2,'lock','Замок с бочонком','для ПВХ'),
+ kit(2,'lock','Замок с бочонком','для ПВХ; Цилиндр: TEST-16'),
  kit(3,'strike','Ответная планка с роликом','для ПВХ'),
  kit(4,'closer','Доводчик','для ПВХ',['kg_to'=>100]),
  kit(5,'hinge','Петлевая группа VHS','для ПВХ',['shape'=>'hinge_g','kg_to'=>100]),
@@ -118,12 +118,15 @@ $catalogRows=array_merge($rows,[
     kit(12,'handle','Дуга 1000 мм','Замок: TEST-9',['price'=>250]),
     kit(13,'strike','Планка под ролик','Замок: TEST-15'),
     kit(14,'lock','С бочонком 25/85','',['price'=>123]),
+    kit(16,'cyl','Цилиндр ключ–ключ 35/40','ПВХ',['price_black'=>730]),
+    kit(17,'cyl','Цилиндр 35/40','Замок: TEST-9'),
+    kit(18,'cyl','Цилиндр 40/35','для алюминия'),
     kit(88,'','Старый комплект','',['opening'=>'door','price'=>50000])
 ]);
 foreach(['pvc','alu'] as $mat)foreach(['arc','bar'] as $mode) {
     $cfg=['door_pair'=>$mode,'door_length'=>$mode==='arc'?1000:500,'hw_kit_id'=>88];
     [$pick,$bom]=pullCalculation($catalogRows,$mat,$cfg,false,30);
-    $ids=$mat==='pvc'?[$mode==='arc'?1:11,2,3]:[$mode==='arc'?12:6,9,10];
+    $ids=$mat==='pvc'?[$mode==='arc'?1:11,2,3,16]:[$mode==='arc'?12:6,9,10,17];
     ok(!$pick['missing'] && array_column($pick['parts'],'id')===$ids,"articles $mat $mode");
     foreach($ids as $id)ok($bom['hwk_'.$id]['sku']==='TEST-'.$id,'priced article');
 }
@@ -139,9 +142,19 @@ ok(!$pick['missing']&&isset($bom['hwk_10']),'explicit lock selects its strike');
 ok(isset($pick['missing']['lock'])&&!isset($bom['hwk_14']),'do not substitute incompatible linked lock');
 $bad=[kit(21,'handle','Дуга 500 мм','ПВХ',['price'=>0]),kit(22,'lock','Замок с роликом','ПВХ',['price'=>10000,'data_status'=>'est']),kit(23,'strike','Планка','ПВХ',['sku'=>''])];
 [$pick,$bom]=pullCalculation($bad,'pvc',['door_pair'=>'arc']);
-ok(count($pick['missing'])===3,'missing parts');
+ok(count($pick['missing'])===4,'missing parts');
 foreach($bom as $key=>$part)ok(!str_starts_with($key,'hwk_') && (!str_starts_with($key,'door_pending_')||$part['price']==0),'no placeholder cost');
 [$pick,$bom]=pullCalculation($catalogRows,'pvc',['door_pair'=>'bar','door_length'=>760]);
 ok(isset($pick['missing']['handle'])&&!isset($bom['hwk_11']),'no nearest length');
+[$pick,$bom]=pullCalculation($catalogRows,'pvc',$manual,true);
+ok($bom['hwk_16_b']['price']==730 && !isset($bom['dhw_cyl']),'single black cylinder');
+foreach(['pvc','alu'] as $mat){
+    $cfg=['door_pair'=>'bar','hw_params'=>['cyl_size'=>'40/35']];
+    [$pick,$bom]=pullCalculation($catalogRows,$mat,$cfg,false,30);
+    if($mat==='pvc') ok(isset($pick['missing']['cyl'])&&!isset($bom['dhw_cyl']),'direction matters');
+    else ok(isset($bom['hwk_18']),'match directed halves');
+}
+[$pick,$bom]=pullCalculation($catalogRows,'pvc',['door_pair'=>'arc','door_length'=>1000,'hw_params'=>['cyl'=>'kt']]);
+ok(isset($pick['missing']['cyl'])&&!isset($bom['hwk_16']),'wrong type');
 echo "door part BOM and drawing: OK\n";
 }

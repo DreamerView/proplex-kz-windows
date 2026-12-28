@@ -1343,7 +1343,7 @@ final class Engine
         foreach ($picked as $o) {
             if($kind==='door'){
                 $category=['Замок'=>'lock','Сердцевина'=>'cyl','Петли'=>'hinge','Ручка'=>'handle','Ручки'=>'handle','Гарнитур'=>'handle','Доводчик'=>'closer'][$o['grp']]??null;
-                if($pull && (in_array($category, ['handle','lock'], true) || str_starts_with($o['grp'] ?? '', 'Ответн')))continue;
+                if($pull && (in_array($category, ['handle','lock','cyl'], true) || str_starts_with($o['grp'] ?? '', 'Ответн')))continue;
                 if($category&&$this->doorSelectedPart($node,$category))continue;
                 if(($category==='closer'||($o['code']??'')==='closer')&&array_key_exists('door_closer',$node))continue;
             }
@@ -4013,6 +4013,19 @@ final class Engine
         return in_array($type, ['arc','bar'], true) ? $type : null;
     }
 
+    private static function cylinderKind(array $row): string
+    {
+        $ct = self::doorText($row);
+        return match (true) {
+            str_contains($ct,'односторон') || str_contains($ct,'полуцилиндр') => 'half',
+            str_contains($ct,'туалет') => 'wc',
+            preg_match('/барашек.*барашек/u',$ct) === 1 => 'tt',
+            str_contains($ct,'бараш') || str_contains($ct,'вертуш') => 'kt',
+            preg_match('/ключ.*ключ/u',$ct) === 1 => 'kk',
+            default => ''
+        };
+    }
+
     private static function pullArc(array $row): bool
     {
         return ($row['shape'] ?? '') === 'pull_arc' || str_contains(mb_strtolower($row['name'] ?? ''), 'дуг');
@@ -4058,7 +4071,13 @@ final class Engine
         $arc = $type === 'arc';
         $parts = $missing = $selected = [];
         $labels = ['handle'=>($arc ? 'Ручка-дуга' : 'Прямая ручка').($length ? " $length мм" : ''),
-            'lock'=>'Замок с бочонком', 'strike'=>'Ответная планка'];
+            'lock'=>'Замок с бочонком', 'strike'=>'Ответная планка', 'cyl'=>'Цилиндр'];
+        $params=(array)($node['hw_params']??[])+(array)($this->c['hw_params']??[]);
+        $halfSizes = static function ($s) {
+            return preg_match('/\b(\d{2,3})\s*[\/×xх_-]\s*(\d{2,3})\b/iu', (string)$s, $m) ? "$m[1]/$m[2]" : '';
+        };
+        $size=$halfSizes($params['cyl_size']??'');
+        $cylType=(string)($params['cyl']??'');
         $sku = static fn($row) => mb_strtolower(trim($row['sku'] ?? ''));
         unset($node['door_pair']);
         $node['door_parts'] = $manual;
@@ -4067,7 +4086,8 @@ final class Engine
             unset($node['door_parts'][$cat]);
             $pin = (int)($manual[$cat]['id'] ?? 0);
             $owner = $selected[$cat === 'lock' ? 'handle' : 'lock'] ?? [];
-            $link = $cat === 'handle' ? '' : self::doorLink($owner, $cat === 'lock' ? 'замок' : 'планка');
+            $link = $cat === 'handle' ? '' : self::doorLink($owner, $cat === 'lock' ? 'замок' : ($cat==='cyl'?'цилиндр':'планка'));
+            $needsSize = $cat==='cyl' && !$pin && !$link && !$size;
             $options = [];
             foreach ($this->catalog->hwKits() as $row) {
                 if ($row['opening'] !== "door_$cat" || ($pin && (int)$row['id'] !== $pin)
@@ -4083,11 +4103,16 @@ final class Engine
                     if (!$owner) continue;
                     $forLock = self::doorLink($row, 'замок');
                     if ($forLock !== '' && $forLock !== $sku($owner)) continue;
-                    if ($kind !== 'roller' && !($kind === '' && ($link !== '' || $forLock !== ''))) continue;
+                    if ($cat==='cyl') {
+                        $actual=$halfSizes($row['name']??'') ?: $halfSizes(self::doorLink($row,'размер'));
+                        if ($needsSize && !$forLock) continue;
+                        if ($size && $actual!==$size) continue;
+                        if ($cylType!=='' && $cylType!=='none' && self::cylinderKind($row)!==$cylType) continue;
+                    } elseif ($kind !== 'roller' && !($kind === '' && ($link !== '' || $forLock !== ''))) continue;
                 }
                 $options[] = $row;
             }
-            if ($cat === 'strike') {
+            if ($cat === 'strike' || $cat==='cyl') {
                 $linked = array_filter($options, fn($r) => self::doorLink($r, 'замок') !== '');
                 if ($linked) $options = array_values($linked);
             }
@@ -4095,7 +4120,7 @@ final class Engine
             if ($verified) $options = array_values($verified);
             $reason = null;
             $row = count($options) === 1 ? $options[0] : null;
-            if (!$options) $reason = $cat === 'strike' && !$owner ? 'сначала нужен замок' : ($pin ? 'проверьте выбранный артикул' : 'нет подходящего артикула');
+            if (!$options) $reason = in_array($cat,['strike','cyl'],true) && !$owner ? 'сначала нужен замок' : ($pin ? 'проверьте выбранный артикул' : ($needsSize ? 'укажите размер или артикул' : 'нет подходящего артикула'));
             elseif (!$row) $reason = 'выберите артикул из списка';
             elseif (!$verified) $reason = $sku($row) === '' ? 'нет артикула' : 'цена предварительная';
             else {
@@ -4139,7 +4164,7 @@ final class Engine
             $q=$cat==='hinge'?$this->hingeQty($k,$sel,$sash,$glassId):max(1,min(20,(int)($sel['qty']??1)));
             $groupHinge=$cat==='hinge'&&(($k['shape']??'')==='hinge_g'||preg_match('/петлев[а-яё]* групп/u',self::doorText($k)));
             $unit=$groupHinge?'компл':'шт';
-            $black = $pull && in_array($cat, ['handle','lock','strike'], true) && ($this->c['hw_color'] ?? '') === 'black';
+            $black = $pull && in_array($cat, ['handle','lock','strike','cyl'], true) && ($this->c['hw_color'] ?? '') === 'black';
             $field = $black && (float)($k['price_black'] ?? 0) > 0 ? 'price_black' : 'price';
             $key='hwk_'.$k['id'].($black?'_b':'');
             $name=trim(($k['brand']??'').' '.$k['name']);
@@ -4707,7 +4732,7 @@ final class Engine
         }
         $items = $this->catalog->hwItems((int)$hw['id']);
         $override=$this->pvcDoorParts($node,$sash,$n,$glassId,$hw,$pull);
-        if ($pull) $override += ['handle'=>true, 'drive'=>true, 'strike'=>true];
+        if ($pull) $override += ['handle'=>true, 'drive'=>true, 'strike'=>true, 'cylinder'=>true];
         $pair = $this->passive ? null : self::doorPair($node,$sash);
         if ($pair) {
             $override += ['handle'=>true,'drive'=>true,'strike'=>true];
@@ -5910,14 +5935,7 @@ final class Engine
         if (!$kind) $kind = $pull ? 'roller' : ($alu || $lock ? 'latch' : 'multi');
         preg_match('/(?:межосев[а-я]*\s*[:=]?\s*|\d{2}\s*\/\s*)(72|85|90|92|95)\b/u', $text, $axis);
         $pz = (int)($axis[1] ?? $params['pz'] ?? 92);
-        $ct = self::doorText($cyl ?? []);
-        $type = match (true) {
-            str_contains($ct,'односторон') || str_contains($ct,'полуцилиндр') => 'half',
-            preg_match('/барашек.*барашек/u',$ct) === 1 => 'tt',
-            str_contains($ct,'бараш') || str_contains($ct,'вертуш') => 'kt',
-            preg_match('/ключ.*ключ/u',$ct) === 1 => 'kk',
-            default => (string)($params['cyl'] ?? 'kk')
-        };
+        $type = self::cylinderKind($cyl??[]) ?: (string)($params['cyl'] ?? 'kk');
         $s['doorFit'] = [
             'grip' => $hasGrip, 'lockKind' => $hasLock ? $kind : 'none',
             'strike' => !$passive && ($strike || ($hasLock && !$manualLock && (!$alu || $bundle))),
@@ -5929,7 +5947,9 @@ final class Engine
         if (!$passive && ($pair=$cell['door_pick'] ?? self::doorPair($node,$s))) {
             $s['doorFit']['grip']=true;
             $s['doorFit']['lockKind']=$pair['kind'];
-            $s['doorFit']['strike']=true;
+            $s['doorFit']['strike']=empty($pair['missing']['strike']);
+            if (isset($pair['missing']['cyl'])) $s['doorFit']['cylinder']='none';
+            if (isset($pair['missing']['lock'])) $s['doorFit']['lockKind']='none';
             if (!empty($s['handle'])) {
                 unset($s['handle']['pull'],$s['handle']['arc']);
                 if ($pair['kind']==='roller') {

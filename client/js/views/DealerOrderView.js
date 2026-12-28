@@ -316,8 +316,9 @@ export default {
         apply(await api.updateDealerOrder(o.value.id, data));
         flash('Сохранено');
       } catch (e) {
-        error.value = msg(e);
-        load(); // в полях — как на сервере
+        const m = msg(e);
+        await load(); // в полях — как на сервере
+        error.value = m;
       } finally {
         busy.value = false;
       }

@@ -19,7 +19,8 @@ use App\Request;
 final class BaseExchangeController
 {
     private const FORMAT = 'proplex-windows-base';
-    private const PRICE_FIELDS = ['price', 'lam_price', 'price_turn', 'price_tilt_turn', 'price_tilt', 'price_handle', 'price_mid_lock', 'price_lock', 'price_cylinder', 'price_hinge', 'price_closer', 'currency'];
+    private const PRICE_FIELDS = ['price', 'lam_price', 'price_turn', 'price_tilt_turn', 'price_tilt', 'price_handle', 'price_mid_lock', 'price_lock', 'price_cylinder', 'price_hinge', 'price_closer', 'currency',
+        'price_kg', 'price_kg_cur', 'dealer_price'];
     /** Поля, которые не переносятся: id и ссылки на чужие записи (переводятся отдельно). */
     private const SKIP = ['id', 'system_id', 'supplier_id', 'reinf_cat_id', 'reinf_id', 'fit_ids', 'brand_id', 'catalog_id', 'hardware_id', 'article_id', 'screw_id', 'created_at'];
 
@@ -52,8 +53,11 @@ final class BaseExchangeController
     public static function export(Request $r, array $p): never
     {
         $b = self::brand((int)$p['id']);
-        $prices = ($r->query['prices'] ?? '1') === '1';
+        // Закупочные цены — только тем, кому они открыты; остальным файл без цен
+        $prices = ($r->query['prices'] ?? '1') === '1' && \App\Auth::can('cost');
+        if ($b['kind'] === 'hardware' && !\App\Licence::allowsHwBrand($b['name'])) throw new HttpException('Бренд фурнитуры не входит в лицензию', 403);
         $out = self::data($b, $prices);
+        if ($b['kind'] === 'profile' && \App\Licence::restricted() && empty($out['systems'])) throw new HttpException('Профильная система не входит в лицензию', 403);
         $name = preg_replace('/[^\p{L}\p{N}_-]+/u', '-', $b['name']) . '-' . date('Y-m-d') . ($prices ? '' : '-bez-cen') . '.pwbase.json';
         header('Content-Type: application/json; charset=utf-8');
         header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($name));
@@ -70,7 +74,7 @@ final class BaseExchangeController
         if ($b['kind'] === 'profile') {
             $systems = $pdo->prepare('SELECT * FROM ' . self::t('systems') . ' WHERE brand_id = ? ORDER BY sort, id');
             $systems->execute([$b['id']]);
-            foreach ($systems->fetchAll() as $s) {
+            foreach (\App\Licence::filterSystems($systems->fetchAll()) as $s) {
                 $sid = (int)$s['id'];
                 $arts = $pdo->query('SELECT * FROM ' . self::t('articles') . " WHERE system_id = $sid ORDER BY id")->fetchAll();
                 $skuById = array_column($arts, 'sku', 'id');
@@ -324,12 +328,19 @@ final class BaseExchangeController
             $rep['sets'][] = ['name' => $set['name'], 'new' => !$hid, 'items' => count((array)$H['items'])];
             $hid = self::upsert('hardware', $hid ?: null, $keep($set) + ['brand_id' => $bid ?: null], $apply);
             // Состав набора заменяется целиком; деталь — ссылкой на товар каталога (по артикулу)
+            // «Без цен»: у деталей не из каталога цена своя — запомнить её по артикулу и названию, иначе стала бы 0
+            $own = [];
+            if ($apply && $hid && $keep(['price' => 1]) === []) {
+                $q = $pdo->prepare('SELECT * FROM ' . self::t('hw_items') . ' WHERE hardware_id = ? AND article_id IS NULL');
+                $q->execute([$hid]);
+                foreach ($q->fetchAll() as $x) $own[$x['sku'] . '|' . $x['name']] = array_intersect_key($x, array_flip(self::PRICE_FIELDS));
+            }
             if ($apply) $pdo->prepare('DELETE FROM ' . self::t('hw_items') . ' WHERE hardware_id = ?')->execute([$hid]);
             foreach ((array)$H['items'] as $it) {
                 $ref = $it['ref'] ?? null;
                 unset($it['ref']);
                 if ($ref) $it['article_id'] = $artId[$ref['catalog'] . '|' . $ref['sku']] ?? null;
-                self::upsert('hw_items', null, $keep($it) + ['hardware_id' => $hid], $apply);
+                self::upsert('hw_items', null, $keep($it) + ($own[($it['sku'] ?? '') . '|' . ($it['name'] ?? '')] ?? []) + ['hardware_id' => $hid], $apply);
             }
             // Параметры комплектации (конфигуратор) — тоже целиком, если есть в файле
             if (isset($H['params'])) {

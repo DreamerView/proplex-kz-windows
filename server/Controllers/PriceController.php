@@ -151,7 +151,7 @@ final class PriceController
         $count = array_flip(self::COUNT);
         $upd = $pdo->prepare('UPDATE ' . self::t('articles') . ' SET price = ?, currency = ?, supplier_id = ?, ext_code = ?, count_mode = ? WHERE id = ?');
         $done = 0;
-        $skipped = [];
+        $skipped = $log = [];
         $pdo->beginTransaction();
         try {
             foreach (array_slice($rows, $start) as $k => $row) {
@@ -162,8 +162,10 @@ final class PriceController
                 $cur = $pdo->prepare('SELECT * FROM ' . self::t('articles') . ' WHERE id = ?');
                 $cur->execute([$id]);
                 $a = $cur->fetch();
-                $priceTxt = str_replace([' ', "\u{00A0}", ','], ['', '', '.'], $get('Цена'));
-                $price = $priceTxt === '' ? (float)$a['price'] : max(0, (float)$priceTxt);
+                // Не число («договорная») — цена остаётся прежней, а не 0
+                $priceTxt = $get('Цена');
+                $price = $priceTxt === '' ? (float)$a['price'] : self::num($priceTxt);
+                if ($price === null || $price < 0) { $skipped[] = "ID $id: цена «{$priceTxt}» не число — оставлена прежняя"; $price = (float)$a['price']; }
                 $curTxt = mb_strtolower($get('Валюта'));
                 $currency = in_array($curTxt, ['₽', 'rub', 'руб', 'руб.', 'р'], true) ? 'RUB' : (in_array($curTxt, ['₸', 'kzt', 'тг', 'тенге'], true) ? 'KZT' : ($a['currency'] ?? 'KZT'));
                 $supName = mb_strtolower($get('Поставщик'));
@@ -173,12 +175,17 @@ final class PriceController
                 $cm = $count[mb_strtolower($get('Учёт'))] ?? ($a['count_mode'] ?? 'item');
                 $upd->execute([$price, $currency, $supId, $ext, $cm, $id]);
                 $done++;
+                $ch = (abs((float)$a['price'] - $price) >= 0.005 ? ['price' => [(float)$a['price'], $price]] : [])
+                    + (($a['currency'] ?? 'KZT') !== $currency ? ['currency' => [$a['currency'] ?? 'KZT', $currency]] : []);
+                if ($ch) $log[$id] = $ch;
             }
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();
             throw $e;
         }
+        // Прежние цены — в журнал: загрузку можно отменить, как у прайса поставщика
+        if ($log) \App\Audit::log('articles', null, 'import', 'Прайс из Excel: обновлено цен — ' . count($log), ['articles' => $log]);
         return ['data' => ['updated' => $done, 'notes' => array_slice($skipped, 0, 30)]];
     }
 

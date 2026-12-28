@@ -307,7 +307,7 @@ final class Licence
             if (in_array($r->path, ['/system/update','/system/update/rollback','/system/restore','/system/migrate'], true))
                 throw new HttpException('Обновления и восстановление доступны только поставщику программы', 403);
             if (self::restricted()) {
-                if (preg_match('~^/(?:bases|systems)/(\d+)(?:/|$)~', $r->path, $m)) {
+                if (preg_match('~^/systems/(\d+)(?:/|$)~', $r->path, $m)) {
                     $q = Database::pdo()->prepare('SELECT code FROM '.Database::table('systems').' WHERE id = ?');
                     $q->execute([(int)$m[1]]);
                     if (!self::allowsSystem($q->fetch() ?: [])) throw new HttpException('Профильная система не входит в лицензию',403);

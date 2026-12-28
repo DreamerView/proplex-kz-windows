@@ -242,13 +242,15 @@ final class ProductionController
                 if ($changeCut && (!empty($prev['manual'])||!empty($prev['cut_posted']))) throw new HttpException('Карта сохранена. Параметры резки заблокированы.',409);
                 if ($manual) {
                     $id=(int)$job['id'];
-                    if ($row['status']!=='new'||isset($prev['cut_posted'])||isset(json_decode((string)$row['steps'],true)['cut']))
+                    $request=$in['manual_plan'];
+                    // Устаревшую карту можно сбросить и у задания в работе: по ней всё равно уже не режут
+                    $stale=isset($request['reset'])&&!isset($prev['cut_posted'])&&!empty(self::sheetsData($row)['cutting']['manual_stale']);
+                    if (!$stale&&($row['status']!=='new'||isset($prev['cut_posted'])||isset(json_decode((string)$row['steps'],true)['cut'])))
                         throw new HttpException('Раскрой уже принят или задание в работе',409);
-                    foreach (['job_progress','shop_done','shop_sessions','stock_moves'] as $table) {
+                    if (!$stale) foreach (['job_progress','shop_done','shop_sessions','stock_moves'] as $table) {
                         if ($pdo->query('SELECT 1 FROM '.self::t($table).' WHERE job_id='.$id.' LIMIT 1 FOR UPDATE')->fetchColumn())
                             throw new HttpException('По заданию уже есть операции',409);
                     }
-                    $request=$in['manual_plan'];
                     if (isset($request['reset'])) {
                         if (!isset($prev['manual'])||$request['reset']!==hash('sha256',json_encode($prev['manual']))) throw new HttpException('Карта изменилась',409);
                         unset($stored['manual']);
@@ -259,7 +261,7 @@ final class ProductionController
                             throw new HttpException('Проверьте задание и актуальность карты',409);
                         $stored['manual']=['base'=>$plan['base'],'moves'=>array_merge($prev['manual']['moves']??[],$request['moves'])];
                         $row['cut_opt']=json_encode($stored,JSON_THROW_ON_ERROR);
-                        self::sheetsData($row);
+                        self::sheetsData($row,true,true);
                     }
                 }
                 $d['cut_opt'] = $stored ? json_encode($stored) : null;
@@ -332,6 +334,29 @@ final class ProductionController
         $stages = array_values(array_intersect($stages, $codes));
         $valid = array_column(self::units($job['id']), 'mark');
         $pdo = Database::pdo();
+        // Два планшета отмечают последние изделия одновременно: счёт — по очереди, иначе задание осталось бы «В работе»
+        $own = !$pdo->inTransaction();
+        if ($own) $pdo->beginTransaction();
+        try {
+            $q = $pdo->prepare('SELECT status FROM ' . self::t('jobs') . ' WHERE id = ? FOR UPDATE');
+            $q->execute([$job['id']]);
+            $was = (string)$q->fetchColumn();
+            $status = self::writeMarks($job, $marks, $stages, $on, $valid, $codes);
+            if ($own) $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($own && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        if ($status === 'done' && $was !== 'done') {
+            $oids = $pdo->query('SELECT order_id FROM ' . self::t('job_orders') . ' WHERE job_id = ' . (int)$job['id'])->fetchAll(\PDO::FETCH_COLUMN);
+            \App\Orders::onProduction($oids, true);
+        }
+    }
+
+    /** Записать отметки и статус задания по факту выполнения. → статус. */
+    private static function writeMarks(array $job, array $marks, array $stages, bool $on, array $valid, array $codes): string
+    {
+        $pdo = Database::pdo();
         $add = $pdo->prepare('INSERT IGNORE INTO ' . self::t('job_progress') . ' (job_id, mark, stage) VALUES (?, ?, ?)');
         $del = $pdo->prepare('DELETE FROM ' . self::t('job_progress') . ' WHERE job_id = ? AND mark = ? AND stage = ?');
         foreach ($marks as $m) {
@@ -347,10 +372,7 @@ final class ProductionController
         $total = count($valid) * count($codes);
         $status = $done === 0 ? 'new' : ($done >= $total ? 'done' : 'in_work');
         $pdo->prepare('UPDATE ' . self::t('jobs') . ' SET status = ? WHERE id = ?')->execute([$status, $job['id']]);
-        if ($status === 'done' && $job['status'] !== 'done') {
-            $oids = $pdo->query('SELECT order_id FROM ' . self::t('job_orders') . ' WHERE job_id = ' . (int)$job['id'])->fetchAll(\PDO::FETCH_COLUMN);
-            \App\Orders::onProduction($oids, true);
-        }
+        return $status;
     }
 
     public static function find(int $id): array
@@ -446,10 +468,11 @@ final class ProductionController
     }
 
     /** Документы для участков: изделия, стёкла, комплектация, сетки и (если нужен) групповой раскрой профиля. */
-    public static function sheetsData(array $job, bool $cutting = true): array
+    public static function sheetsData(array $job, bool $cutting = true, bool $strict = false): array
     {
         $pdo = Database::pdo();
         $orderIds = $pdo->query('SELECT order_id FROM ' . self::t('job_orders') . ' WHERE job_id = ' . $job['id'])->fetchAll(\PDO::FETCH_COLUMN);
+        if (!$orderIds) throw new HttpException('В задании не осталось заказов. Добавьте заказ или удалите задание.', 422);
         $catalog = new Catalog();
         // Роль артикула: армирование отдельно от профиля (участки «Раскрой профиля» и «Армирование» на планшете)
         $roles = $pdo->query('SELECT id, role FROM ' . self::t('articles'))->fetchAll(\PDO::FETCH_KEY_PAIR);
@@ -571,7 +594,9 @@ final class ProductionController
             CuttingController::jobOptions($set, $job['cut_opt'] ?? null), $results) : null;
         if ($cutting) {
             $own=json_decode((string)($job['cut_opt']??''),true);
-            $cutting=ManualPlan::apply($cutting,$own['manual']??null);
+            // $strict — при сохранении карты: неверный перенос — отказ
+            $cutting=$strict?ManualPlan::apply($cutting,$own['manual']??null):ManualPlan::read($cutting,$own['manual']??null);
+            if (!empty($cutting['manual_stale'])) $errors[]=end($cutting['errors']);
             $cutting['posted']=isset($own['cut_posted']);
             $cutting['defaults']=CuttingController::defaults($set);
         }

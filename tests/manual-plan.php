@@ -22,4 +22,13 @@ foreach(['revision','pair','length','index','sizes'] as $test){
  $m['base']=$test==='revision'?'old':ManualPlan::apply($q,null)['base'];
  try{ManualPlan::apply($q,$m);throw new Exception($test);}catch(App\HttpException $e){}
 }
+// Название артикула и номер заказа карту не меняют; карта прежнего формата действует; чужая карта не закрывает задание
+$q=$p;$q['articles'][0]['name']='new';$q['articles'][0]['bars'][0]['pieces'][0]['mark']='N0';
+if(!ManualPlan::apply($q,$save)['saved_manual'])throw new Exception('rename');
+$old=hash('sha256',json_encode([$p['order_ids'],$p['options'],$p['articles']]));
+if(!ManualPlan::apply($p,['base'=>$old]+$save)['saved_manual'])throw new Exception('old base');
+$q=$p;$q['articles'][0]['kerf']=5;
+$r=ManualPlan::read($q,$save);
+if(empty($r['manual_stale'])||$r['saved_manual']||count($r['errors'])!==1||$r['articles']!==$q['articles'])throw new Exception('stale');
+if(isset(ManualPlan::read($p,$save)['manual_stale']))throw new Exception('fresh');
 echo "Server replay and guarded moves OK\n";

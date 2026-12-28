@@ -15,4 +15,8 @@ $r['geometry']['cells'][1]['hw_articles'][0]['bundle']=true;
 $r['bom'][]=array_replace($b,['unit'=>'компл']);
 $report=HardwareAudit::inspect($r);
 if ($report['stop']||count($report['rows'])!==2||count($report['review'])!==2) throw new \Exception('unit/kit');
+$x=['name'=>'Ножницы','unit'=>'шт','qty'=>1]; $y=['name'=>'Ручка (цвет: Белая)','unit'=>'шт','qty'=>1];
+$r=['geometry'=>['cells'=>[['sash'=>['n'=>1],'hw_kit'=>['items'=>[$x,$y]]]]],
+ 'bom'=>[['group'=>'Фурнитура','name'=>'Ножницы (Эконом)','qty'=>1],['group'=>'Фурнитура','name'=>'Ручка (Эконом) (цвет: Белая)','qty'=>1],['group'=>'Фурнитура','name'=>'Доводчик','qty'=>1]]];
+if (HardwareAudit::inspect($r)['review']!==['Створка №1 · нет артикула · Ножницы, Ручка (цвет: Белая)','Фурнитура без артикула · Доводчик']) throw new \Exception('no sku');
 echo "Hardware, paired handles, separate units, overloading and kits OK\n";

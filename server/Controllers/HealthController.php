@@ -39,7 +39,8 @@ final class HealthController
             // Включена ли защита паролем (APP_PASSWORD) — интерфейс предупредит, если сайт открыт без неё
             'protected' => (string)Env::get('APP_PASSWORD', '') !== '',
             // Какой коммит GitHub поставило автообновление (null — ещё не ставило) и была ли ошибка в последний раз
-            'version' => !empty($upd['sha']) ? substr((string)$upd['sha'], 0, 7) : null,
+            // Коммит — только владельцу программы (вошёл в панель): фирмам и посторонним он не показывается
+            'version' => $db === 'ok' && !empty($upd['sha']) && \App\Control::owner() ? substr((string)$upd['sha'], 0, 7) : null,
             // Номер версии, её дата (version.json) и номер сборки (README «Версия N»)
             'release' => $ver['label'], 'released' => $ver['date'], 'build' => $ver['version'],
             'update_error' => !empty($upd['error']),

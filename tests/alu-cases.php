@@ -15,7 +15,7 @@ foreach(['Doro','Gold45','GF50','AL-HAUSE-aluminium'] as $f){
 }
 foreach(json_decode(stream_get_contents(STDIN),true) as $n=>$test){
  [$code,$mm,$c]=$test;[$j,$id,$f]=$brand[$code];
- foreach($j['systems'] as &$s){$s['system']['active']=1;$s['system']['brand']=$f==='AL-HAUSE-aluminium'?'AL HAUSE':'Dora';}unset($s);
+ foreach($j['systems'] as &$s){$s['system']['active']=1;$s['system']['brand']=$f==='AL-HAUSE-aluminium'?'AL HAUSE':'Dora';foreach($s['articles']??[] as $k=>$x)$s['articles'][$k]['active']=1;}unset($s);
 
  $cat=new AuditCatalog($id,false);
  $cat->rules=array_filter($cat->rules,fn($r)=>!empty($r['active']));

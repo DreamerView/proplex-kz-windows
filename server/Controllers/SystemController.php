@@ -299,8 +299,8 @@ final class SystemController
         try {
             $res = \App\Updater::apply($o['sha']);
         } catch (\RuntimeException $e) {
-            Audit::log('system', null, 'update', "Обновление до $name (разрешено поставщиком программы): " . $e->getMessage());
-            throw new HttpException($e->getMessage(), 422);
+            Audit::log('system', null, 'update', "Обновление до $name (разрешено поставщиком программы): " . \App\Updater::plain($e->getMessage()));
+            throw new HttpException(\App\Updater::plain($e->getMessage()), 422);
         }
         if ($res['updated']) Audit::log('system', null, 'update', $res['message'] . ' Версию разрешил поставщик программы, установил ' . (Auth::user()['name'] ?? 'администратор'));
         try { \App\Control::ping(); } catch (\Throwable) { }
@@ -311,10 +311,13 @@ final class SystemController
     public static function updateCheck(): array
     {
         try {
-            return \App\Updater::check();
+            $d = \App\Updater::check();
         } catch (\RuntimeException $e) {
-            throw new HttpException($e->getMessage(), 422);
+            throw new HttpException(\App\Updater::plain($e->getMessage()), 422);
         }
+        // Ветка и коммит — только владельцу программы
+        if (!\App\Control::owner()) unset($d['branch'], $d['installed']['sha'], $d['available']['sha']);
+        return $d;
     }
 
     /** Откатить последнее обновление: файлы — из снимка, база — из копии перед обновлением. */
@@ -365,9 +368,15 @@ final class SystemController
     {
         $name = (string)($r->query['name'] ?? '');
         $tmp = $name === '' ? \App\Installer::upload() : null;
+        // Пока таблицы заменяются, программа для остальных закрыта (503, как при обновлении): иначе записанное в эти
+        // секунды пропало бы, а чужой запрос мог принять полупустую базу за новую
+        $flag = BASE_PATH . '/storage/.updating';
+        if ((int)@filemtime($flag) > time() - 120) throw new HttpException('Идёт обновление программы, повторите через минуту', 503);
         try {
+            @touch($flag);
             $rep = Backup::restore($tmp ?? Backup::path($name), false); // справочник для новой фирмы сюда не загружать — стёр бы заказы
         } finally {
+            @unlink($flag);
             if ($tmp) @unlink($tmp);
         }
         Audit::log('system', null, 'restore', 'Загружена база ' . ($name !== '' ? "из копии $name" : 'из файла') . ($rep['created'] ? ' (выгрузка от ' . $rep['created'] . ')' : '')

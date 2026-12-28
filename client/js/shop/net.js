@@ -132,6 +132,13 @@ export function act(body, at = Date.now() + net.offset) {
   return item;
 }
 
+/** Убрать отправленное действие из очереди. Уже убрано — чужие отметки не трогаем (splice(-1) снял бы последнюю). */
+function unqueue(it) {
+  const i = net.queue.indexOf(it);
+  if (i >= 0) net.queue.splice(i, 1);
+  saveQueue();
+}
+
 /** Отправить очередь вошедшего сотрудника по порядку; при обрыве — повтор позже (2, 4, 8… до 30 с). */
 export async function flush() {
   if (net.sending || !net.user) return;
@@ -142,14 +149,13 @@ export async function flush() {
       if (!it) break;
       try {
         const r = await post('/shop/act', it.body, { timeout: 12000 });
-        net.queue.splice(net.queue.indexOf(it), 1);
-        saveQueue();
-        done.forEach((fn) => fn(r, it));
+        unqueue(it);
+        // Сбой на экране после отправки — не ошибка отправки
+        done.forEach((fn) => { try { fn(r, it); } catch (e) { console.error(e); } });
       } catch (e) {
         if (e.status === 0 || e.status >= 500 || e.status === 429 || e.status === 408) { it.tries++; it.err = e.status; saveQueue(); retryLater(it.tries); break; }
         if (e.status === 401) break; // войдёт заново — отправим
-        net.queue.splice(net.queue.indexOf(it), 1);
-        saveQueue();
+        unqueue(it);
         failed.forEach((fn) => fn(e, it));
       }
     }

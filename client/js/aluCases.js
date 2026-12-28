@@ -31,7 +31,7 @@ export function prepareCase(catalog,t){
 
 export function reviewCase(t,r){
   const bom=r.bom||[],cuts=r.cuts||[];
-  const notes=new Set([...(r.warnings||[]),...(r.issues||[]).map(x=>x.text).filter(Boolean)]);
+  const notes=new Set([...(r.warnings||[]),...(r.issues||[]).filter(x=>!x.soft).map(x=>x.text).filter(Boolean)]);
   if(!bom.length||!cuts.length||!(r.totals?.cost_total>0))notes.add('Проверьте спецификацию, раскрой и себестоимость.');
   const count=sku=>bom.reduce((n,b)=>n+(b.sku===sku?Number(b.net):0),0);
   const expect=(sku,n)=>{if(count(sku)!==n)notes.add(sku+' · нужно '+n+' шт., учтено '+count(sku)+' шт. Проверьте правила узла.');};

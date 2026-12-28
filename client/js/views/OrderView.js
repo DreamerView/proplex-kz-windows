@@ -538,9 +538,11 @@ export default {
       if (!error.value) { Object.assign(pay, { amount: null, note: '' }); payOpen.value = false; }
     }
     const removePayment = (p) => confirm(`Удалить оплату ${money(p.amount)}?`) && run(() => api.deletePayment(p.id));
+    let itemCopying = false;
     async function duplicate(it) {
-      try { await api.duplicateCalculation(it.id); } catch (e) { error.value = e.message; return; }
-      load();
+      if (itemCopying) return; // двойное нажатие — одна копия
+      itemCopying = true;
+      try { await api.duplicateCalculation(it.id); await load(); } catch (e) { error.value = e.message; } finally { itemCopying = false; }
     }
     async function removeItem(it) {
       if (!confirm(`Удалить изделие «${it.name}»?`)) return;

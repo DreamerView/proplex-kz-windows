@@ -706,7 +706,7 @@ export default {
     watch(step, () => nextTick(revealTab));
     /** Свои параметры раскроя задания (⚙ во вкладке «Раскрой профиля»): сохранить и обновить документы (этикетки, планшеты — по ним). */
     const planKey=ref(0);
-    async function refreshPlan(){apply(await api.job(id));await loadSheets();planKey.value++}
+    async function refreshPlan(){try{apply(await api.job(id));await loadSheets()}catch(e){error.value=e.message}planKey.value++}
     async function resetManual(){
       if(!confirm('Вернуть автоматическую карту для цеха?'))return;
       await patch({manual_plan:{reset:job.value.manual_rev}});

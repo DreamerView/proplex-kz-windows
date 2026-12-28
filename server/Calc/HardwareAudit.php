@@ -7,7 +7,7 @@ final class HardwareAudit
     /** One product, before the order multiplier. Never merge pieces with sets or metres. */
     public static function inspect(array $r): array
     {
-        $stop=$review=$rows=[];
+        $stop=$review=$rows=$noSku=[];
         $leaves=array_column($r['engineering']['leaves']??[],null,'n');
         $line=static function(array $a) use (&$rows): string {
             $sku=trim((string)($a['sku']??''));
@@ -27,7 +27,8 @@ final class HardwareAudit
                 $name="Створка №$n · ".($sku?:($a['name']??'фурнитура'));
                 if (!empty($a['bundle'])) $review[]=$name.' · комплект без разбивки, сверьте состав';
                 if (!empty($a['estimated'])) $review[]=$name.' · предварительная позиция';
-                if ($sku==='') { $review[]=$name.' · нет артикула'; continue; }
+                // Детали без артикула — одной строкой на створку, а не по строке на каждую деталь
+                if ($sku==='') { $noSku[$n][$a['name']??'фурнитура']=true; continue; }
                 $k=$line($a);
                 $rows[$k]['leaves'][$n]=$n;
                 $units=(float)($a['qty']??0)*(!empty($a['two'])?2:1);
@@ -46,9 +47,13 @@ final class HardwareAudit
                 }
             }
         }
+        foreach ($noSku as $n=>$names) $review[]="Створка №$n · нет артикула · ".implode(', ',array_keys($names));
+        $told=array_keys(array_merge([],...array_values($noSku)));
         foreach ($r['bom']??[] as $b) {
             if (!str_starts_with($b['group']??'','Фурнитура')||($b['qty']??0)<=0) continue;
             if (trim((string)($b['sku']??''))==='') {
+                // Та же деталь уже названа у створки (в спецификации к названию добавлен набор: «Ножницы (Эконом)»)
+                foreach ($told as $t) if (str_starts_with((string)($b['name']??''),preg_replace('/ \(цвет: .*$/u','',$t))) continue 2;
                 $review[]='Фурнитура без артикула · '.($b['name']??'уточните состав');
                 continue;
             }

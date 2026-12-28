@@ -108,6 +108,8 @@ final class Audit
                 $pdo->prepare("INSERT INTO $t (`" . implode('`,`', $cols) . '`) VALUES (' . implode(',', array_fill(0, count($cols), '?')) . ')')->execute(array_values($ch));
                 break;
             case 'create':
+                // Те же проверки, что при обычном удалении: то, что уже стоит в расчётах и наборах, отмена не удаляет
+                \App\Controllers\AdminController::assertUnused((string)$e['entity'], (int)$eid);
                 $pdo->prepare("DELETE FROM $t WHERE id = ?")->execute([$eid]);
                 break;
             case 'import':

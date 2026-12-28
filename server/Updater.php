@@ -95,8 +95,7 @@ final class Updater
             if (is_array($s['available'] ?? null)) unset($s['available']['sha']);
             foreach (['error', 'last'] as $k) {
                 $t = is_array($s[$k] ?? null) ? (string)($s[$k]['message'] ?? '') : (string)($s[$k] ?? '');
-                if (stripos($t, 'github') === false) continue;
-                $plain = 'Обновление не удалось: сервер обновлений не ответил или архив повреждён. Сообщите поставщику программы';
+                if (($plain = self::plain($t)) === $t) continue;
                 if (is_array($s[$k])) $s[$k]['message'] = $plain; else $s[$k] = $plain;
             }
         }
@@ -104,6 +103,13 @@ final class Updater
             'manual' => self::manual(), 'tech' => $tech, 'repo' => $tech ? self::repo() : null, 'branch' => $tech ? self::branch() : null,
             'link' => $tech && !empty($s['sha']) ? 'https://github.com/' . self::repo() . '/commit/' . $s['sha'] : null,
             'every_min' => intdiv(self::EVERY, 60)];
+    }
+
+    /** Текст ошибки для показа: хранилище, ветка и коммит — только владельцу программы. */
+    public static function plain(string $text): string
+    {
+        return Control::owner() || stripos($text, 'github') === false ? $text
+            : 'Обновление не удалось: сервер обновлений не ответил или архив повреждён. Сообщите поставщику программы';
     }
 
     /** После ответа на запрос: пора проверить — проверить и при необходимости обновиться. Ошибки не мешают работе. */
@@ -450,7 +456,7 @@ final class Updater
 
             self::step($s, $step = 'backup');
             $journal = self::journalSig();
-            $db = Backup::create('before_update_' . substr($sha, 0, 7));
+            $db = Backup::create('before_update_v' . (int)$from['version']);
             self::step($s, $step = 'snapshot');
             $snap = self::snapshot($s, $src, $files, $from, $to, $db);
             self::step($s, $step = 'files');

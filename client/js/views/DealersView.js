@@ -194,7 +194,10 @@ export default {
       cur.value = d;
       ed.value = toEd(d);
       orig = snap(ed.value);
-      try { cur.value = (await api.dealerCard(d.id)).data; } catch (e) { error.value = e.message; }
+      try {
+        const card = (await api.dealerCard(d.id)).data;
+        if (ed.value?.id === d.id) cur.value = card; // пока грузилось, могли открыть другого
+      } catch (e) { if (ed.value?.id === d.id) error.value = e.message; }
     }
     function startNew() {
       error.value = '';

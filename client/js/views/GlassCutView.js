@@ -303,7 +303,8 @@ export default {
     const groups = ref([]);
     const busy = ref(false);
     const stock=ref([]);
-    watch(stock,()=>{if(!busy.value){res.value=null;groups.value=[]}},{deep:true});
+    // Карта устарела — «Печать пакета» задания ждёт новую, а не печатает пакет без стекла
+    watch(stock,()=>{if(!busy.value){res.value=null;groups.value=[];emit('busy')}},{deep:true});
     const progress = ref('');
     const error = ref('');
     const canSheets = computed(() => can('cutting') || can('catalog'));

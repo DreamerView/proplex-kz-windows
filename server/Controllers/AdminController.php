@@ -415,6 +415,33 @@ final class AdminController
         return $after;
     }
 
+    /** Запись не стоит в сохранённых расчётах, правилах и наборах — иначе отказ 409 (удаление и отмена «Добавлено»). */
+    public static function assertUnused(string $table, int $id): void
+    {
+        // Нельзя удалить то, что использовано в сохранённых расчётах — только отключить
+        $refs = ['systems' => 'system_id', 'glass' => 'glass_id', 'hardware' => '(door_)?hardware_id', 'colors' => 'color_(in|out)_id'];
+        if (isset($refs[$table])) {
+            $n = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('calculations') . ' WHERE construction REGEXP ?');
+            $n->execute(['"' . $refs[$table] . '": ?' . $id . '[,}]']);
+            if ($n->fetchColumn() > 0) {
+                throw new HttpException('Запись используется в сохранённых расчётах — отключите её (переключатель «Вкл») вместо удаления', 409);
+            }
+        }
+        if ($table === 'articles') {
+            $used = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('kit_rules') . ' WHERE article_id = ?');
+            $used->execute([$id]);
+            if ($used->fetchColumn() > 0) {
+                throw new HttpException('Артикул используется в правилах комплектации — сначала удалите правило или отключите артикул', 409);
+            }
+        }
+        if ($table === 'hw_articles') {
+            $pdo = Database::pdo();
+            $u = $pdo->prepare('SELECT (SELECT COUNT(*) FROM ' . self::table('hw_items') . ' WHERE article_id = ?) + (SELECT COUNT(*) FROM ' . self::table('hw_option_items') . ' WHERE article_id = ?)');
+            $u->execute([$id, $id]);
+            if ($u->fetchColumn() > 0) throw new HttpException('Товар стоит в составе фурнитуры или опции — уберите его оттуда или выключите товар', 409);
+        }
+    }
+
     public static function destroy(Request $r, array $p): array
     {
         if ($p['table'] === 'settings') {
@@ -423,15 +450,7 @@ final class AdminController
         $id = (int)$p['id'];
         $gone = self::row($p['table'], $id)['data'];
         \App\Auth::need(...self::capsFor($p['table'], $gone['grp'] ?? null));
-        // Нельзя удалить то, что использовано в сохранённых расчётах — только отключить
-        $refs = ['systems' => 'system_id', 'glass' => 'glass_id', 'hardware' => '(door_)?hardware_id', 'colors' => 'color_(in|out)_id'];
-        if (isset($refs[$p['table']])) {
-            $n = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('calculations') . ' WHERE construction REGEXP ?');
-            $n->execute(['"' . $refs[$p['table']] . '": ?' . $id . '[,}]']);
-            if ($n->fetchColumn() > 0) {
-                throw new HttpException('Запись используется в сохранённых расчётах — отключите её (переключатель «Вкл») вместо удаления', 409);
-            }
-        }
+        self::assertUnused($p['table'], $id);
         if ($p['table'] === 'reinf_catalog') {
             // Артикулы систем, созданные по таблице, удаляются вместе со строкой — если ни один расчёт их не выбрал
             $pdo = Database::pdo();
@@ -443,19 +462,6 @@ final class AdminController
                 if ($u->fetchColumn() > 0) throw new HttpException('Эта толщина выбрана в сохранённых расчётах — выключите её вместо удаления', 409);
             }
             $pdo->prepare('DELETE FROM ' . Database::table('articles') . ' WHERE reinf_cat_id = ?')->execute([$id]);
-        }
-        if ($p['table'] === 'articles') {
-            $used = Database::pdo()->prepare('SELECT COUNT(*) FROM ' . Database::table('kit_rules') . ' WHERE article_id = ?');
-            $used->execute([$id]);
-            if ($used->fetchColumn() > 0) {
-                throw new HttpException('Артикул используется в правилах комплектации — сначала удалите правило или отключите артикул', 409);
-            }
-        }
-        if ($p['table'] === 'hw_articles') {
-            $pdo = Database::pdo();
-            $u = $pdo->prepare('SELECT (SELECT COUNT(*) FROM ' . self::table('hw_items') . ' WHERE article_id = ?) + (SELECT COUNT(*) FROM ' . self::table('hw_option_items') . ' WHERE article_id = ?)');
-            $u->execute([$id, $id]);
-            if ($u->fetchColumn() > 0) throw new HttpException('Товар стоит в составе фурнитуры или опции — уберите его оттуда или выключите товар', 409);
         }
         if ($p['table'] === 'hw_catalogs') {
             $pdo = Database::pdo();

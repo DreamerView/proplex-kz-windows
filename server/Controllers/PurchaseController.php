@@ -166,6 +166,7 @@ final class PurchaseController
 
     private static function build(array $orderIds): array
     {
+        if (!$orderIds) throw new HttpException('Нет заказов для закупки', 422);
         $pdo = Database::pdo();
         $in = implode(',', $orderIds);
         $orders = $pdo->query('SELECT id, number FROM ' . Database::table('orders') . " WHERE id IN ($in) ORDER BY id")->fetchAll(\PDO::FETCH_KEY_PAIR);

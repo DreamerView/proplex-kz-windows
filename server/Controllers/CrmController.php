@@ -686,6 +686,7 @@ final class CrmController
             $d['change_fee'] = null;
         }
         if ($d) {
+            if (isset($d['status'])) \App\Orders::assertFreezable($id, (string)$before['status'], (string)$d['status']);
             \App\Orders::writeFields($id, $d, $toWork);
             if (isset($d['status'])) \App\Orders::onStatus($id, (string)$before['status'], (string)$d['status']);
             $other = array_diff(array_keys($d), ['status']);

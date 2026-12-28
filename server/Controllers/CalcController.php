@@ -169,19 +169,18 @@ final class CalcController
         if ($old && $old['order_id']) \App\Orders::assertUnlocked((int)$old['order_id']); // откуда (куда — в payload)
         [$d, $result] = self::payload($in, $old, $check);
         if ($old) {
+            // Перенос в другой заказ: место — в конце его списка (иначе два изделия «B/1» на одной отметке цеха),
+            // спецификация прежнего заказа не переносится — зафиксируется по новому (afterSave)
+            if ((int)$old['order_id'] !== (int)$d['order_id']) {
+                $d['position'] = $d['order_id'] ? self::nextPosition((int)$d['order_id']) : (int)$old['position'];
+                $d['frozen'] = $d['frozen_at'] = null;
+            }
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             Database::pdo()->prepare('UPDATE ' . Database::table('calculations') . " SET $set WHERE id = ?")->execute([...array_values($d), $id]);
             self::afterSave($id, $d, 'update', $old, $result);
             return ['id' => $id, 'order_id' => $d['order_id'], 'revision' => self::revision(self::find($id))];
         }
-        if ($d['order_id']) {
-            $lock = Database::pdo()->prepare('SELECT id FROM ' . Database::table('orders') . ' WHERE id = ? FOR UPDATE');
-            $lock->execute([$d['order_id']]);
-            if (!$lock->fetchColumn()) throw new HttpException('Заказ не найден', 404);
-            $s = Database::pdo()->prepare('SELECT COALESCE(MAX(position), 0) + 1 FROM ' . Database::table('calculations') . ' WHERE order_id = ? FOR UPDATE');
-            $s->execute([$d['order_id']]);
-            $d['position'] = (int)$s->fetchColumn();
-        }
+        if ($d['order_id']) $d['position'] = self::nextPosition((int)$d['order_id']);
         $d['created_by'] = \App\Auth::id();
         $cols = array_keys($d);
         Database::pdo()->prepare('INSERT INTO ' . Database::table('calculations') . ' (`' . implode('`,`', $cols) . '`) VALUES ('
@@ -189,6 +188,17 @@ final class CalcController
         $newId = (int)Database::pdo()->lastInsertId();
         self::afterSave($newId, $d, 'create', null, $result);
         return ['id' => $newId, 'order_id' => $d['order_id'], 'revision' => self::revision(self::find($newId))];
+    }
+
+    /** Следующий номер позиции заказа — под замком строки заказа. */
+    private static function nextPosition(int $orderId): int
+    {
+        $lock = Database::pdo()->prepare('SELECT id FROM ' . Database::table('orders') . ' WHERE id = ? FOR UPDATE');
+        $lock->execute([$orderId]);
+        if (!$lock->fetchColumn()) throw new HttpException('Заказ не найден', 404);
+        $s = Database::pdo()->prepare('SELECT COALESCE(MAX(position), 0) + 1 FROM ' . Database::table('calculations') . ' WHERE order_id = ? FOR UPDATE');
+        $s->execute([$orderId]);
+        return (int)$s->fetchColumn();
     }
 
     public static function destroy(Request $r, array $p): array

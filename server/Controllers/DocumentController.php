@@ -52,7 +52,7 @@ final class DocumentController
         return ['deleted' => $doc['id']];
     }
 
-    public static function store(Request $r, array $p): array
+    private static function issue(Request $r, array $p): array
     {
         $in = $r->json();
         $type = (string)($in['type'] ?? '');
@@ -188,6 +188,30 @@ final class DocumentController
         }
         http_response_code(201);
         return ['data' => ['id' => $id, 'number' => $number] + ($type === 'invoice' ? ['mode' => $mode, 'reused' => false] : [])];
+    }
+
+    /**
+     * Выдать документ: номер и запись — под одним замком (два документа одновременно не получат один номер) и одной
+     * операцией с фиксацией заказа: не удалось зафиксировать — документа тоже нет, повтор не создаст второй.
+     */
+    public static function store(Request $r, array $p): array
+    {
+        $pdo = Database::pdo();
+        $lock = 'doc_seq_' . md5((string)$pdo->query('SELECT DATABASE()')->fetchColumn() . self::t('documents'));
+        $get = $pdo->prepare('SELECT GET_LOCK(?, 8)');
+        $get->execute([$lock]);
+        if ((int)$get->fetchColumn() !== 1) throw new HttpException('Сейчас выдаётся другой документ. Повторите через несколько секунд.', 409);
+        try {
+            $pdo->beginTransaction();
+            $out = self::issue($r, $p);
+            $pdo->commit();
+            return $out;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        } finally {
+            $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+        }
     }
 
     /** Сквозной номер документа вида за год: 1, 2, 3… */

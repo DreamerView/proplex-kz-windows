@@ -440,7 +440,7 @@ export default {
       try { this.d = await api.shopWorker(w.id, { reset_pin: true }); } catch (e) { this.error = e.message; }
     },
     async saveTerminal(t, data) {
-      try { this.d = await api.shopUpdateTerminal(t.id, data); } catch (e) { this.error = e.message; await this.load(); }
+      try { this.d = await api.shopUpdateTerminal(t.id, data); } catch (e) { await this.load(); this.error = e.message; }
     },
     async dropTerminal(t) {
       if (!confirm(`Отключить планшет «${t.name}»? Вход по PIN на нём перестанет работать (подключить можно заново).`)) return;

@@ -2546,7 +2546,7 @@ export default {
                 </div>
                 <small>По карте сборки. Крестовины считаются по пересечениям отдельно.</small>
               </details>
-              <small><i :style="{display:'inline-block',width:'24px',height:'9px',background:barCurrent.hex,border:'1px solid #a6b6c5'}"></i> {{barCurrent.name}} · {{+barCurrent.price_m?money(barCurrent.price_m)+'/м':'нет цены'}}</small>
+              <small><i :style="{display:'inline-block',width:'24px',height:'9px',background:barCurrent.hex,border:'1px solid #a6b6c5'}"></i> {{barCurrent.name}}{{barCurrent.price_m==null?'':+barCurrent.price_m?' · '+money(barCurrent.price_m)+'/м':' · нет цены'}}</small>
               <div class="bars-dlg__pat" role="radiogroup" aria-label="Узор">
                 <button v-for="pt in BAR_PATTERNS" :key="pt.k" type="button" class="btn btn--ghost" :class="{ 'is-active': barsDlg.pat === pt.k }" role="radio" :aria-checked="barsDlg.pat === pt.k" @click="setBarPat(pt.k)">
                   <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" fill="#dcebf5" stroke="#5b7d96"/><path :d="pt.d" :stroke="barCurrent.hex||'#b8902f'" stroke-width="3" fill="none"/></svg>{{ pt.t }}</button>
@@ -2651,7 +2651,7 @@ export default {
           <template v-if="!dealer">
             <h4>Фурнитура · по открыванию, размерам и массе</h4>
             <template v-if="smartSets.length">
-              Створка №{{selCell.sash.n}} · {{selNode.sash}}
+              Створка №{{selCell.sash.n}} · {{SASH_TYPES[selNode.sash]||'створка'}}
               <label v-if="selCell.hw_kit?.grip">Смещение от центра, мм <input type="number" step="0.5" style="width:80px" v-model.number="smartShift" :disabled="smartBusy"></label>
               <button :disabled="toolOff||smartBusy" @click="trySets">Сравнить комплекты ({{smartSets.length}})</button>
               <p v-if="isDoor(selNode.sash)">{{aluKits?'Комплект заменит индивидуальные позиции двери, кроме доводчика и шпингалета.':'Изменятся все двери изделия.'}}</p>
@@ -2669,8 +2669,8 @@ export default {
             <button v-if="!v.stop.length" :disabled="toolOff||smartBusy" @click="applyTrial(v)">Применить и пересчитать</button>
           </article>
         </section>
-        <ProductPassport v-else-if="tab==='passport'" :key="prodIdx" :result="result" :order="String(passportOrder)" :title="meta.name" :allowed="canCost&&!dealer" :disabled="!!(busy||stale||error)"/>
-        <EngineeringDesk v-else-if="tab==='engineering'" :initial="reviewStart" @drawing="showWindBar" :locked="orderLocked" @height="windChange('height',$event)" @insert="windChange('insert',$event)" @joint="windChange('joint',$event)" :key="prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
+        <ProductPassport v-else-if="tab==='passport'" :key="'passport'+prodIdx" :result="result" :order="String(passportOrder)" :title="meta.name" :allowed="canCost&&!dealer" :disabled="!!(busy||stale||error)"/>
+        <EngineeringDesk v-else-if="tab==='engineering'" :initial="reviewStart" @drawing="showWindBar" :locked="orderLocked" @height="windChange('height',$event)" @insert="windChange('insert',$event)" @joint="windChange('joint',$event)" :key="'engineering'+prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
         <div v-else-if="tab === 'hw'" class="hwl hwl--tab" :class="{'hw-assembly':hwView==='asm' && hwList.hasKit}">
           <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
@@ -5986,7 +5986,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const first=new Map(),sel=new Set();
       for(const x of result.value?.issues||[]){
         if(!first.has(x.text))first.set(x.text,x.sel);
-        sel.add(x.sel);
+        if(!x.soft)sel.add(x.sel);
       }
       return {first,list:[...sel]};
     });

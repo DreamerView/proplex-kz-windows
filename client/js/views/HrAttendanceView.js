@@ -176,7 +176,13 @@ export default {
   methods: {
     num,
     async load() {
-      try { this.d = await api.hrAttendance({ month: this.month, area: this.area }); this.error = ''; } catch (e) { this.error = e.message; }
+      // Быстро листают месяцы — ответ прежнего месяца не ложится под новый заголовок
+      const my = this.loadSeq = (this.loadSeq || 0) + 1;
+      try {
+        const d = await api.hrAttendance({ month: this.month, area: this.area });
+        if (my !== this.loadSeq) return;
+        this.d = d; this.error = '';
+      } catch (e) { if (my !== this.loadSeq) return; this.error = e.message; }
       // Открытый редактор — обновить его отметки
       if (this.ed && this.d) {
         const row = this.d.rows.find((r) => r.id === this.ed.id);

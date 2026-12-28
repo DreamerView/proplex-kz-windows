@@ -109,7 +109,7 @@ if (str_contains(file_get_contents(__DIR__.'/../server/Control.php'),'must_chang
     $out=$run->invoke(null,['id'=>3,'kind'=>'reset_admin','data'=>$queued]);
     ok($out['ok']&&(int)$db->query("SELECT must_change_password FROM users WHERE role='admin'")->fetchColumn()===1,'initial admin change required');
     reject(fn()=>Licence::gate(new Request('POST','/system/migrate',[])),403,'managed migrations blocked');
-    reject(fn()=>Licence::gate(new Request('GET','/bases/2',[])),403,'profile URL blocked');
+    reject(fn()=>Licence::gate(new Request('GET','/systems/2',[])),403,'profile URL blocked');
 }
 
 if(str_contains(file_get_contents(__DIR__.'/../server/Control.php'),"case 'user_password'")){

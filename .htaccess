@@ -34,7 +34,7 @@ DirectoryIndex index.php
     # Версия в адресе: /v/57/client/js/main.js → client/js/main.js (тот же файл).
     # Хостинг (nginx в Plesk) отдаёт JS/CSS с «хранить до 2037 года» — с новым номером версии
     # у файлов новый адрес, и браузер берёт свежие сам, без Ctrl+F5. Номер считает index.php по файлам client/.
-    RewriteRule ^v/[\w.-]+/(client/.+)$ $1 [L]
+    RewriteRule ^v/[\w.-]+/(client/.+)$ $1 [L,E=PW_VER:1]
 
     # Реальные файлы (css, js, картинки) отдаём как есть
     RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -53,6 +53,9 @@ DirectoryIndex index.php
     # иначе после обновления пользователи видят старую версию.
     <FilesMatch "\.(?:html|js|css)$">
         Header set Cache-Control "no-cache"
+        # По адресу с версией (/v/…/client/…) файл можно хранить: после обновления адрес другой.
+        # Без этого браузер при каждом открытии страницы заново спрашивал сервер о каждом из сотни файлов.
+        Header set Cache-Control "public, max-age=604800" env=REDIRECT_PW_VER
     </FilesMatch>
 </IfModule>
 

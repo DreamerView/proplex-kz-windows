@@ -128,10 +128,13 @@ final class Backup
                 $w("DROP TABLE IF EXISTS `$t`;\n$create;\n");
                 $rows = $pdo->query("SELECT * FROM `$t`", $fix ? \PDO::FETCH_ASSOC : \PDO::FETCH_NUM);
                 $batch = [];
+                $size = 0;
                 foreach ($rows as $r) {
                     if ($fix) $r = $fix($short, $r);
                     $batch[] = '(' . implode(',', array_map(fn($v) => $v === null ? 'NULL' : $pdo->quote((string)$v), $r)) . ')';
-                    if (count($batch) >= ($short === 'material_photos' ? 1 : 200)) { $w("INSERT INTO `$t` VALUES\n" . implode(",\n", $batch) . ";\n"); $batch = []; }
+                    $size += strlen(end($batch));
+                    // Команда не больше ~1 МБ: у расчётов строки большие, и 200 штук сервер мог бы не принять при восстановлении
+                    if ($size >= 1048576 || count($batch) >= ($short === 'material_photos' ? 1 : 200)) { $w("INSERT INTO `$t` VALUES\n" . implode(",\n", $batch) . ";\n"); $batch = []; $size = 0; }
                 }
                 $rows = null;
                 if ($batch) $w("INSERT INTO `$t` VALUES\n" . implode(",\n", $batch) . ";\n");
@@ -264,6 +267,8 @@ final class Backup
                 if ($prefix === '' || str_starts_with($t, $prefix)) $pdo->exec("DROP TABLE IF EXISTS `$t`");
             }
             foreach ($stmts as $n => $s) {
+                // Программа закрыта на время загрузки (метка .updating живёт 2 минуты) — продлить на больших базах
+                if ($n % 50 === 0 && is_file(BASE_PATH . '/storage/.updating')) @touch(BASE_PATH . '/storage/.updating');
                 if ($fix) $s = $fix($s);
                 if (preg_match('/^CREATE TABLE/i', $s)) { $tables++; $s = $coll($s); }
                 try {

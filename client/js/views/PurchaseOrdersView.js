@@ -89,7 +89,7 @@ export default {
           </table>
           <div v-if="canEdit && ['sent', 'partial'].includes(po.status)" class="btn-row">
             <button v-if="!receiving" class="btn btn--ghost btn--sm" @click="receiving = true">Принять частично…</button>
-            <template v-else><button class="btn btn--sm" @click="receivePart">Принять отмеченное на склад</button><button class="btn btn--ghost btn--sm" @click="receiving = false; got = {}">Отмена</button></template>
+            <template v-else><button class="btn btn--sm" @click="receivePart" :disabled="busy">Принять отмеченное на склад</button><button class="btn btn--ghost btn--sm" @click="receiving = false; got = {}">Отмена</button></template>
           </div>
         </section>
 
@@ -127,6 +127,7 @@ export default {
     const po = ref(null);
     const error = ref('');
     const receiving = ref(false);
+    const busy = ref(false); // приёмка идёт: второе нажатие приняло бы то же количество ещё раз
     const got = ref({});
     const canEdit = computed(() => can('purchase'));
     const shown = computed(() => list.value.filter((p) => !filter.value || p.status === filter.value));
@@ -150,12 +151,14 @@ export default {
     const patch = (data) => run(() => api.updatePurchaseOrder(po.value.id, data));
     const setStatus = (s) => (s !== 'cancelled' || confirm('Отменить заказ поставщику? В «Закупке» эти позиции снова станут «Докупить».')) && patch({ status: s });
     const setQty = (l, v) => patch({ lines: [{ id: l.id, qty: +v || 0 }] });
-    const receiveAll = () => confirm('Всё пришло? Материалы поступят на склад.') && run(() => api.receivePurchaseOrder(po.value.id, { all: true }));
+    const receive = async (body) => { busy.value = true; try { await run(() => api.receivePurchaseOrder(po.value.id, body)); } finally { busy.value = false; } };
+    const receiveAll = () => !busy.value && confirm('Всё пришло? Материалы поступят на склад.') && receive({ all: true });
     async function receivePart() {
+      if (busy.value) return;
       const lines = Object.fromEntries(Object.entries(got.value).filter(([, v]) => +v > 0));
       if (!Object.keys(lines).length) { error.value = 'Впишите, сколько пришло'; return; }
-      await run(() => api.receivePurchaseOrder(po.value.id, { lines }));
-      receiving.value = false; got.value = {};
+      await receive({ lines });
+      if (!error.value) { receiving.value = false; got.value = {}; } // не принято — вписанное остаётся
     }
     async function remove() {
       if (!confirm(`Удалить ${po.value.number}?`)) return;
@@ -169,6 +172,6 @@ export default {
       setTimeout(() => window.print(), 80);
     };
     onUnmounted(() => { window.removeEventListener('afterprint', unprint); unprint(); });
-    return { id, list, statuses, filter, shown, po, error, receiving, got, canEdit, late, dec, hint, patch, setStatus, setQty, receiveAll, receivePart, remove, print, money, num, date, TONE };
+    return { id, list, statuses, filter, shown, po, error, receiving, busy, got, canEdit, late, dec, hint, patch, setStatus, setQty, receiveAll, receivePart, remove, print, money, num, date, TONE };
   },
 };

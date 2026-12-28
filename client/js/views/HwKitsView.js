@@ -814,7 +814,8 @@ export default {
       if (!id.value) { kit.value = null; return; }
       error.value = '';
       try {
-        const k = (await api.hwKit(id.value)).data;
+        const my = id.value, k = (await api.hwKit(my)).data;
+        if (id.value !== my) return; // уже открыт другой набор
         kit.value = k;
         if (resetCfg) {
           cfg.params = Object.fromEntries(k.params.map((p) => [p.code, ''])); cfg.codes = []; cvRes.value = null; cat.id = 0;

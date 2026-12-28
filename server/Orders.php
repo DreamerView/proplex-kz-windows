@@ -124,14 +124,35 @@ final class Orders
             ->execute([json_encode($result, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION), $calcId]);
     }
 
+    /** Все позиции заказа по текущим справочникам: id → результат. Позиция не считается — ошибка с её названием. */
+    private static function calculate(int $orderId, Catalog $catalog): array
+    {
+        $q = Database::pdo()->prepare('SELECT id, name, construction FROM ' . self::t('calculations') . ' WHERE order_id = ? ORDER BY position, id');
+        $q->execute([$orderId]);
+        $out = [];
+        foreach ($q->fetchAll() as $row) {
+            try {
+                $out[(int)$row['id']] = (new Engine($catalog))->calculate(json_decode((string)$row['construction'], true));
+            } catch (HttpException $e) {
+                throw new HttpException('Изделие «' . $row['name'] . '» не считается: ' . $e->getMessage(), $e->status, $e->errors);
+            }
+        }
+        return $out;
+    }
+
+    /** Перед сменой статуса вручную: заказ, который сейчас зафиксируется, должен считаться. Нет — отказ до записи статуса. */
+    public static function assertFreezable(int $orderId, string $from, string $to): void
+    {
+        if ($from !== $to && in_array($to, self::FROZEN_FROM, true) && !self::isLocked($orderId) && !self::isFrozen($orderId)) self::calculate($orderId, new Catalog());
+    }
+
     /** Зафиксировать весь заказ (все позиции). Под замком — ничего. */
     public static function freeze(int $orderId, string $why = 'договор'): void
     {
         if (self::isLocked($orderId)) return;
         $catalog = new Catalog();
-        $ids = Database::pdo()->prepare('SELECT id FROM ' . self::t('calculations') . ' WHERE order_id = ?');
-        $ids->execute([$orderId]);
-        foreach ($ids->fetchAll(\PDO::FETCH_COLUMN) as $id) self::freezeItem((int)$id, $catalog);
+        // Сначала посчитать всё, потом записывать: изделие больше не считается — заказ не останется зафиксированным наполовину
+        foreach (self::calculate($orderId, $catalog) as $id => $res) self::freezeItem((int)$id, $catalog, $res);
         Database::pdo()->prepare('UPDATE ' . self::t('orders') . ' SET frozen_at = NOW() WHERE id = ?')->execute([$orderId]);
         Audit::log('orders', $orderId, 'freeze', "Спецификация зафиксирована ($why): цех, раскрой и закупка — по ней", null, $orderId);
     }
@@ -155,6 +176,8 @@ final class Orders
             return $won;
         } catch (\Throwable $e) {
             if ($own && $pdo->inTransaction()) $pdo->rollBack();
+            // Внутри чужой операции отката нет: снять свою отметку, иначе заказ считался бы зафиксированным без спецификации
+            elseif (!$own && !empty($won)) $pdo->prepare('UPDATE ' . self::t('orders') . ' SET frozen_at = NULL WHERE id = ?')->execute([$orderId]);
             throw $e;
         }
     }
@@ -280,7 +303,13 @@ final class Orders
         $from = (string)$q->fetchColumn();
         if ($from === '' || $from === $to) return;
         self::writeFields($orderId, ['status' => $to]);
-        self::onStatus($orderId, $from, $to);
+        // Деньги уже получены, цех уже отметил: из-за изделия, которое больше не считается, действие сотрудника не отклоняем —
+        // заказ зафиксируется при открытии (freezeOnce), когда изделие исправят
+        try {
+            self::onStatus($orderId, $from, $to);
+        } catch (HttpException $e) {
+            Audit::log('orders', $orderId, 'auto', 'Спецификация не зафиксирована. ' . $e->getMessage(), null, $orderId);
+        }
         Audit::log('orders', $orderId, 'auto', 'Автоматически: ' . $why, null, $orderId);
     }
 

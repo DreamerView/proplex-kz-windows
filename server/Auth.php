@@ -390,7 +390,8 @@ final class Auth
 
     /** Закупочные цены справочников — только с правом «cost»: обнулить поля цен во всех строках (рекурсивно). */
     public const PRICE_KEYS = ['price', 'price_m2', 'price_pcs', 'price_per_m', 'lam_price', 'price_add', 'price_src', 'labor', 'price_turn', 'price_tilt_turn', 'price_tilt',
-        'price_handle', 'price_mid_lock', 'price_lock', 'price_cylinder', 'price_hinge', 'price_closer'];
+        'price_handle', 'price_mid_lock', 'price_lock', 'price_cylinder', 'price_hinge', 'price_closer',
+        'price_black', 'price_m', 'cross_price', 'price_kg'];
 
     public static function hidePrices(array $d): array
     {

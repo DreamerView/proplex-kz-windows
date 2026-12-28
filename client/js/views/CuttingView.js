@@ -578,7 +578,7 @@ export default {
       storing.value=true;error.value='';
       try{
         await api.updateJob(props.jobId,{manual_plan:{revision:plan.revision,moves:plan.moves}});
-        emit('saved-plan');await build(true);
+        emit('saved-plan'); // задание перечитает карту и откроет раскрой заново
       }catch(e){error.value=e.message}finally{storing.value=false}
     }
     async function build(savedPlan=false) {

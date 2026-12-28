@@ -306,7 +306,7 @@ final class DealerController
         ];
         return [
             'geometry' => self::scrub($res['geometry'] ?? null), 'system' => $res['system'] ?? null, 'description' => $res['description'] ?? [],
-            'warnings' => self::warnings($res['warnings'] ?? []), 'issues' => self::warnings($res['issues'] ?? []), 'no_price' => [],
+            'warnings' => self::warnings($res['warnings'] ?? []), 'issues' => self::warnings(array_values(array_filter($res['issues'] ?? [], static fn($x) => empty($x['soft'])))), 'no_price' => [],
             'mount' => $install ? ($res['mount'] ?? null) : null,
             'totals' => $totals, 'bom' => [], 'cuts' => [], 'joints' => [], 'kit_usage' => (object)[],
         ];

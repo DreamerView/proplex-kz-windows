@@ -786,8 +786,9 @@ final class Engine
         foreach ($result['geometry']['cells']??[] as $cell) {
             $n=$cell['sash']['n']??null;
             if (!$n || !isset($cell['path'])) continue;
-            foreach (array_merge(...array_values($result['release_check'])) as $text)
-                if (preg_match('/^Створка №?'.$n.'(?![0-9])/u',$text)) $result['issues'][]=['text'=>$text,'sel'=>$cell['path']];
+            // soft — справочная пометка («нет артикула», «сверьте состав»): ведёт на створку из списка, но чертёж красным не обводит
+            foreach ($result['release_check'] as $level=>$list) foreach ($list as $text)
+                if (preg_match('/^Створка №?'.$n.'(?![0-9])/u',$text)) $result['issues'][]=['text'=>$text,'sel'=>$cell['path']]+($level==='stop'?[]:['soft'=>true]);
         }
         return $result;
     }
@@ -5334,7 +5335,7 @@ final class Engine
             $key=$sel."\0".$text;
             if (isset($this->compatibility[$key])) continue;
             $this->compatibility[$key]=compact('level','text','sel');
-            $this->issues[]=compact('text','sel');
+            $this->issues[]=compact('text','sel')+($level==='stop'?[]:['soft'=>true]);
         }
     }
 
@@ -7133,6 +7134,8 @@ final class Engine
         $a=!$skip && $len>100 ? $this->reinfArticle($role,$profileLen) : null;
         $profile=$piece?($this->cuts[$piece[0]]['article']??null):null;
         [$fit,$reason]=$profile && $a ? Section::fits($a,$profile) : [null,''];
+        // В штульп ставится вкладыш створки: он подобран по профилю створки, списка для штульпа у него нет — посадку сверяет технолог
+        if ($fit===false && ($profile['conn_kind']??'')==='shtulp') [$fit,$reason]=[null,'вкладыш створки, посадку в штульп сверьте'];
         $this->steelCheck[]=[
             'label'=>$piece?($this->cuts[$piece[0]]['pieces'][$piece[1]]['label']??$role):$role,
             'bar'=>$barNo,'profile'=>$profile['sku']??'','span'=>round($profileLen,1),

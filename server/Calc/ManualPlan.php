@@ -6,11 +6,40 @@ use App\HttpException;
 /** Only replay indices on the exact server plan. Never accept lengths or warehouse quantities. */
 final class ManualPlan
 {
+    /** Отпечаток карты: только то, от чего зависит резка. Название артикула, группа и номер заказа её не меняют. */
+    private static function base(array $plan): string
+    {
+        $cut=array_map(static fn($a)=>[$a['sku'],$a['color']??'',$a['whip'],$a['trim'],$a['trim_end'],$a['kerf'],$a['remnant_min'],
+            array_map(static fn($b)=>[$b['count'],array_map(static fn($p)=>[(float)$p['len'],$p['angle']??null],$b['pieces'])],$a['bars'])],$plan['articles']);
+        return hash('sha256',json_encode([$plan['order_ids'],$plan['options']['sizes_max']??0,$cut],JSON_THROW_ON_ERROR));
+    }
+
+    /** Карта, сохранённая до версии 372: отпечаток считался по всем полям. */
+    private static function oldBase(array $plan): string
+    {
+        return hash('sha256',json_encode([$plan['order_ids'],$plan['options'],$plan['articles']],JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Для чтения задания: сохранённая карта больше не подходит — документы открываются с автоматической картой и предупреждением.
+     * Раньше отказ закрывал всё задание, в том числе на планшетах цеха.
+     */
+    public static function read(array $plan,?array $saved): array
+    {
+        try { return self::apply($plan,$saved); }
+        catch (HttpException) {
+            $plan=self::apply($plan,null);
+            $plan['manual_stale']=true;
+            $plan['errors'][]='Ручная карта раскроя не подходит к текущему заданию: изменились детали, длина хлыста или параметры пилы. Показана автоматическая карта. Сверьте её с технологом до резки.';
+            return $plan;
+        }
+    }
+
     public static function apply(array $plan,?array $saved): array
     {
-        $base=hash('sha256',json_encode([$plan['order_ids'],$plan['options'],$plan['articles']],JSON_THROW_ON_ERROR));
+        $base=self::base($plan);
         $moves=$saved['moves']??[];
-        if ($saved && ($saved['base']??null)!==$base) throw new HttpException('Исходная карта изменилась. Сбросьте ручной раскрой в задании до начала работ.',409);
+        if ($saved && ($saved['base']??null)!==$base && ($saved['base']??null)!==self::oldBase($plan)) throw new HttpException('Исходная карта изменилась. Сбросьте ручной раскрой в задании до начала работ.',409);
         if (!is_array($moves)||!array_is_list($moves)||count($moves)>200 ||
             ($moves && ($plan['errors'] || !empty($plan['remnants_used'])))) throw new HttpException('Недопустимый вариант раскроя',422);
         $plan['base']=$base;

@@ -1,4 +1,4 @@
-import {computed,ref} from 'vue';
+import {computed,onUnmounted,ref} from 'vue';
 import WindowDrawing from './WindowDrawing.js';
 import {passport} from '../productPassport.js';
 
@@ -7,6 +7,7 @@ export default {
  props:{result:Object,title:String,order:String,allowed:Boolean,disabled:Boolean},
  setup(p){
    const source=ref(null),show=ref(false);
+   let clean=null;
    const data=computed(()=>passport(p.result,p.allowed,show.value));
    const fmt=(v,n=2)=>v==null||!Number.isFinite(+v)?'—':Number(v).toLocaleString('ru-RU',{maximumFractionDigits:n});
    const stamp=new Date().toLocaleDateString('ru-RU');
@@ -17,9 +18,14 @@ export default {
      holder.appendChild(source.value.cloneNode(true));
      document.body.appendChild(holder);
      document.body.classList.add('print-blank');
-     try{ window.print(); }
-     finally{ holder.remove();document.body.classList.remove('print-blank') }
+     // На iPad и Android print() не ждёт окна печати: копию убираем по «afterprint», а не сразу
+     clean=()=>{ clean=null;holder.remove();document.body.classList.remove('print-blank');window.removeEventListener('afterprint',end) };
+     const end=()=>clean?.();
+     window.addEventListener('afterprint',end);
+     setTimeout(()=>{ if(holder.isConnected)end() },60000);
+     window.print();
    }
+   onUnmounted(()=>clean?.());
    return {source,show,data,fmt,stamp,printCard};
  },
  template:`

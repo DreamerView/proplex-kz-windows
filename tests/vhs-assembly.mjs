@@ -13,6 +13,9 @@ for(const side of ['r','l']){
  assert.ok(k.kit.find(i=>i.sku==='VKKE').place[0]<0);
  assert.equal(k.kit.filter(i=>i.sku==='VKP9016').length,2);
  assert.ok(a.list.every(i=>i.drawn&&!i.name.includes(i.sku)));
+ for(const item of a.list)assert.ok(a.points.some(p=>p.no===item.no&&Number.isFinite(p.x+p.y)));
+ const point=a.points.find(p=>p.no===1);
+ assert.equal(point.x<a.W/2,side==='r');
  assert.match(a.list[0].name,/155×35 мм/);
  assert.match(a.list[1].name,/153 мм/);
  assert.doesNotMatch(a.svg,/NaN|undefined/);

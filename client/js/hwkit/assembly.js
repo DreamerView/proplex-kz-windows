@@ -264,6 +264,7 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
   const pw = 64; // профиль створки
   // левая створка — зеркально: детали отражаются целиком, номера и выноски — только местом
   const fx = (x) => (flip ? W - x : x);
+  const points=placed.filter(p=>p.no).map(({no,bb:[l,t,r,b]})=>({no,x:fx((l+r)/2),y:(t+b)/2}));
   const vb = flip ? [W - X1, Y0, X1 - X0, Y1 - Y0] : [X0, Y0, X1 - X0, Y1 - Y0];
   let svg = '<svg class="asm" viewBox="' + vb.map(R).join(' ') + '">'
     + '<rect class="asm-sash" x="0" y="0" width="' + W + '" height="' + H + '" rx="2"/>'
@@ -307,7 +308,7 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
   const glass = { x: pw, y: pw, w: W - 2 * pw, h: H - 2 * pw };
   // место под список поверх рисунка — вся створка внутри, с отступом от кромки (снаружи детали, внутри пусто)
   const area = { x: 20, y: 20, w: W - 40, h: H - 40 };
-  if (o.listInSvg === false) return { svg: svg + '</svg>', list, vb, glass, area, W, H };
+  if (o.listInSvg === false) return { svg: svg + '</svg>', list, vb, glass, area, W, H, points };
   // список — в середине створки
   // кегль — чтобы самое длинное название уместилось в стекло
   const avail = W - 2 * pw - 70, longest = Math.max(...list.map((r) => rowText(r).length));
@@ -321,7 +322,7 @@ export function assemblyScheme({ W, H, kit, list: given, flip = false, keepers: 
       + '<text class="t" style="font-size:' + fs + 'px" x="' + (lx + 26) + '" y="' + (y + 6) + '">' + esc((r.sku?r.sku+' ':'')+r.name) + (r.qty > 1 ? ' — ' + r.qty + ' шт' : '') + '</text></g>';
   });
   svg += '</g></svg>';
-  return { svg, list, vb, glass, area, W, H };
+  return { svg, list, vb, glass, area, W, H, points };
 }
 
 // ---------- схема по расчёту: настоящие детали створки ----------

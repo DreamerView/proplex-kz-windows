@@ -104,6 +104,8 @@ export default {
                     :aria-selected="s.path === cur" @click="cur = s.path"><b>Створка {{ s.n }}</b><small>{{ s.dims }}</small></button>
           </div>
           <span class="asm-v__about"><b v-if="sashes.length === 1">Створка {{ now.n }} · </b>{{ now.dims }} мм по фальцу · {{ now.kind }}<i v-if="nowFlag" :style="{ ...nowFlag.style, marginLeft: '8px' }" :title="'Фурнитура: ' + nowFlag.title"></i></span>
+          <label>Поиск <input type="search" placeholder="Артикул или деталь" style="width:145px" v-model.trim="lookup" @keydown.enter.prevent="findNext"></label>
+          <button type="button" class="btn btn--xs" :disabled="!hits.length" @click="findNext">На схеме → {{hits.length}}</button>
           <label class="asm-v__chk" title="Деления в мм от угла створки по верхней и левой кромке"><input type="checkbox" v-model="rulers"> Линейки</label>
           <span v-if="editable" class="asm-v__tools">
             <button type="button" class="btn btn--ghost btn--xs" @click.stop="openAdd" title="Добавить деталь из состава фурнитуры на эту створку">＋ деталь</button>
@@ -120,6 +122,12 @@ export default {
              @mouseover="hover" @mouseleave="hl = 0" @click="pick" @dblclick="openPop" @keydown="key" @wheel="zWheel" @pointerdown="zDown">
           <div class="asm-v__clip"><div class="asm-v__pan" :style="panStyle">
           <div class="asm-v__svg" v-html="scheme.svg"></div>
+          <svg v-if="located" :viewBox="scheme.vb.join(' ')" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2" aria-hidden="true">
+            <g v-for="p in scheme.points.filter(p=>p.no===located.no)" :transform="'translate('+p.x+' '+p.y+')'">
+              <circle r="22" fill="#ffbd3833" stroke="#d64000" stroke-width="4"/>
+              <title>{{located.sku}}</title>
+            </g>
+          </svg>
           <ol ref="list" class="asm-v__list" :style="listStyle">
             <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
                 :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
@@ -127,6 +135,7 @@ export default {
             </li>
           </ol>
           </div></div>
+          <output v-if="located" style="position:absolute;left:6px;bottom:6px;background:#133953;color:white;padding:3px 8px;border-radius:5px;pointer-events:none;z-index:3;max-width:82%">№{{located.no}} · {{partSku(located)||located.name}} · {{located.qty}} {{located.unit}} · {{located.drawn?'отмечено на схеме':'положение не задано'}}</output>
           <!-- раскрыть на весь экран; там — приблизить (колесо, щипок, кнопки) и двигать перетаскиванием -->
           <div class="asm-v__corner" @click.stop @dblclick.stop @pointerdown.stop>
             <template v-if="full">
@@ -597,10 +606,20 @@ export default {
       const candidate=(props.kitRows?.[kitNow.value?.hardware_id]||[]).find(x=>+x.id===+r.id&&x.sku===r.sku);
       return candidate?{t:candidate.article_id?'hw_articles':'hw_items',id:candidate.article_id||candidate.id,sku:r.sku}:null;
     }
+    const lookup=ref('');
+    const hits=computed(()=>(scheme.value?.list||[]).filter(r=>norm([r.sku,partSku(r),r.name].join(' ')).includes(norm(lookup.value))));
+    const located=computed(()=>rowOf(hl.value||sel.value));
+    function findNext(){
+      const rows=hits.value;
+      if(!rows.length)return;
+      sel.value=(rows.find(r=>r.no>sel.value)||rows[0]).no;
+      hl.value=0;pop.value=null;adding.value=null;
+      nextTick(()=>list.value?.querySelector('.is-sel')?.scrollIntoView({block:'nearest'}));
+    }
     const partPhoto=r=>catalogPhotoUrl(partRef(r),props.catalogPhotos);
     const partSku=r=>displayMaterialSku(partRef(r)||r,props.materialAliases);
     return {
-      partPhoto,partSku,pinLabel, bottomModes, changeBottom, expanded, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
+      located,lookup,hits,findNext,partPhoto,partSku,pinLabel, bottomModes, changeBottom, expanded, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };

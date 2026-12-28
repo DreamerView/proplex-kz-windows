@@ -235,3 +235,9 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .cut-chip{font:inherit;border:1px solid #76a9ce;color:inherit;border-radius:4px;background:#4799c81a;padding:5px;cursor:grab}
 .cut-chip[aria-pressed=true]{color:#fff;background:#09598d}
 .cut-move strong{display:block;margin:4px 0}
+
+.ctor .ctor-side .qc-reports{display:flex;gap:2px;padding-top:4px;flex-wrap:wrap}
+.ctor .ctor-side .qc-reports button{flex:1 1 46px;border:1px solid #6490ad55;border-radius:5px;color:inherit;background:#388bb911;line-height:1.2;font-family:inherit;font-size:11px;font-weight:600;min-height:26px;padding:2px;cursor:pointer}
+.ctor .ctor-side .qc-reports button:is(:hover,:focus-visible){background:#226b95;color:white}
+.ctor .ctor-side .qc-reports button:disabled{opacity:.5;cursor:wait}
+@media(pointer:coarse){.ctor .ctor-side .qc-reports button{min-height:36px}}

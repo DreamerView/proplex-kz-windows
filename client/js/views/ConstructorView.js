@@ -1,3 +1,4 @@
+import {reportLinks,reportKey} from '../reportLinks.js';
 import {priceReview,mergePriceFlags} from '../costReview.js';
 import {metrics,rankOptions} from '../aluNodes.js';
 import AluNodes from '../components/AluNodes.js';
@@ -1624,6 +1625,10 @@ export default {
             <button v-for="q in quickSet.pinned" :key="q.name" type="button" :title="q.tip" :aria-label="q.name" :aria-disabled="!!q.reason" :aria-pressed="q.on" @click.stop="useTool(q)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{q.label}}</span>
             </button>
+          </div>
+          <div class="qc-reports" role="group" aria-label="Быстрые отчёты" v-if="reportButtons.length">
+            <button v-for="r in reportButtons" :key="r.key" type="button" :title="r.title" :aria-keyshortcuts="'Alt+'+r.digit"
+              :disabled="busy||stale||!!error" @click.stop="openReportLink(r)">{{r.label}}</button>
           </div>
           <div v-if="sideNote" class="qc-side-note" role="status">{{sideNote}}</div>
         </section>
@@ -7587,7 +7592,20 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       lastSnap = snap;
       restore(snap);
     }
+    const reportButtons=computed(()=>c.value&&!c.value.item&&result.value?reportLinks(specTabs.value,dealer):[]);
+    function openReportLink(r){
+      if(busy.value||stale.value||error.value||tab.value||!reportButtons.value.includes(r))return;
+      pop.value='';drawer.value='';
+      reviewStart.value=r.tab==='engineering'?r.key:'heat';
+      tab.value=r.tab;
+    }
     function onKey(e) {
+      if(e.altKey){
+        const r=reportKey(e,reportButtons.value);
+        if(!r||typingIn(e.target)||typingIn(document.activeElement)||tab.value||pop.value||ctx.value!=null||
+           busy.value||stale.value||error.value||emptyOrder.value||document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .modal__box'))return;
+        e.preventDefault();openReportLink(r);return;
+      }
       if(e.key==='Escape'&&areaStart.value!==false){resetPaneArea();return}
       if (!(e.ctrlKey || e.metaKey) || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       const k = e.key.toLowerCase();
@@ -10242,7 +10260,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       trialColor.value=null;finishSide.value=view.value==='out'?'out':'in';
     });
     watch(view,side=>{ if(finishSide.value!=='both' && !trialFilm.value) finishSide.value=side; });
-    return { toolPrefs,pinMode,pinTool,costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewPart,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { reportButtons,openReportLink,toolPrefs,pinMode,pinTool,costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewPart,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

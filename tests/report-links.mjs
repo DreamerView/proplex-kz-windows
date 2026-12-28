@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {reportLinks,reportKey} from '../client/js/reportLinks.js';
+const tabs=[{k:'blank'},{k:'engineering'}],links=reportLinks(tabs,false);
+assert.equal(reportLinks(tabs,true).length,0);
+assert.equal(reportLinks([],false).length,0);
+const e={code:'Digit3',altKey:true};
+assert.equal(reportKey(e,links).key,'support');
+for(const k of ['repeat','shiftKey','ctrlKey','metaKey','defaultPrevented'])assert.equal(reportKey({...e,[k]:true},links),null);
+assert.equal(reportKey(e,reportLinks(tabs.slice(0,1),false)),null);
+assert.equal(reportKey({...e,code:'Digit4'},reportLinks(tabs.slice(0,1),false)).key,'blank');
+console.log('Report visibility, keys, dealer restrictions OK');

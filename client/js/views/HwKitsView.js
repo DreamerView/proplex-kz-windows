@@ -1,3 +1,4 @@
+import { missingSlots } from '../quickFlow.js';
 import {paramSku} from '../hardwareChoice.js';
 import FuturButton from '../components/FuturButton.js';
 import { ref, reactive, computed, onMounted, watch } from 'vue';
@@ -151,7 +152,7 @@ export default {
                   <p class="statline hwk__sum">
                     <span title="цапф на створке; в скобках — зацепов на раме">цапф <b>{{ res?.cams ?? '—' }}</b> (зацепов {{ res?.cams_strike ?? 0 }})</span>
                     <span title="деталей всего; в скобках — саморезов">деталей <b>{{ res ? res.items.reduce((s, r) => s + +r.qty, 0) : '—' }}</b> (саморезов {{ res?.screws ?? 0 }})</span>
-                    <span v-if="canCost">на створку <b class="is-ok">{{ res ? money(res.total) : '—' }}</b></span>
+                    <span v-if="canCost">на створку <b :class="missing.length ? 'qc-incomplete' : 'is-ok'" role="status">{{ res ? money(res.total) : '—' }}{{ missing.length ? ' · Цена неполная' : '' }}</b></span>
                   </p>
                 </div>
               </div>
@@ -571,8 +572,7 @@ export default {
     });
     const missing = computed(() => {
       if (!res.value || !kit.value?.items.length) return [];
-      const need = cfg.opening === 'door_passive' ? [] : ['drive', ...(cfg.opening === 'tilt_turn' ? ['scissors'] : [])];
-      return need.filter((s) => kit.value.items.some((i) => i.slot === s) && !res.value.items.some((r) => r.slot === s));
+      return missingSlots(cfg.opening,kit.value.items,res.value.items);
     });
 
     // ---------- узлы ----------

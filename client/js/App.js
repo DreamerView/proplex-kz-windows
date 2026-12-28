@@ -206,7 +206,16 @@ export default {
     applyTheme(this.theme);
     document.documentElement.classList.toggle('adm-help', this.admHelp);
     this.revealTab();
-    this.onResize = () => { this.vw = window.innerWidth; this.revealTab(); };
+    this.onResize = () => {
+      const width=window.innerWidth;
+      if ((this.vw>900)!==(width>900)) {
+        clearTimeout(this.peekT);
+        this.menuOpen=false;
+        this.peek=false;
+      }
+      this.vw=width;
+      this.revealTab();
+    };
     window.addEventListener('resize', this.onResize);
     // Заказы дилеров: раз в минуту и когда вкладку снова открыли
     this.inboxT = setInterval(() => this.pollInbox(), 60000);

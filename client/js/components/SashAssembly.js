@@ -5,7 +5,7 @@ import TransomPanel from './TransomPanel.js';
 
 /**
  * Схема сборки фурнитуры створки — как в каталоге: детали разнесены вокруг створки, ответные планки — на раме,
- * у каждой детали номер, в середине створки — список комплекта (артикул, название, количество). По створкам — вкладки.
+ * у каждой детали номер, рядом со створкой — список комплекта (артикул, название, количество). По створкам — вкладки.
  * Данные — из расчёта: ячейки geometry.cells (отрезки деталей, цапфы с ответными планками, петли, ручка, состав hw_kit).
  *
  * Правка (editable): клик — выбрать деталь, Delete — убрать её из створки, двойной клик — заменить на подходящую
@@ -117,7 +117,7 @@ export default {
         <small class="muted">Схема не в масштабе. Номера соответствуют списку. Для увеличения нажмите ⤢.</small>
         </div>
         <Teleport to="body" :disabled="!full">
-        <div :class="full ? 'asm-full' : 'asm-frame'" @click.self="full = false">
+        <div class="qf-assembly" :class="full ? 'asm-full' : 'asm-frame'" @click.self="full = false">
         <div v-if="scheme" ref="box" class="asm-v__box" :class="{ 'is-edit': editable, 'is-full': full, 'is-rulers': rulers, 'is-zoomed': zm.k > 1 }" tabindex="0" :style="{ '--r': scheme.vb[2] / scheme.vb[3] }"
              @mouseover="hover" @mouseleave="hl = 0" @click="pick" @dblclick="openPop" @keydown="key" @wheel="zWheel" @pointerdown="zDown">
           <div class="asm-v__clip"><div class="asm-v__pan" :style="panStyle">
@@ -128,12 +128,7 @@ export default {
               <title>{{located.sku}}</title>
             </g>
           </svg>
-          <ol ref="list" class="asm-v__list" :style="listStyle">
-            <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
-                :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
-              <i>{{ r.no }}</i><span><b v-if="!r.sku?.startsWith('handle_')">{{ partSku(r) }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
-            </li>
-          </ol>
+
           </div></div>
           <output v-if="located" style="position:absolute;left:6px;bottom:6px;background:#133953;color:white;padding:3px 8px;border-radius:5px;pointer-events:none;z-index:3;max-width:82%">№{{located.no}} · {{partSku(located)||located.name}} · {{located.qty}} {{located.unit}} · {{located.drawn?'отмечено на схеме':'положение не задано'}}</output>
           <!-- раскрыть на весь экран; там — приблизить (колесо, щипок, кнопки) и двигать перетаскиванием -->
@@ -238,6 +233,14 @@ export default {
           <div v-if="undo" class="asm-v__undo" @click.stop>Убрано: <b>{{ undo.sku }}</b>
             <button type="button" class="link-btn" @click="restore">вернуть</button></div>
         </div>
+        <ol ref="list" class="asm-v__list" v-if="scheme" aria-label="Детали и артикулы" @mouseover="hover" @mouseleave="hl=0" @keydown="key" @click="pick" @dblclick="openPop">
+            <li v-for="r in scheme.list" :key="r.no" :data-no="r.no" tabindex="0" role="button" :aria-pressed="sel===r.no"
+                @focus="hl=r.no" @blur="hl=0" @keydown.space.stop.prevent="sel=r.no" @keydown.enter.stop.prevent="sel=r.no;openPop($event)" :class="{ 'is-hl': hl === r.no, 'is-sel': sel === r.no, 'is-off': !r.drawn, 'is-edited': r.edited }"
+                :title="r.sku + ' — ' + r.name + (r.drawn ? '' : ' (нет на рисунке)') + (r.edited === 'swap' ? ' · заменено' : r.edited === 'add' ? ' · добавлено' : '')">
+              <i>{{ r.no }}</i><span><b v-if="!r.sku?.startsWith('handle_')">{{ partSku(r) }}</b> {{ r.name }}</span><em>{{ +r.qty }} {{ r.unit }}</em>
+            </li>
+          </ol>
+        <p v-else role="status">Нет данных для схемы этой створки.</p>
         </div>
         </Teleport>
 
@@ -294,28 +297,8 @@ export default {
       const kit = cell ? sashKit(cell, { handle: handleHex.value, cover: coverHexNow.value }) : null;
       return kit ? assemblyScheme(kit, { listInSvg: false }) : null;
     });
-    /** Список — поверх створки схемы: проценты от рамки рисунка (у рамки те же пропорции, что у viewBox). */
-    const listStyle = computed(() => {
-      const s = scheme.value;
-      if (!s) return {};
-      // место симметрично — у левой (зеркальной) створки оно там же
-      const [x0, y0, w, h] = s.vb, g = s.area || s.glass;
-      return { left: ((g.x - x0) / w) * 100 + '%', top: ((g.y - y0) / h) * 100 + '%', width: (g.w / w) * 100 + '%', height: (g.h / h) * 100 + '%', '--fs': fs.value + 'px' };
-    });
-    // Кегль списка: самый крупный (до 11 px), при котором все строки с полными названиями помещаются в стекло без прокрутки
     const list = ref(null);
-    const fs = ref(11);
-    const fit = () => {
-      const el = list.value;
-      if (!el) return;
-      let f = 11;
-      el.style.setProperty('--fs', f + 'px');
-      while (f > 8 && el.scrollHeight > el.clientHeight + 1) { f -= 0.5; el.style.setProperty('--fs', f + 'px'); }
-      fs.value = f;
-    };
-    let ro = null;
     onMounted(() => {
-      nextTick(fit);
       nextTick(()=>{
         if(!props.focusSku)return;
         const row=scheme.value?.list.find(r=>r.sku===props.focusSku);
@@ -323,9 +306,7 @@ export default {
         sel.value=row.no;
         if(props.editable)pop.value={no:row.no,...place()};
       });
-      if (window.ResizeObserver) { ro = new ResizeObserver(() => fit()); watch(box, (b) => { ro.disconnect(); if (b) ro.observe(b); }, { immediate: true }); }
-    });
-    onBeforeUnmount(() => ro?.disconnect());
+      });
     // подсветка: деталь, номер, выноска и строка списка с одним номером; выбранная (для Delete) — своим цветом
     const hl = ref(0);
     const sel = ref(0);
@@ -401,7 +382,7 @@ export default {
     watch(full, (on) => {
       zm.k = 1; zm.x = 0; zm.y = 0;
       if (on) window.addEventListener('keydown', escFull, true); else window.removeEventListener('keydown', escFull, true);
-      nextTick(() => { box.value?.focus({ preventScroll: true }); fit(); });
+      nextTick(() => { box.value?.focus({ preventScroll: true }); });
     });
     onBeforeUnmount(() => { window.removeEventListener('keydown', escFull, true); zUp({ pointerId: -1 }); });
     // линейки — галочкой, выбор запоминается
@@ -419,6 +400,9 @@ export default {
       }
     };
     watch([hl, sel], paint);
+    watch(sel,no=>{
+      if(no)nextTick(()=>list.value?.querySelector('.is-sel')?.scrollIntoView({block:'nearest'}));
+    });
 
     // ---------- правка ----------
     const rowOf = (no) => scheme.value?.list.find((r) => r.no === no) || null;
@@ -447,22 +431,24 @@ export default {
     const edited = computed(() => !!(props.nodeAt?.(now.value.path)?.gripOffset || props.nodeAt?.(now.value.path)?.transom || now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited || i.flip)));
     function pick(e) {
       if (moved) { moved = false; return; }
-      if (!props.editable) return;
+      const inList=!!e.target.closest?.('.asm-v__list');
+      if (!props.editable && !inList) return;
       const no = noOf(e);
       sel.value = no;
       pop.value = null;
       adding.value = null;
-      box.value?.focus({ preventScroll: true });
+      if(!inList)box.value?.focus({ preventScroll: true });
     }
     function openPop(e) {
       const no = noOf(e);
       // 2× клик по пустому месту — схема на весь экран (и обратно)
-      if (!no && !e.target.closest?.('.asm-pop, .asm-v__corner')) { full.value = !full.value; return; }
+      if (!no && !e.target.closest?.('.asm-pop, .asm-v__corner, .asm-v__list')) { full.value = !full.value; return; }
       if (!props.editable) return;
       if (!no || !rowOf(no)) return;
       adding.value = null;
       sel.value = no;
-      pop.value = { no, ...place(e) };
+      pop.value = { no, ...place(e.target.closest?.('.asm-v__list') ? null : e) };
+      if(e.type==='keydown')nextTick(()=>popEl.value?.querySelector('button')?.focus());
     }
     const emit = (op, extra = {}) => send('edit', { path: now.value.path, op, ...extra });
     const act = (op, extra) => { emit(op, extra); pop.value = null; };
@@ -480,6 +466,9 @@ export default {
     }
     function restore() { if (undo.value) emit('restore', { id: undo.value.id }); undo.value = null; }
     function key(e) {
+      if(e.target.closest?.('.asm-v__list') && ['Delete','Backspace'].includes(e.key) && noOf(e)!==sel.value){
+        e.stopPropagation();e.preventDefault();return;
+      }
       // Esc закрывает окно замены / добавления (а не всю «Детали расчёта»)
       if (e.key === 'Escape') { if (pop.value || adding.value) e.preventDefault(); pop.value = null; adding.value = null; sel.value = 0; return; }
       if (!props.editable || !sel.value || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
@@ -597,7 +586,7 @@ export default {
       emit('add', { id: +a.row.id, hw: kitNow.value.hardware_id, side: needsSide(a.row) ? a.side : '' });
       adding.value = null;
     }
-    watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); fit(); }); });
+    watch(scheme, () => { hl.value = 0; sel.value = 0; pop.value = null; nextTick(() => { paint(); }); });
     watch(cur, () => { adding.value = null; undo.value = null; });
     function partRef(r){
       const item=kitNow.value?.items?.find(x=>+x.id===+r.id&&x.sku===r.sku);
@@ -614,13 +603,12 @@ export default {
       if(!rows.length)return;
       sel.value=(rows.find(r=>r.no>sel.value)||rows[0]).no;
       hl.value=0;pop.value=null;adding.value=null;
-      nextTick(()=>list.value?.querySelector('.is-sel')?.scrollIntoView({block:'nearest'}));
     }
     
     const partSku=r=>displayMaterialSku(partRef(r)||r,props.materialAliases);
     return {
       located,lookup,hits,findNext,partSku,pinLabel, bottomModes, changeBottom, expanded, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
-      sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
+      sashes, cur, now, nowFlag, scheme, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };
   },

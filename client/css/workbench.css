@@ -372,3 +372,300 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .asm-pop .asm-pop__cells--list .asm-cell{min-height:28px;gap:7px;line-height:1.25;font-size:12px;color:#111}
 .asm-pop .asm-pop__cells--list .asm-cell small{flex:0 1 auto;white-space:normal;overflow-wrap:anywhere;color:#192b3b}
 @media(max-width:760px){.hwk-st .hwk-val{grid-template-columns:minmax(0,1fr) 55px 28px 22px}.hwk-st .hwk-val select{grid-column:1/-1}.hwk-val .doc-chip__x{grid-column:4;grid-row:1}}
+
+.qc-price .qc-amount.qc-incomplete,.hwk .qc-incomplete,.qc-incomplete {color:#803d00!important;background:#fff4d9!important;border-color:#c5760b!important}
+.qc-price .qc-amount span,.qc-price .qc-amount b {display:block;white-space:nowrap;font-size:13px;line-height:1.3;color:inherit}
+.qc-price .qc-amount {width:auto;max-width:none;height:auto;min-height:36px}
+.qf-total {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px}
+.qf-mount-note {display:grid;gap:3px;font-size:14px;line-height:1.35;color:var(--c-text);margin:6px 0;padding:7px;background:var(--c-surface);border-radius:7px}
+
+/* 382. Контекст заказа, набор изделия и итог */
+.topbar:has(.quick-fields)>#topbar-slot:has(>.qc-business) {display:flex!important;flex-wrap:wrap!important;gap:5px;align-items:center}
+#topbar-slot>.qc-business.qc-business--left {flex:1 1 100%!important;order:0;width:100%;flex-wrap:wrap;gap:6px}
+#topbar-slot>.qc-business.qc-business--left .qc-contact {width:auto;max-width:280px;flex:1 1 130px}
+.qf-save {margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px}
+#topbar-slot>.quick-fields.ctor-bar,.ctor>.quick-fields.ctor-bar {display:flex!important;flex:1 1 100%!important;flex-flow:row wrap!important;gap:6px;width:100%;align-items:center;padding:0}
+#topbar-slot:has(.qc-business) .quick-fields.ctor-bar .ctor-bar__main,.ctor .quick-fields .ctor-bar__main {display:flex!important;align-items:center;order:1;flex:1 1 0;min-width:0;gap:6px;flex-wrap:wrap}
+.quick-fields .ctor-bar__main>.quick-nav.tpl-bar {display:flex;align-items:center;order:0;flex:0 1 auto;max-width:min(100%,330px);overflow:auto;gap:5px;margin:0}
+.quick-fields .quick-nav:has(.tpl-btn--own){max-width:250px}
+#topbar-slot .quick-fields .ctor-bar__main>:is(.bar-f,.qc-glazing){flex:1 1 136px!important;min-width:0;max-width:none!important;order:3;width:auto!important}
+#topbar-slot .quick-fields .ctor-bar__main .bar-f select{width:100%;max-width:100%}
+.qf-options {order:2;border:1px solid var(--c-border);background:var(--c-surface);border-radius:8px;min-height:38px;font-size:14px;cursor:pointer;color:var(--c-text)}
+.qf-options[aria-expanded=true]{color:var(--c-primary);background:var(--c-primary-soft)}
+#topbar-slot .quick-fields.ctor-bar #qf-params,.ctor .quick-fields.ctor-bar #qf-params {order:4;flex:1 1 100%;width:100%;max-width:100%}
+#topbar-slot .quick-fields.ctor-bar #qf-params.qf-closed:not(:has(.is-open)),.ctor .quick-fields.ctor-bar #qf-params.qf-closed:not(:has(.is-open)){display:none!important}
+.qf-checkout,.qf-caption,.qf-checkout .qc-doc-row {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.qf-checkout {grid-area:checkout;justify-content:space-between;border-top:1px solid var(--c-border);padding-top:4px}
+.qf-checkout .qc-amount {color:var(--c-text);background:var(--c-surface);border:1px solid var(--c-primary-line);border-radius:7px;cursor:pointer;padding:3px 9px;text-align:left;font-variant-numeric:tabular-nums}
+.ctor .qf-checkout .btn {font-size:14px;min-height:34px}
+.qf-caption {font-size:14px;gap:8px;color:var(--c-text)}
+.qf-caption .qc-product {display:flex;align-items:center;max-width:180px}
+.qf-caption input {width:100%;min-width:0;font-size:14px;padding:3px 6px;height:30px}
+.qc-commit:empty {display:none}
+@media(min-width:901px) {
+ .ctor.ctor.ctor--top:not(.ctor--focus):has(.qf-checkout) {grid-template-areas:"stage side" "checkout checkout";grid-template-rows:minmax(0,1fr) auto;row-gap:4px;min-height:0}
+}
+@media(max-width:900px) {
+ .ctor>.quick-fields.ctor-bar .ctor-bar__main{flex-basis:100%}
+ .qf-checkout{grid-area:auto;justify-content:flex-start}
+ .qf-save{gap:4px;flex-wrap:wrap}
+}
+
+/* 383. Выбор на чертеже и локальные команды */
+.ctor .qf-caption :is(.qc-view-dock,.qc-sides-switch){display:flex;gap:2px;align-items:center;margin:0;padding:0}
+.ctor .qf-caption .qc-view-dock{margin-left:auto}
+.ctor .qf-caption :is(.qc-view-dock,.qc-sides-switch) button {background:var(--c-surface);border:1px solid var(--c-border);border-radius:6px;font:inherit;min-height:30px;padding:3px 6px;color:var(--c-text);cursor:pointer}
+.ctor .qf-caption button[aria-pressed=true]{background:var(--c-primary-soft);border-color:var(--c-primary);color:var(--c-primary)}
+.ctor .qf-caption .qc-expand .q-icon{display:block;width:18px;height:18px}
+.ctor .qf-selection {padding:6px 8px;border-left:3px solid var(--c-primary);background:var(--c-primary-soft);border-radius:5px}
+.ctor .qf-selection :is(.cell-head,.cell-head__r){display:flex;align-items:center;flex-wrap:wrap;gap:4px;justify-content:space-between}
+.ctor .qf-selection :is(.cell-head,.cell-head__r,.small,.cell-dims){color:var(--c-text);font-size:14px;line-height:1.3}
+.ctor .qf-group {margin:6px 0 3px;font-size:14px;line-height:1.35;color:var(--c-text)}
+.ctor .ctor-side .qc-object-row {flex-wrap:wrap;display:flex}
+.ctor .ctor-side .qc-object-row button{flex:auto;white-space:normal;min-height:32px;font-size:13px}
+.ctor .ctor-side .qc-sides{justify-content:flex-start}
+.ctor .ctor-side .qc-reports{display:flex;flex-wrap:wrap;gap:3px}
+.ctor .ctor-side .qc-reports button {flex:1 1 auto;min-height:32px}
+.ctor .qf-caption .qc-product .q-icon {display:none}
+.ctor--focus .qf-caption .qc-product{display:none}
+
+/* 384. Доступные имена и поиск в актуальном наборе профилей */
+.qf-profile>button {width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;white-space:nowrap;background:transparent;border:0;cursor:pointer;color:inherit;padding:0 4px;font-size:14px}
+.qf-catalog {width:min(530px,96vw);max-height:90dvh;overflow:hidden;background:var(--c-surface);color:var(--c-text);border:1px solid var(--c-border);border-radius:12px;padding:0}
+.qf-catalog::backdrop{background:#08254255}
+.qf-catalog section {display:flex;flex-direction:column;max-height:88dvh;gap:8px;padding:12px}
+.qf-catalog header,.qf-option{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.qf-results {overflow:auto;overscroll-behavior:contain}
+.qf-catalog h3 {font-size:14px;margin:10px 0 4px;color:var(--c-primary)}
+.qf-catalog :is(button,input){font-size:15px;min-height:36px;flex-shrink:0;border:1px solid var(--c-border);border-radius:6px;background:var(--c-surface);color:var(--c-text);padding:5px 8px}
+.qf-catalog button{cursor:pointer}
+.qf-option {margin-bottom:4px}
+.qf-option [data-pick]{text-align:left;flex:1;min-width:0;overflow-wrap:anywhere}
+.qf-option [data-pin]{font-size:13px}
+.qf-option button:is([aria-pressed=true],:hover){background:var(--c-primary-soft);color:var(--c-primary)}
+.qf-option button:disabled{cursor:default;color:var(--c-muted)}
+.ctor .ctor-side .qc-tools .qc-primary-grid,.ctor .ctor-side .qc-tools .qc-pinned,.ctor .ctor-side .fg-tools,.ctor .ctor-side .sash-pick {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.ctor .ctor-side :is(.qc-tools,.fg-tools,.qc-sides,.sash-pick) button,.ctor .ctor-side.qc-compact-tools .qc-primary-grid button {height:auto!important;width:auto!important;max-width:none;min-height:34px;gap:4px;padding:5px;line-height:1.22;white-space:normal;overflow-wrap:anywhere}
+.ctor .ctor-side.qc-compact-tools .qc-primary-grid button{padding:3px}
+.ctor .ctor-side .qc-tools :is(.qc-primary-grid,.qc-pinned) button>span,.ctor .ctor-side .qc-secondary button>span,.ctor .ctor-side .sash-pick .sash-pick__btn span,.ctor .ctor-side .qf-action {display:block!important;font-size:13px;white-space:normal;overflow:visible;line-height:1.2;max-width:100%;height:auto}
+.ctor .ctor-side .sash-pick .sash-pick__btn {display:flex;align-items:center}
+.ctor .ctor-side .sash-pick .sash-ico {height:25px;flex:none}
+.ctor .ctor-side .qc-sides {flex-wrap:wrap}
+.ctor .ctor-side .qc-sides button{flex:auto}
+.ctor .qf-checkout .qc-doc-row .tool--ico{font-size:14px;flex:auto;width:auto}
+.ctor .qf-checkout .qc-review {width:auto}
+.ctor .ctor-side .fg-tools small {grid-column:1/-1}
+
+/* 385. Двойной контур активного профиля, контрастные размеры */
+.shell:has(.ctor) :is(.qf-caption,.qf-selection,.qf-checkout,.qc-business,.quick-fields,.ctor-side) {font-variant-numeric:tabular-nums}
+.ctor .qf-selection,.ctor .prod-card.is-on {border:1px solid var(--c-primary);border-inline-start:4px solid var(--c-primary);box-shadow:inset 0 0 0 2px var(--c-surface),inset 0 0 0 3px var(--c-primary-line)}
+.ctor .qf-caption .qc-product {flex:0 1 116px}
+.ctor .qf-caption {gap:4px;flex-shrink:0}
+.ctor .qf-caption .qc-sides-switch .q-icon{display:none}
+.ctor .qf-caption :is(.qc-view-dock,.qc-sides-switch) button {font-size:13px;padding:3px 5px}
+.ctor .qf-items {display:none}
+.ctor .qf-checkout .qc-amount b{font-size:15px}
+.ctor .qf-checkout .qc-amount span{font-size:14px}
+.ctor .qf-checkout .qc-amount:disabled{cursor:progress}
+.ctor .qf-checkout .qc-doc-row>.btn,.ctor .qf-checkout .qc-commit-actions>.btn{display:inline-flex;gap:3px;align-items:center;justify-content:center;padding-inline:7px;font-size:14px;white-space:normal;text-align:center}
+.ctor .qf-checkout .qc-commit-actions:empty{display:none}
+.ctor .qf-checkout .qc-doc-row{gap:4px}
+.ctor .qf-checkout .qc-review svg{display:none}
+.ctor .qf-selection .cell-head {margin:0;border:0;padding:0}
+.ctor .qf-selection .cell-dims {margin:4px 0 0}
+.ctor .qf-selection .many-tgl{font-size:13px}
+.ctor .ctor-side .qc-tools :is(.qc-primary-grid,.qc-pinned) button>span{overflow-wrap:normal;hyphens:auto}
+.ctor .ctor-side .qc-tools .qc-primary-grid {grid-template-columns:1fr}
+.ctor .ctor-side .qc-tools .qc-primary-grid button{display:flex;flex-direction:row;justify-content:flex-start;align-items:center;text-align:left;padding-inline:8px}
+.ctor .ctor-side .qc-tools .qc-primary-grid button svg{flex:none}
+.ctor .ctor-side .qc-tools .qc-primary-grid button>span {font-size:14px}
+.ctor .ctor-side .qc-tools .qc-primary-grid button[aria-disabled=true]{opacity:1;color:#536171;background:var(--c-tint-2)}
+.ctor .ctor-side .qc-tools .qc-primary-grid button[aria-disabled=true] svg{opacity:.75}
+.ctor .stage-legend{font-size:13px;line-height:1.35;max-height:3em;overflow:auto;scrollbar-width:thin}
+.ctor.ctor>.stage>.stage__body{min-height:0;min-width:0}
+.ctor.ctor>.stage{min-height:0;min-width:0}
+#topbar-slot .quick-fields .ctor-bar__main .qf-profile>button,.ctor .quick-fields .qf-profile>button {display:block;height:100%;padding:15px 7px 1px;line-height:20px;font-weight:600;font-size:14px}
+#topbar-slot .quick-fields .ctor-bar__main .qf-profile,.ctor .quick-fields .qf-profile {height:42px;min-height:42px;position:relative;padding:0}
+#topbar-slot .quick-fields .qf-profile>span,.ctor .quick-fields .qf-profile>span{position:absolute;top:2px;left:7px;font-size:12px;line-height:14px;pointer-events:none}
+.ctor .qf-caption input,.ctor .ctor-side input,.ctor .cell-dims,.ctor .stage-legend,.ctor .qf-selection .small {color:var(--c-text)}
+.ctor .qf-caption input::placeholder {color:var(--c-text);opacity:1}
+.ctor .qf-caption button:focus-visible,.qf-catalog :focus-visible,.ctor :focus-visible,#topbar-slot :focus-visible {outline:2px solid #005eae;outline-offset:-2px}
+.ctor .fg-issues:not(.fg-error),.ctor .fg-issues.fg-error {position:absolute;bottom:6px;left:auto;right:6px;transform:none;max-width:75%;white-space:normal;font-size:13px}
+@media(min-width:901px) {
+ .ctor.ctor.ctor--top:not(.ctor--focus):has(.qf-checkout){height:calc(100dvh - var(--tb-h,100px) - 14px);min-height:340px}
+ .page:has(>.ctor--top){padding:7px 8px}
+ .ctor.ctor.ctor--top:not(.ctor--focus)>.stage{padding:5px;gap:4px}
+ .ctor .stage__body {gap:4px}
+ .ctor .qf-caption .qc-view-dock{margin-left:auto}
+}
+@media(min-width:901px) and (max-width:1200px) {
+ .ctor.ctor.ctor--top:not(.ctor--focus):has(.qf-checkout){column-gap:6px;grid-template-columns:minmax(0,1fr) 250px}
+ .ctor .stage__body.has-strip>.prod-strip:not(.qf-unfold){display:none}
+ .ctor .stage .qf-items{display:inline-block;font-size:13px;min-height:30px;padding:3px 5px;border:1px solid var(--c-primary-line);background:var(--c-primary-soft);color:var(--c-primary);border-radius:6px;cursor:pointer}
+ .ctor .qf-caption .qc-product{flex:1 1 72px;max-width:114px}
+ .ctor .qf-caption {font-size:13px}
+ .ctor .qf-caption .qc-view-dock{margin-left:0}
+ .ctor .qf-caption .qc-sides-switch {margin-left:auto}
+}
+@media(max-width:900px){
+ .shell:has(.ctor) .sidebar:not(.is-open){transform:translateX(-105%);visibility:hidden}
+ .ctor>.quick-fields .ctor-bar__main>:is(.bar-f,.qc-glazing){min-width:0;flex:1 1 148px}
+ .ctor>.quick-fields .ctor-bar__main .quick-nav{flex:1 1 100%;max-width:100%}
+ .ctor>.quick-fields .ctor-bar__main>.qf-profile {min-width:145px}
+ .ctor .qf-checkout {display:flex;flex-wrap:wrap;max-width:100%;padding:6px;background:var(--c-surface);order:4}
+ .ctor .qf-checkout .qc-doc-row{max-width:100%;flex-wrap:wrap}
+ .ctor .qf-caption {flex-wrap:wrap;gap:5px}
+ .ctor .qf-caption .qc-view-dock {margin-left:0}
+ .ctor .qf-caption .qc-product {flex:auto}
+ .ctor .qf-caption .qc-sides-switch {margin-left:0}
+ .ctor .stage__canvas {min-height:290px}
+ .ctor .qf-caption .qc-product input,.qf-catalog input {font-size:16px}
+}
+@media(max-width:520px){
+ #topbar-slot>.qc-business.qc-business--left .qf-save {margin-left:0;justify-content:space-between;flex:1 1 100%}
+ .ctor .qf-caption .qc-sides-switch {flex:0 1 auto}
+ .ctor .qf-caption :is(.qc-view-dock,.qc-sides-switch) button {padding:3px 5px}
+}
+
+@media(max-width:900px){
+ .topbar:has(.qc-business)>.topbar__title {display:none}
+ .topbar:has(.qc-business){padding:4px 7px}
+ .page:has(.ctor){padding:6px}
+ .ctor>.quick-fields.ctor-bar .ctor-bar__main .qf-profile>span,.ctor>.quick-fields.ctor-bar .ctor-bar__main .qc-cap {display:block!important}
+ .ctor .stage__body.has-strip>.prod-strip:not(.qf-unfold){display:none}
+ .ctor .stage .qf-items{display:inline-block;font-size:14px;min-height:32px;border-radius:6px;border:1px solid var(--c-border);background:var(--c-primary-soft);color:var(--c-primary)}
+ .ctor .qf-caption .qc-product{max-width:124px;flex:1 1 74px}
+ .ctor.ctor:not(.ctor--focus) {display:flex;flex-direction:column;gap:7px}
+ .ctor.ctor:not(.ctor--focus)>.stage{padding:5px;gap:4px}
+ .ctor.ctor:not(.ctor--focus)>.qf-checkout{order:0}
+ .ctor.ctor:not(.ctor--focus)>.ctor-side{order:1}
+ .ctor .qf-checkout .qc-doc-row{flex:auto;flex-wrap:wrap}
+ .ctor .qf-checkout .qc-doc-row .btn{flex:auto}
+ .ctor .qf-checkout .qc-amount span{white-space:normal}
+ .ctor .qf-checkout .qc-amount {height:auto}
+ .ctor .quick-fields.ctor-bar>.ctor-bar__main>.quick-nav .quick-material{flex:1 1 auto;min-width:115px}
+ .ctor .quick-fields.ctor-bar>.ctor-bar__main>.quick-nav .quick-templates {flex:none}
+ .ctor .quick-fields.ctor-bar>.ctor-bar__main>.quick-nav .quick-templates span:last-child{display:inline}
+}
+.ctor .ctor-side .qc-commit {position:static}
+.ctor .stage__canvas>.fg-issues {position:absolute;bottom:6px;right:6px;left:auto;z-index:4;max-width:65%;transform:none}
+.ctor .qf-caption{font-size:14px}
+.ctor .stage__canvas > .drawing-wrap{padding:2px}
+@media(min-width:901px) and (max-width:1200px){
+ .shell.shell--rail:has(.ctor--top){grid-template-columns:50px minmax(0,1fr)}
+ .shell.shell--rail:has(.ctor--top) .sidebar:not(.is-peek){width:50px;padding-inline:4px}
+ .ctor.ctor.ctor--top:not(.ctor--focus):has(.qf-checkout){grid-template-columns:minmax(0,1fr) 246px}
+ .page:has(>.ctor--top){padding-inline:5px}
+ .ctor .qf-caption .qc-product {max-width:100px}
+}
+
+@media(max-width:900px){
+ .ctor.ctor:not(.ctor--focus) {align-items:stretch;width:100%;height:auto;min-width:0}
+ .ctor.ctor:not(.ctor--focus)>:is(.stage,.ctor-side,.quick-fields.ctor-bar,.qf-checkout) {flex:0 0 auto!important;width:100%!important;align-self:stretch;box-sizing:border-box;min-width:0}
+ .ctor.ctor:not(.ctor--focus)>.stage {display:flex;flex-direction:column;height:auto}
+ .ctor.ctor:not(.ctor--focus)>.stage>.stage__body {display:flex;flex:0 0 auto;min-height:0;height:auto;width:100%}
+ .ctor.ctor:not(.ctor--focus)>.stage>.stage__body>.stage__canvas {width:100%;flex:none;height:clamp(290px,43dvh,500px);min-height:290px}
+ .ctor>.quick-fields.ctor-bar {align-content:start;min-height:0!important}
+ .ctor>.quick-fields.ctor-bar>.ctor-bar__main {flex:1 1 100%;width:100%;max-width:100%}
+ .ctor>.quick-fields.ctor-bar>.ctor-bar__main .qf-profile {display:block;max-width:none}
+ .ctor>.quick-fields.ctor-bar>.ctor-bar__main .qf-profile>span {display:block!important;clip-path:none;width:auto;height:auto;overflow:visible}
+ .ctor.ctor:not(.ctor--focus)>.ctor-side{display:flex;flex-direction:column;max-height:none;position:static}
+}
+@media(min-width:901px){
+ .workspace:has(.ctor--top)>.page {min-height:0}
+ .ctor:not(.ctor--focus)>.stage .stage-legend {max-height:1.5em;min-height:0!important}
+ .ctor:not(.ctor--focus)>.stage .stage__canvas .drawing-wrap {inset:0;padding:0}
+}
+
+.ctor .qf-checkout .qc-doc-row .btn.qc-review {width:auto!important;max-width:none!important;flex:0 0 auto!important;min-width:90px}
+.ctor .qf-checkout .qc-doc-row {min-width:0}
+.ctor .qf-checkout .qc-doc-row .btn {flex:none}
+.ctor .ctor-side .qc-tools .qc-primary-grid button {min-height:36px}
+.ctor .ctor-side.qc-compact-tools .qc-tools .qc-primary-grid button {min-height:32px}
+.ctor .ctor-side :is(.qc-fold-buttons,.qc-sides) button {font-size:13px}
+@media(max-width:900px){
+ .ctor>.quick-fields.ctor-bar .ctor-bar__main>.qf-profile>span {display:block!important;position:absolute;inset:1px auto auto 6px;visibility:visible;opacity:1;font-size:12px}
+ .ctor .qf-checkout .qc-doc-row .btn {flex:auto}
+ .ctor .qf-checkout button {max-width:100%}
+}
+
+/* 386. Загрузка и отдельный список деталей без масштабирования текста */
+.qf-loading {display:flex;align-items:center;justify-content:center;gap:10px;padding:12px;color:var(--c-text);background:var(--c-surface);border-radius:8px;font-size:15px}
+.stage__canvas>.qf-loading {position:absolute;inset:42% auto auto 50%;transform:translateX(-50%);z-index:8;box-shadow:0 2px 14px #15284220}
+.qf-loading[aria-busy=true]::before{content:'';flex:none;width:16px;height:16px;border:2px solid var(--c-primary-line);border-top-color:var(--c-primary);border-radius:50%;animation:qf-spin .8s linear infinite}
+@keyframes qf-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.qf-loading[aria-busy=true]::before{animation:none}}
+.hw-assembly .asm-frame.qf-assembly,.asm-full.qf-assembly,.asm-v>.qf-assembly {
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,36%);grid-template-rows:minmax(0,1fr);gap:8px;min-width:0;min-height:0;place-items:center
+}
+.qf-assembly>.asm-v__list {position:static;align-self:stretch;justify-self:stretch;min-height:0;max-height:100%;overscroll-behavior:contain;justify-content:flex-start;overflow:auto;touch-action:pan-y;font-size:14px;line-height:1.35;gap:3px;color:#101821;background:white}
+.qf-assembly>.asm-v__list li {min-width:0;flex:none;padding:5px 2px;cursor:pointer;grid-template-columns:1.6em minmax(0,1fr) auto}
+.qf-assembly>.asm-v__list li:focus-visible{outline:2px solid #005eae;outline-offset:-2px}
+.qf-assembly>.asm-v__list li span {white-space:normal;overflow:visible}
+.qf-assembly>.asm-v__list li b {display:block;font-size:14px}
+.qf-assembly>.asm-v__list li.is-sel {background:#d9eefd;box-shadow:inset 3px 0 #005eae}
+.spec-dlg .hw-assembly .qf-assembly.asm-frame .asm-v__box {width:min(100%,calc(100cqh * var(--r)));max-width:100%}
+.asm-full.qf-assembly .asm-v__box.is-full {width:min(100%,calc((100dvh - 100px)*var(--r)))!important}
+@media(max-width:740px){
+ .asm-full.qf-assembly,.hw-assembly .asm-frame.qf-assembly{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)}
+ .asm-full.qf-assembly .asm-v__box.is-full {width:min(100%,calc((60dvh - 65px)*var(--r)))!important}
+ .spec-dlg .hw-assembly .qf-assembly.asm-frame .asm-v__box{width:min(100%,calc((60cqh - 5px) * var(--r)))}
+}
+
+#topbar-slot>.quick-fields.ctor-bar>#qf-params:not(.qf-closed),.ctor>.quick-fields.ctor-bar>#qf-params:not(.qf-closed){display:flex!important;order:4;min-width:0;flex:1 1 100%;align-items:center;justify-content:flex-end}
+#topbar-slot .quick-fields.ctor-bar #qf-params>.ctor-bar__grp--params,.ctor .quick-fields.ctor-bar #qf-params>.ctor-bar__grp--params {display:grid!important;grid-auto-columns:minmax(0,1fr);width:100%;max-width:none;flex:1 1 auto}
+#topbar-slot .quick-fields.ctor-bar #qf-params .bar-chip__t,.ctor .quick-fields.ctor-bar #qf-params .bar-chip__t{font-size:13px!important;display:inline!important}
+@media(max-width:530px){.ctor .quick-fields.ctor-bar #qf-params>.ctor-bar__grp--params {grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.hw-assembly .asm-v:has(.qf-assembly) {width:100%;justify-self:stretch;align-self:stretch}
+.hw-assembly .asm-frame.qf-assembly {width:100%;height:100%;align-self:stretch;justify-self:stretch;grid-template-columns:minmax(0,1fr) minmax(0,39%)}
+.hw-assembly .asm-v__chk {white-space:nowrap;flex-shrink:0}
+.hw-assembly .asm-v__head .asm-v__chk {min-width:max-content}
+@container (max-width:930px) {
+ .hw-assembly .asm-frame.qf-assembly {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)}
+ .spec-dlg .hw-assembly .qf-assembly.asm-frame .asm-v__box{width:min(100%,calc((60cqh - 5px) * var(--r)))}
+}
+@media(max-width:740px){.hw-assembly .asm-frame.qf-assembly{grid-template-columns:minmax(0,1fr)}}
+
+.ctor .qf-dim {border:0;border-bottom:1px dotted var(--c-primary);cursor:pointer;color:var(--c-text);font-size:14px;font-weight:600;background:transparent;min-height:28px;padding:2px}
+.ctor .qf-checkout .qc-amount :is(b,span){overflow-wrap:anywhere;white-space:normal}
+.ctor .qf-checkout .qc-amount {max-width:min(100%,340px)}
+.ctor .qf-checkout .qc-price {min-width:0;max-width:100%}
+#quickPrice .price-card :is(.price-card__main,.price-card__sub,.pc-mk,.mount-tgl label,.noprice-alert,.pb__sub,.pb__name,.pb__row,.pb__foot small,.pb>small){font-size:14px;line-height:1.3}
+#quickPrice .price-card .price-card__ctl {flex-wrap:wrap;gap:5px}
+#quickPrice .price-card .price-card__main b{font-size:18px}
+#quickPrice .price-card .pb__sub{display:flex;flex-wrap:wrap}
+#quickPrice .price-card .pb__sub .pb__mk{font-size:13px}
+#quickPrice .price-card .pb__foot>div{flex-wrap:wrap}
+#topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.qf-profile {flex:1.4 1 166px!important}
+#topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.qc-glazing {flex:.9 1 130px!important}
+#topbar-slot .quick-fields.ctor-bar .ctor-bar__main>.qf-profile>button{font-weight:500}
+.ctor .qf-selection .cell-head__r {width:100%}
+.ctor .qf-selection .many-tgl {font-weight:500}
+.ctor .qf-caption button.qf-dim:hover{color:var(--c-primary)}
+@media(min-width:901px) and (max-width:1260px) {
+ .ctor .qf-checkout .qc-price {flex:1 1 235px}
+ .ctor .qf-checkout .qc-doc-row {flex:1 1 310px;justify-content:center}
+ .ctor .qf-checkout .qc-commit-actions {flex:0 1 205px}
+ .ctor .qf-checkout .qc-doc-row>.btn {padding:3px 5px}
+}
+@media(min-width:901px) and (max-height:640px){
+ .ctor .qf-caption .qc-product {max-width:99px}
+}
+
+@media(max-width:900px){
+ .ctor.ctor .quick-fields.ctor-bar>.ctor-bar__main>:is(.qf-profile,.hw-picker) {display:flex!important;flex-direction:column;align-items:stretch;height:auto;min-height:52px;gap:2px}
+ .ctor.ctor .quick-fields.ctor-bar>.ctor-bar__main>:is(.qf-profile,.hw-picker)>span:first-child {position:static!important;display:block!important;clip:auto;clip-path:none;opacity:1!important;font-weight:500;color:var(--c-text);font-size:13px!important;line-height:16px;height:auto;width:auto;background:transparent}
+ .ctor.ctor .quick-fields.ctor-bar>.ctor-bar__main>.qf-profile>button {height:36px;padding:3px 6px;background:var(--c-surface);border:1px solid var(--c-border);border-radius:7px}
+ .ctor .stage__canvas:has(>.fg-issues)>.drawing-wrap{bottom:38px}
+ .ctor .stage__canvas .mat-badge{padding:3px 5px;font-size:13px;bottom:4px}
+ .ctor .stage__canvas .mat-badge small{display:inline;margin-left:4px}
+ .ctor .stage__canvas>.fg-issues {max-width:55%;padding:4px 6px}
+ .ctor .qf-caption .qc-product input{height:32px}
+ .ctor>.quick-fields.ctor-bar .ctor-bar__main>.qc-glazing{order:5;flex:1 1 100%}
+ .ctor .qf-options {font-size:14px}
+}
+
+.qf-save .btn {white-space:normal;height:auto;min-height:34px;max-width:100%}
+.ctor .qf-checkout .qc-commit-actions:not(:has(button)){display:none}
+@media(max-width:540px){.qf-save .btn{flex:1 1 170px}.qf-save>span{flex:0 1 auto}}

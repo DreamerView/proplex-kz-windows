@@ -208,9 +208,59 @@ final class Catalog
         return $by[$hardwareId] ?? [];
     }
 
+    // Названия из https://crystallit.com/decors/podokonniki/ . Цвета — экранные приближения.
+    public const SILL_DECORS = [
+        'Альпийский сланец' => ['#555559','stone'],
+        'Антик серый' => ['#c1bcb6','stone'],
+        'Антрацит' => ['#393e44','solid'],
+        'Белый глянцевый' => ['#f7f8f7','solid'],
+        'Белый дуб, глянцевый' => ['#ebe4d5','wood'],
+        'Белый дуб, матовый' => ['#ebe4d5','wood'],
+        'Белый матовый' => ['#f7f8f7','solid'],
+        'Белый сатин' => ['#f3f1ed','solid'],
+        'Бристол, глянцевый' => ['#b39d85','stone'],
+        'Бристол, матовый' => ['#b39d85','stone'],
+        'Венге, глянцевый' => ['#4c3129','wood'],
+        'Венге, матовый' => ['#4c3129','wood'],
+        'Вилья' => ['#bfb4a9','stone'],
+        'Глория' => ['#e0d7ca','stone'],
+        'Графит clean touch' => ['#48484a','solid'],
+        'Графит глубокий, глянцевый' => ['#36373a','solid'],
+        'Золотой дуб, глянцевый' => ['#c48a47','wood'],
+        'Золотой дуб, матовый' => ['#c48a47','wood'],
+        'Кремовый' => ['#f4e9d2','solid'],
+        'Махагон, глянцевый' => ['#783828','wood'],
+        'Метелик' => ['#e2dad7','stone'],
+        'Мрамор, глянцевый' => ['#dedbd7','stone'],
+        'Мрамор, матовый' => ['#dedbd7','stone'],
+        'Натуральный дуб, глянцевый' => ['#caa471','wood'],
+        'Натуральный дуб, матовый' => ['#caa471','wood'],
+        'Оранж' => ['#ed8327','solid'],
+        'Орех, глянцевый' => ['#875136','wood'],
+        'Орех, матовый' => ['#875136','wood'],
+        'Палермо, глянцевый' => ['#c8bcb3','stone'],
+        'Черный бархат' => ['#232325','solid'],
+    ];
+
+    public function crystallit(string $decor): array
+    {
+        if (!isset(self::SILL_DECORS[$decor])) throw new \App\HttpException('Выберите декор Crystallit заново',422);
+        [$hex,$pattern]=self::SILL_DECORS[$decor];
+        $name='Crystallit '.$decor;
+        $matches=[];
+        foreach ($this->rows('articles','active = 1 AND system_id IS NULL') as $a) {
+            if ($a['role']!=='sill' || $a['system_id']!==null || !in_array($a['unit'],['м²','м2'],true)) continue;
+            $label=preg_replace('/^подоконник\s+/iu','',trim($a['name']));
+            if (mb_strtolower($label)===mb_strtolower($name)) $matches[]=$a;
+        }
+        $article=count($matches)===1 && $matches[0]['price']>0 ? $matches[0] : null;
+        return compact('name','hex','pattern','article');
+    }
+
     public function generalArticle(string $role): ?array
     {
         foreach ($this->rows('articles', 'active = 1 AND system_id IS NULL') as $a) {
+            if ($role==='sill' && preg_match('/\bCrystallit\b/iu',$a['name']??'')) continue;
             if ($a['system_id'] === null && $a['role'] === $role) return $a;
         }
         return null;
@@ -699,6 +749,7 @@ final class Catalog
             'mount_fixings' => $pick($this->mountFixings(), ['id', 'grp', 'kind', 'length_mm']),
             'install_services' => $pick($this->installServices(), ['id', 'name', 'unit', 'price', 'per', 'qty', 'note']),
             // Откосы: виды панелей (сэндвич, ПВХ…) — выбор в конструкторе
+            'sill_decors' => self::SILL_DECORS,
             'slopes' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'slope' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name', 'price']),
             // Металл для отливов и нащельников по размерам
             'flashings' => $pick(array_values(array_filter($this->rows('articles'), fn($a) => $a['role'] === 'flashing' && $a['system_id'] === null && (int)$a['active'] === 1)), ['id', 'sku', 'name']),

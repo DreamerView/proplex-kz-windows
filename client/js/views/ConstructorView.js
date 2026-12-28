@@ -347,7 +347,8 @@ export default {
               </select></label>
             <label v-for="(label, el) in ACC_LABELS" :key="el" class="kv__row">
               <span><i class="kv__dot" :style="{ background: result?.geometry.acc?.[el] || '#fff' }"></i>{{ label }}<i v-if="AUTO_ACC.includes(el) && !c.acc_manual?.[el]" class="acc-auto" title="Подобрано под цвет профиля">авто</i></span>
-              <select :value="c.acc?.[el] || ''" @change="setAcc(el, $event.target.value)">
+              <span v-if="el==='sill' && c.extras?.sill_decor && (c.extras.sill_depth || c.extras.unit_sills?.some(u=>u.sill_depth))">Crystallit · {{c.extras.sill_decor}}</span>
+              <select v-else :value="c.acc?.[el] || ''" @change="setAcc(el, $event.target.value)">
                 <option v-for="a in accList(el)" :key="a.id" :value="a.is_default ? '' : a.id">{{ a.name }}</option>
               </select></label>
             <label v-if="showHandleOut" class="kv__row" title="Дверь, снаружи и изнутри разный цвет: ручка снаружи — под наружный цвет. Это два гарнитура целиком, их разбирают и собирают на месте">
@@ -478,6 +479,22 @@ export default {
           <div class="kv">
             <label class="kv__row"><span>Подоконник</span>
               <select v-model.number="c.extras.sill_depth"><option :value="0">нет</option><option v-for="d in [150,200,250,300,350,400,450,500,600]" :key="d" :value="d">{{ d }} мм</option></select></label>
+            <template v-if="catalog.sill_decors && (c.extras.sill_depth || c.extras.unit_sills?.some(u=>u.sill_depth))">
+              <label class="kv__row"><span>Серия</span><select :value="c.extras.sill_decor?'cr':''" @change="c.extras.sill_decor=$event.target.value?'Белый матовый':''">
+                <option value="">Стандарт</option><option value="cr">Crystallit</option>
+              </select></label>
+              <template v-if="c.extras.sill_decor">
+                <label class="kv__row"><span><i class="kv__dot" :style="{background:catalog.sill_decors[c.extras.sill_decor]?.[0]}"></i>Декор</span>
+                <select v-model="c.extras.sill_decor"><option v-for="(tone,name) in catalog.sill_decors" :key="name" :value="name">{{name}}</option></select></label>
+                <div class="sill-sample">
+                  <svg viewBox="0 0 118 42" aria-label="Капинос подоконника" role="img" :fill="catalog.sill_decors[c.extras.sill_decor]?.[0]" stroke="#303a41" stroke-linejoin="round">
+                    <path d="M3 14L26 3H114L92 14Z"/><path d="M3 14H90Q96 14 96 20V37H87V24H3Z"/>
+                    <path d="M91 14L114 3V27L96 37V20Q96 15 91 14Z"/><path d="M4 16H90Q94 16 94 21" fill="none" stroke="#fff" opacity=".65"/>
+                  </svg><span>Для всех блоков<br><a href="https://crystallit.com/decors/podokonniki/" target="_blank" rel="noopener noreferrer">Образцы Crystallit ↗</a>
+                  <b v-if="!busy && !stale && result?.geometry.sill_finish?.priced===false">Стоимость не включена</b></span>
+                </div>
+              </template>
+            </template>
             <label class="kv__row"><span>Отлив</span>
               <select v-model.number="c.extras.drip_depth"><option :value="0">нет</option><option v-for="d in [100,150,200,250,300]" :key="d" :value="d">{{ d }} мм</option></select></label>
             <div class="kv__row"><span>По размерам</span>
@@ -4420,7 +4437,7 @@ export default {
     const extrasSummary = computed(() => {
       const e = c.value?.extras || {};
       const p = [];
-      if (e.sill_depth) p.push('подок. ' + e.sill_depth);
+      if (e.sill_depth) p.push((e.sill_decor?'Crystallit '+e.sill_decor+' ':'подок. ') + e.sill_depth);
       if (e.drip_depth) p.push('отлив ' + e.drip_depth);
       if (flashShort.value) p.push(flashShort.value + ' по размерам');
       if (e.slope_depth) p.push('откосы ' + e.slope_depth);

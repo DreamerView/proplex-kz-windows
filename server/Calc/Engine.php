@@ -272,6 +272,20 @@ final class Engine
     private array $beamInputs = [];
     private array $windBasis = [];
     private float $sillM = 0.0;
+    private ?array $sillFinish=null;
+
+    private function addSill(float $area,string $note): void
+    {
+        if (!$this->sillFinish) {
+            $this->add($this->catalog->generalArticle('sill'),$area,$note);
+        } elseif ($this->sillFinish['article']) {
+            $this->add($this->sillFinish['article'],$area,$note);
+        } else {
+            $name=$this->sillFinish['name'];
+            $this->warnOnce("Подоконник $name не включён в цену. Задайте один общий артикул с названием «$name» и ценой за м².");
+            $this->line('sill_unpriced','Доп. элементы','',"Подоконник $name — без цены, $note",'м²',0,$area,$area,55);
+        }
+    }
     /** Брусья по видам — для правил «на брус с шагом». */
     private array $bars = ['frame' => [], 'sash' => [], 'mullion' => [], 'threshold' => [], 'addon' => []];
     private array $kitUsage = [];
@@ -500,6 +514,12 @@ final class Engine
         foreach (['handle', 'seal', 'hinge_cover', 'sill', 'drip', 'mosquito', 'slope'] as $el) {
             $this->acc[$el] = $this->catalog->accColor($el, (int)($c['acc'][$el] ?? 0));
         }
+        $this->sillFinish=null;
+        $sx=$c['extras']??[];
+        if (!$item && !empty($sx['sill_decor']) && (!empty($sx['sill_depth']) || array_filter(array_column((array)($sx['unit_sills']??[]),'sill_depth')))) {
+            $this->sillFinish=$this->catalog->crystallit((string)$sx['sill_decor']);
+            $this->acc['sill']=['hex'=>$this->sillFinish['hex'],'name'=>$this->sillFinish['name'],'is_default'=>true,'price_add'=>0];
+        }
         if ($alu) {
             $hc = $c['alu_hinge'] ?? $c['hw_color'] ?? null;
             if (in_array($hc, ['black','silver'], true)) $this->geo['hinge_hex'] = $hc === 'black' ? '#232730' : '#b9c1c9';
@@ -705,6 +725,7 @@ final class Engine
                 'sill' => !empty($c['extras']['sill_depth']), 'drip' => !empty($c['extras']['drip_depth']) || $this->flashDrip > 0,
                 ...($this->flashingOut ? ['flashings' => $this->flashingOut] : []),
                 'unit_sills' => $this->unitSills,
+                ...($this->sillFinish ? ['sill_finish'=>array_diff_key($this->sillFinish,['article'=>true])+['priced'=>!!$this->sillFinish['article']]] : []),
                 'sill_depth' => (int)($c['extras']['sill_depth'] ?? 0), 'drip_depth' => (int)($c['extras']['drip_depth'] ?? 0) ?: $this->flashDrip,
                 'slope_depth' => (int)($c['extras']['slope_depth'] ?? 0), 'slope_sides' => (array)($c['extras']['slope_sides'] ?? ['left', 'right', 'top']), 'sill_overhang' => (float)($this->set['sill_overhang'] ?? 50),
             ] + $this->geo,
@@ -5021,7 +5042,7 @@ final class Engine
         if (!empty($e['sill_depth'])) {
             $this->count['sill'] = 1;
             $this->sillM2 = $len * (float)$e['sill_depth'] / 1e6;
-            $this->add($this->catalog->generalArticle('sill'), $len * (float)$e['sill_depth'] / 1e6, "× {$e['sill_depth']} мм, L=" . round($len));
+            $this->addSill($len * (float)$e['sill_depth'] / 1e6, "× {$e['sill_depth']} мм, L=" . round($len));
         }
         if (!empty($e['drip_depth'])) {
             $this->count['drip_m'] = $len / 1000;
@@ -5038,7 +5059,7 @@ final class Engine
                 $this->count['sill']++;
                 $this->sillM += $ul / 1000;
                 $this->sillM2 += $ul * (float)$us['sill_depth'] / 1e6;
-                $this->add($this->catalog->generalArticle('sill'), $ul * (float)$us['sill_depth'] / 1e6, "$label × {$us['sill_depth']} мм, L=" . round($ul));
+                $this->addSill($ul * (float)$us['sill_depth'] / 1e6, "$label × {$us['sill_depth']} мм, L=" . round($ul));
             }
             if (!empty($us['drip_depth'])) {
                 $this->count['drip_m'] += $ul / 1000;
@@ -6904,7 +6925,10 @@ final class Engine
         elseif ($this->noSill && array_filter($this->geo['frames'], fn($f) => !empty($f['no_sill']))) $extras[] = 'без порога';
         if (!empty($e['closer'])) $extras[] = 'доводчик';
         if ($this->count['balcony_door']) $extras[] = 'балконная защёлка';
-        if (!empty($e['sill_depth'])) $extras[] = "подоконник {$e['sill_depth']} мм";
+        if ($this->sillFinish) {
+            $depths=array_filter(array_merge([$e['sill_depth']??0],array_column($this->unitSills,'sill_depth')));
+            $extras[]='подоконник '.$this->sillFinish['name'].' '.implode(' / ',array_unique($depths)).' мм'.($this->sillFinish['article']?'':' (стоимость не включена)');
+        } elseif (!empty($e['sill_depth'])) $extras[] = "подоконник {$e['sill_depth']} мм";
         if (!empty($e['drip_depth'])) $extras[] = "отлив {$e['drip_depth']} мм";
         foreach ($this->flashingOut as $f) $extras[] = mb_strtolower($f['name']) . ($f['label'] ? " ({$f['label']})" : '') . ' ' . implode('×', array_map(static fn($s) => Flashing::mm($s['l']), $f['sides'])) . ' мм';
         if (!empty($e['slope_depth'])) $extras[] = "откосы {$e['slope_depth']} мм";

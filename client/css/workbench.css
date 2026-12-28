@@ -350,3 +350,7 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .price-tree .pt-nav .pt-node button:last-child{min-width:0;overflow-wrap:anywhere;line-height:1.25;text-align:left}
 .price-tree .pt-nav .pt-node button.chosen{color:#082d50;font-weight:650;background:#e0effc;border-radius:4px}
 @media(min-width:1051px){.price-tree .pt-body{grid-template-columns:clamp(225px,20vw,310px) minmax(0,1fr)}}
+
+.sill-sample{display:flex;align-items:center;gap:10px;padding:5px 6px;border:1px solid #d1d8de;border-radius:5px;font-size:12px;line-height:1.35;color:#121921}
+.sill-sample svg{width:34%;max-width:118px;flex-shrink:0}
+.sill-sample b{display:block;color:#9e3914}

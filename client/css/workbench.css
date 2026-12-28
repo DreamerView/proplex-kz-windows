@@ -221,3 +221,10 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .wb-part-choice{display:grid;gap:3px;font-size:12px;border-top:1px solid var(--c-border);padding:5px 0;overflow-wrap:anywhere}
 .wb-part-choice select{width:100%;min-width:0;font:inherit;padding:4px}
 .wb-part-choice aside{display:grid;gap:4px;padding:6px;background:var(--c-primary-soft);border-radius:5px}
+
+.jb-assembly__plan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:10px;margin:6px 0;overflow-wrap:anywhere}
+.jb-assembly__row{padding:3px 0;border-top:1px solid #a6b4bf;break-inside:avoid}
+.jb-assembly__row b{color:#17466a}
+.jb-assembly .jb__dwg{align-self:start;break-inside:avoid}
+@media screen and (max-width:720px){.jb-assembly__plan{grid-template-columns:1fr}}
+@media print{.jb-assembly__plan{font-size:8pt;line-height:1.2}.jb-assembly__row{padding:0.6mm 0}.jb-assembly .jb__dwg .drawing{max-height:78mm}}

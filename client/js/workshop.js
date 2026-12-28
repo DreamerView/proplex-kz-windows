@@ -74,3 +74,40 @@ export function markSheets(products,job,plan,kind='',only=''){
   }
   return pages;
 }
+
+// Match only by the production field path and sub-pane number, never by equal dimensions.
+export function assemblySheet(m){
+  const tags=new Map(), cells=new Map(), seen=new Set(), locations=new Set();
+  const key=(cell,part)=>JSON.stringify([String(cell),Number(part||1)]);
+  for(const c of m.p.geometry?.cells||[]){
+    const id=String(c.path);
+    if(c.path==null||c.void)continue;
+    cells.set(id,cells.has(id)?null:c);
+  }
+  const glass=m.rows.filter(r=>r.prefix==='G');
+  for(const r of glass){
+    const f=m.p.fills[r.i],k=key(f.cell,f.part);
+    if(seen.has(k))locations.add(k);
+    seen.add(k);
+  }
+  const panes=glass.map(r=>{
+    const f=m.p.fills[r.i],id=String(f.cell),c=cells.get(id),index=Number(f.part||1)-1;
+    const parts=c?.parts?.length?c.parts:[{glass:c?.glass}];
+    const g=parts[index]?.glass;
+    const match=c&&f.cell!=null&&(!locations.has(key(id,f.part)))&&(parts.length===1||f.part)
+      &&g&&g.w>0&&g.h>0&&+g.w===+f.w&&+g.h===+f.h;
+    const tag='G'+(r.i+1);
+    if(match){
+      if(!tags.has(id))tags.set(id,[]);
+      tags.get(id)[index]=tag;
+    }
+    return {...r,tag,match:!!match,field:!match?'Сверить':c.sash?(c.type?.startsWith('door')?'Д':'С')+c.sash.n:'Глухое'};
+  });
+  const missing=[...cells].some(([id,c])=>!c||Array.from({length:c.parts?.length||1},(_,i)=>tags.get(id)?.[i]).some(x=>!x));
+  const hardware=(m.p.sashes||[]).map(s=>({...s,
+    list:[['Створка',s.parts_sash],['Рама',s.parts_frame]].filter(([,a])=>a?.length)
+      .map(([mount,a])=>({mount,parts:a.map(x=>(x.sku||x.name)+' × '+x.qty).join(', ')}))
+  }));
+  return {...m,tags,panes,hardware,unmatched:missing||panes.some(r=>!r.match),
+    profiles:m.rows.filter(r=>r.prefix==='P'),warn:(m.p.warnings||[]).filter(w=>!/цен[аыу]? |₸/i.test(w))};
+}

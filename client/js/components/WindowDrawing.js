@@ -155,6 +155,7 @@ export default {
     beadDetail: Boolean,
     /** Для клиента (КП, печать): крупные размеры, без отверстий, подкладок и запоров. */
     sheet: Boolean,
+    assemblyTags: Map,
     clean: { type: Boolean, default: false },
     /** Крупные размеры на маленьком эскизе (документы цеха), остальное — как обычно. */
     bigDims: { type: Boolean, default: false },
@@ -1295,6 +1296,8 @@ export default {
         const r=rect||c.glazing, g0=glass||{};
         const size=c.void?c.light:g0;
         const lines=[];
+        const tag=props.assemblyTags?.get(String(c.path))?.[i];
+        if(tag)lines.push(tag);
         if(!i && c.sash)lines.push((c.type.startsWith('door')?'Д':'С')+c.sash.n+(c.type.startsWith('door')||c.awning?(c.type.startsWith('door_out')||c.awning?' наружу':' внутрь'):'')+(c.mosquito?' · сетка':''));
         if(!i && c.reverse)lines.push((c.reverse.leaf||'K24')+' + '+c.reverse.sku);
         if(c.void)lines.push('Проём');

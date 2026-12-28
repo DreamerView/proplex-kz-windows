@@ -767,6 +767,8 @@ final class Engine
         }
         require_once __DIR__.'/HardwareAudit.php';
         $result['hardware_review']=HardwareAudit::inspect($result);
+        require_once __DIR__.'/ReleaseCheck.php';
+        $result['release_check']=ReleaseCheck::inspect($result,$result['hardware_review']);
         return $result;
     }
 

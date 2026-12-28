@@ -5,10 +5,10 @@ require_once __DIR__.'/AluReview.php';
 
 final class ReleaseCheck
 {
-    public static function inspect(array $r): array
+    public static function inspect(array $r, ?array $hardware=null): array
     {
         require_once __DIR__.'/HardwareAudit.php';
-        $hardware=HardwareAudit::inspect($r);
+        $hardware??=HardwareAudit::inspect($r);
         $stop=$hardware['stop']; $review=$hardware['review'];
         if (empty($r['geometry'])) $stop[]='Нет геометрии изделия';
         if (($r['geometry']['material']??$r['system']['material']??'')==='alu') {

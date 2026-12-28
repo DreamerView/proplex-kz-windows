@@ -104,7 +104,8 @@ export default {components:{OpeningChart,BeamDesk},
               <td :class="{'wb-alert':r.state==='error'}">{{r.text}}</td></tr></tbody></table></div>
             <small>Порог по длине из настроек. Для рассчитанных импостов учтён и ветер. Здесь J установленного вкладыша, ручная проба ниже его не заменяет.</small>
           </div>
-          <div v-if="wind.height!=null" class="wb-tools">
+          <p v-if="wind.site">Высота задана по этажу. Изменить её можно в «Умном технологе».</p>
+          <div v-else-if="wind.height!=null" class="wb-tools">
             <label>Высота на объекте, м <input type="number" min="0.01" max="200" step="any" :disabled="locked||disabled" :value="wind.height" @change="($event.target.validity.valid&&$event.target.value)?$emit('height',+$event.target.value):($event.target.value=wind.height)"></label>
             <button v-if="wind.own_height" :disabled="locked||disabled" @click="$emit('height',null)">Из настроек</button>
             <small>Изменяет расчёт изделия. Давление ниже можно менять для пробы.</small>

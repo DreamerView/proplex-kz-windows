@@ -431,6 +431,19 @@ final class Engine
         }
         if (array_key_exists('root', $c)) $c['root'] = self::cleanNode($c['root']);
         $this->c = $c;
+        if (isset($c['wind_site'])) {
+            $site=$c['wind_site'];
+            $city=is_string($site['city']??null)?KzClimate::city($site['city']):null;
+            $zone=$site['zone']??$city['wind_zone']??null;
+            $ter=$site['terrain']??null;
+            $floor=$site['floor']??null;
+            $step=$site['step']??null;
+            if (!$city || !is_scalar($zone) || !isset(self::WIND_ZONES[(string)$zone]) ||
+                !is_scalar($ter) || !isset(self::TERRAIN[(string)$ter]) ||
+                !is_numeric($floor) || (int)$floor!=$floor || $floor<1 || !is_numeric($step) || $step<=0 || $floor*$step>200)
+                throw new HttpException('Проверьте город, район, местность и высоту до 200 м',422);
+            $this->c['wind_height_m']=$floor*$step;
+        }
         $this->sys = $this->catalog->system((int)($c['system_id'] ?? 0));
         $this->roles = $this->catalog->articlesForSystem((int)$this->sys['id']);
         $this->alHauseVariant($c);
@@ -5339,7 +5352,7 @@ final class Engine
         if (!$alu && (!$this->steelByBar || $this->unitSystems)) return;
         [$p, $how] = $this->windPressure($alu);
         $this->windBasis = ['pressure'=>$p,'height'=>trim($how)!==''?$this->windHeight():null,
-            'own_height'=>isset($this->c['wind_height_m']), 'source'=>trim($how) ?: 'Задано вручную',
+            'site'=>$this->c['wind_site']??null,'own_height'=>isset($this->c['wind_height_m']), 'source'=>trim($how) ?: 'Задано вручную',
             'divisor'=>max(50.0,(float)($this->set['static_defl_div'] ?? 200))];
         if (!$this->isFacade() && empty($this->geo['mullions']) && empty($this->roles['mullion'])) return;
         if ($alu && $p<=0 && empty($this->roles['mullion']) && empty($this->over['mullion'])) return;
@@ -5560,11 +5573,13 @@ final class Engine
 
     private function windPressure(bool $warn = true): array
     {
-        $zone = (string)($this->set['static_wind_zone'] ?? 'manual');
+        $site=$this->c['wind_site']??null;
+        $zone = $site?'city':(string)($this->set['static_wind_zone'] ?? 'manual');
         $city = null;
         if ($zone === 'city') {
             // Район — по городу из настройки static_city (KzClimate); у города района нет — давление «вручную»
-            $city = KzClimate::city($this->set['static_city'] ?? '');
+            $city = KzClimate::city($site['city']??$this->set['static_city'] ?? '');
+            if (isset($site['zone'])) $city['wind_zone']=$site['zone'];
             $zone = (string)($city['wind_zone'] ?? 'manual');
             if ($warn && !isset(self::WIND_ZONES[$zone])) $this->warnOnce('Статика: ' . ($city ? "для города {$city['name']} ветровой район в программе не задан" : 'город не выбран (Настройки → Расчёт)')
                 . ' — взято давление ветра «вручную», ' . round((float)($this->set['static_wind_pa'] ?? 0)) . ' Па');
@@ -5572,14 +5587,14 @@ final class Engine
         if (!isset(self::WIND_ZONES[$zone])) return [(float)($this->set['static_wind_pa'] ?? 0), ''];
         $v = self::WIND_ZONES[$zone];
         $qb = 0.5 * 1.25 * $v * $v;
-        $ter = (string)($this->set['static_terrain'] ?? '3');
+        $ter = (string)($site['terrain']??$this->set['static_terrain'] ?? '3');
         [$z0, $zmin] = self::TERRAIN[$ter] ?? self::TERRAIN['3'];
         $z = max($zmin, $this->windHeight());
         $ln = log($z / $z0);
         $ce = (1 + 7 / $ln) * (0.19 * ($z0 / 0.05) ** 0.07 * $ln) ** 2;
         $cp = max(0.0, (float)($this->set['static_cp'] ?? 1.0));
         $rom = ['1' => 'I', '2' => 'II', '3' => 'III', '4' => 'IV', '5' => 'V', '6' => 'VI'];
-        return [$qb * $ce * $cp, ' (' . ($city ? $city['name'] . ', ' : '') . 'район ' . $rom[$zone] . ', ' . $v . ' м/с, высота ' . round($z) . ' м, местность ' . ($ter === '0' ? '0' : $rom[$ter]) . ')'];
+        return [$qb * $ce * $cp, ($site?'Этаж '.$site['floor'].' × '.$site['step'].' м · '.(isset($site['zone'])?'район по вводу':'район справочный'):'').' (' . ($city ? $city['name'] . ', ' : '') . 'район ' . $rom[$zone] . ', ' . $v . ' м/с, высота ' . round($z,2) . ' м, местность ' . ($ter === '0' ? '0' : $rom[$ter]) . ')'];
     }
 
     /**

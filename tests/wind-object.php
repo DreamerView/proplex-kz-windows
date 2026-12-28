@@ -2,17 +2,13 @@
 namespace App\Calc;
 if(PHP_SAPI!=='cli')exit;
 require __DIR__.'/wind-options.php';
-class ZoneCatalog extends WindCatalog {
-    function settings(){return ['static_wind_zone'=>'3','static_height_m'=>10]+parent::settings();}
+$site=['city'=>'astana','floor'=>9,'step'=>3.1,'terrain'=>'2'];
+$pressure=fn($input)=>(new Engine($cat))->calculate(['wind_site'=>$input]+$c)['engineering']['wind'];
+$w=$pressure($site);
+if(abs($w['height']-27.9)>1e-5||$w['pressure']<=$pressure(['city'=>'almaty']+$site)['pressure']||
+    $w['pressure']<=$pressure(['terrain'=>'4']+$site)['pressure']||
+    $pressure(['zone'=>'4','city'=>'aktau']+$site)['pressure']!==$w['pressure'])throw new \Exception('pressure');
+foreach([['floor'=>100],['city'=>'aktau'],['terrain'=>'6'],['floor'=>1.2]] as $bad){
+   try{$pressure($bad+$site);throw new \Exception('invalid');}catch(\App\HttpException $ex){}
 }
-$z=new ZoneCatalog($id,false);
-$z->roles=$cat->roles;$z->g=$cat->g;
-$values=[];
-foreach ([10,30] as $v) {
-    $e=new Engine($z);
-    $r=$e->calculate($c+['wind_height_m'=>$v]);
-    $values[]=$r['engineering']['wind']['pressure'];
-    if (empty($e->windOptions(false)['sets'])) throw new \Exception('no variants');
-}
-if ($values[0]<=0||$values[1]<=$values[0]) throw new \Exception('height');
-echo "Height and options OK\n";
+echo "Wind on site OK\n";

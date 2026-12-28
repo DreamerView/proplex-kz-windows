@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const src=readFileSync(new URL('../client/js/views/ConstructorView.js',import.meta.url),'utf8');
+const init=Function('ctx','barOf','moveMany','selected','levelOf','orderLocked','busy','stale','isFacadeSystem',src.slice(src.indexOf('    function ctxParts('),src.indexOf('    function ctxMullion('))+'return {ctxParts,ctxShift}');
+const ctx={},locked={},busy={},calls=[],m={dir:'h'},selected={value:'im:0:0'};
+const {ctxParts,ctxShift}=init(ctx,()=>({node:{},m}),x=>calls.push(x[0][1]),selected,()=>900,locked,busy,{},{});
+const e={cw:1301,ch:2100,mx:500,my:700};
+assert.deepEqual(ctxParts(e,'v'),[500,801]);
+assert.deepEqual(ctxParts(e,'h'),[1400,700]);
+assert.deepEqual(ctxParts({...e,half:true},'v'),[651,650]);
+for(const mx of ['',0,229,1072,500.2,NaN])assert.equal(ctxParts({...e,mx},'v'),null);
+const target={mull:{key:selected.value},level:710};
+ctx.value=target;ctxShift();m.dir='v';ctx.value=target;ctxShift();
+locked.value=true;ctx.value=target;ctxShift();locked.value=false;busy.value=true;ctxShift();
+assert.deepEqual(calls,[190,-190]);
+console.log('Axis offsets, direction, lock and pending guards OK');

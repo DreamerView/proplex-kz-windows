@@ -1183,6 +1183,12 @@ export default {
             <small v-else-if="ctx.bar && ctx.move && lineMode">Для поперечины выберите точку между двумя глухими полями не ближе 230 мм от края каждого.</small>
             <button v-if="ctx.bar && ctx.bar.dir==='v' && lineMode" class="ctx__item" type="button" @click="ctxLevels">Стыки всех стоек по высоте…</button>
             <template v-if="ctx.mull">
+              <div v-if="!isFacadeSystem && ctx.level!=null" class="wp-axis-edit" @keydown.stop>
+                <label>{{ctx.mull.dir==='v'?'Слева от края изделия':'От низа изделия'}}, мм
+                  <input type="number" step="1" min="1" v-model="ctx.level" @keydown.enter.prevent="ctxShift" @keydown.esc="ctx=null">
+                </label>
+                <button type="button" class="ctx__item" @click="ctxShift" :disabled="!Number.isInteger(ctx.level)||ctx.level<1||busy||stale||orderLocked">Сдвинуть</button>
+              </div>
               <button v-if="!isFacadeSystem" type="button" class="ctx__item" @click="ctx.mull.inner?centerInner():centerMullion();ctx=null">Поставить по центру</button>
               <details @toggle="fitCtx"><summary class="ctx-remove">Удалить {{ctx.mull.inner?'внутренний импост':isFacadeSystem?(ctx.mull.dir==='v'?'стойку':'ригель'):'импост'}}…</summary>
                 <small>Соседние поля объединятся. Вложенные деления и заполнения могут быть удалены.</small>
@@ -1206,11 +1212,14 @@ export default {
               <details v-if="!ctx.hole" @toggle="fitCtx"><summary>{{isFacadeSystem?'Добавить стойку или ригель':'Разделить поле импостом'}}…</summary>
                 <small>{{ctx.sash?'Створка останется слева или сверху, второе поле станет глухим.':'В пределах одной рамы.'}}</small>
                 <label class="ctx-half"><input type="checkbox" v-model="ctx.half"> Поровну вместо точки нажатия</label>
+              <div v-if="!ctx.half" class="wp-axis-edit" @keydown.stop @keydown.esc="ctx=null">
+                <label>Слева в поле, мм<input type="number" step="1" min="230" :max="ctx.cw-230" v-model="ctx.mx" @keydown.enter.prevent="ctxMullion('v')"></label>
+                <label>Снизу в поле, мм<input type="number" step="1" min="230" :max="ctx.ch-230" v-model="ctx.my" @keydown.enter.prevent="ctxMullion('h')"></label>
+              </div>
               <div class="ctx__pair">
-                <button type="button" class="ctx__tile" @click="ctxMullion('v')" :title="'Вертикальный импост: ячейка делится на ' + (ctx.half?Math.round(ctx.cw/2):ctx.lx) + ' и ' + (ctx.cw - (ctx.half?Math.round(ctx.cw/2):ctx.lx)) + ' мм'">
-                  <span class="ctx__pic" v-html="splitIcon('v', 2)"></span><span>{{ isFacadeSystem ? 'Стойка' : 'Вертикальный' }}<small>{{ (ctx.half?Math.round(ctx.cw/2):ctx.lx) }} | {{ ctx.cw - (ctx.half?Math.round(ctx.cw/2):ctx.lx) }}</small></span></button>
-                <button type="button" class="ctx__tile" @click="ctxMullion('h')" :title="'Горизонтальный импост: ячейка делится на ' + (ctx.half?Math.round(ctx.ch/2):ctx.ly) + ' и ' + (ctx.ch - (ctx.half?Math.round(ctx.ch/2):ctx.ly)) + ' мм'">
-                  <span class="ctx__pic" v-html="splitIcon('h', 2)"></span><span>{{ isFacadeSystem ? 'Ригель' : 'Горизонтальный' }}<small>{{ (ctx.half?Math.round(ctx.ch/2):ctx.ly) }} / {{ ctx.ch - (ctx.half?Math.round(ctx.ch/2):ctx.ly) }}</small></span></button>
+                <button v-for="d in ['v','h']" :key="d" type="button" class="ctx__tile" @click="ctxMullion(d)" :disabled="!ctxParts(ctx,d)||busy||stale||orderLocked">
+                  <span class="ctx__pic" v-html="splitIcon(d,2)"></span><span>{{d==='v'?(isFacadeSystem?'Стойка':'Вертикальный'):(isFacadeSystem?'Ригель':'Горизонтальный')}}<small>{{ctxParts(ctx,d)?.join(d==='v'?' | ':' / ')||'Мин. 230 мм'}}</small></span>
+                </button>
               </div>
               </details>
             </template>
@@ -7866,7 +7875,8 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       const node=cell && getNode(c.value.root,cell.path);
       const fill=cell?.void?'без заполнения':catalog.value.glass.find(a=>+a.id===+(node?.glass_id||c.value.glass_id))?.name||'по изделию';
       ctx.value={...e,...geo,cell:r?cell.path:null,mull,hole,steelById:{},dir:mull?.dir||dir,left:e.clientX,top:e.clientY,
-        joint,jointKey,title,bar,move,plan,sash:!!cell?.sash,inner:!!node?.inner,fill,half:false};
+        joint,jointKey,title,bar,move,plan,sash:!!cell?.sash,inner:!!node?.inner,fill,half:false,
+        mx:geo.lx,my:geo.ch-geo.ly,level:mull&&barOf(mull.key)?levelOf(barOf(mull.key).m):null};
       ctxPrev.value=null;
       nextTick(fitCtx);
     }
@@ -7919,9 +7929,26 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
      * Импост в точке щелчка правой кнопкой. Если ячейка уже в ряду с тем же направлением — импост добавляется в этот ряд
      * (без лишней вложенности), иначе ячейка делится на две части. Части не меньше 230 мм.
      */
+    function ctxParts(e,dir){
+      const span=dir==='v'?e.cw:e.ch;
+      const value=dir==='v'?e.mx:e.my;
+      if(!Number.isInteger(span)||(!e.half&&!Number.isInteger(value)))return null;
+      const a=e.half?Math.round(span/2):dir==='v'?value:span-value;
+      return a>=230 && span-a>=230?[a,span-a]:null;
+    }
+    function ctxShift(){
+      const e=ctx.value,lv=e?.level;
+      if(!e?.mull||orderLocked.value||isFacadeSystem.value||busy.value||stale.value||!Number.isInteger(lv)||lv<1)return;
+      const x=barOf(e.mull.key);
+      if(!x?.node||selected.value!==e.mull.key)return;
+      const delta=(lv-levelOf(x.m))*(x.m.dir==='v'?1:-1);
+      if(!delta||moveMany([[x,delta]]))ctx.value=null;
+    }
     function ctxMullion(dir) {
       if(orderLocked.value||busy.value||stale.value)return;
       const e = ctx.value;
+      const pair=e&&ctxParts(e,dir);
+      if(!pair)return;
       ctx.value = null;
       hint.value = '';
       error.value = '';
@@ -7931,7 +7958,8 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if (!node || !r || node.split) return;
       if(isFacadeSystem.value && (node.sash!=='fixed' || geo.value?.cells?.length>=144)){hint.value='Выберите глухое поле. На фасаде допускается до 144 полей.';return;}
       const span = Math.round(dir === 'v' ? r.w : r.h);
-      const a = e.half ? Math.round(span/2) : dir === 'v' ? e.lx : e.ly, b = span - a;
+      const [a,b]=pair;
+      if(span!==a+b){hint.value='Размер изменился. Выберите поле ещё раз.';return;}
       const MIN = 230;
       if (a < MIN || b < MIN) {
         hint.value = `Импост сюда не встанет: части получатся ${a} и ${b} мм, а нужно не меньше ${MIN} мм. Щёлкните дальше от края.`;
@@ -7942,6 +7970,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       if (parent && parent.split === dir && !parent.join && parent.sizes?.length === parent.children.length) {
         const i = +path.split('.').pop();
         const sizes = parent.sizes.slice();
+        if(!(sizes[i]-a>=230)){hint.value='Проверьте размер соседней части.';return;}
         sizes.splice(i, 1, a, sizes[i] - a);
         parent.children.splice(i + 1, 0, { sash: 'fixed', ...(node.glass_id ? { glass_id: node.glass_id } : {}) });
         parent.sizes = sizes;
@@ -10187,7 +10216,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       OPEN_KINDS, openKinds, legacyJoint, hwFor, hwBlocked, hwFlag, glassList, sysAccess, sashBase, sashSide, sashHasSide, setSash, setAllHinges,
       SECTION_SHORT, markupMixed, markupTitle, markupDefault, qtyNow, setQty, sumAll, costAll, share: (key) => (t.value.price > 0 ? (t.value.breakdown?.[key]?.price || 0) / t.value.price * 100 : 0),
       CONN_LABELS, connectors, cgap, adapters, autoAdapter, takesAdapters, joinArt, selJointArt, joinPair, jointPair, connectorGroups, joinConn, makeUnits, selJoint, selJointKind, selJointAxial, MEASURES, setConn, unjoin,
-      jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxSteel, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
+      jointModal, openJointModal, jointDefaults, jointH, jointNums, jointSection, connElementIcon, ADDON_TAGS, addonMap, sideHover, addHover, onMapClick, ctxSteel, ctxPrev, ctxPrevArt, ctxPrevSvg, ctxCut, connMeta, pgap, addonPic, splitIcon, SPLITS, ctxParts,ctxShift,ctxMullion, turnsBlocks, hwOptIcon, glassOptIcon, SLOPE_PLAN, SLOPE_SIDES, slopeSides, toggleSlopeSide, onResize, onResizeUnit, onMoveInner, selBlock, resetBlock, blockNode, setBlockSystem,
       fillLegend, profileChange, legendFlash, m2,
       colorShort, extrasShort, reinfShort, CHIP_ICONS, shortProfiles, materials, quickIcons, switchMaterial, showTemplates, pricePanel, goPrice, pilRows, pilOpts, movePilaster, addPilaster, pilHint, blurField,
       BAR_PATTERNS, barsDlg, openBars, setBarPat, applyBars, barsSummary,

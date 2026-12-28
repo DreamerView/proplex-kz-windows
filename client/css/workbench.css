@@ -211,3 +211,9 @@ dialog.wb-fit::backdrop{background:#0a23454f}
  .jb-marks .jb-t td:first-child{min-width:32mm}
  .jb-marks .jb-t tr{break-inside:avoid}
 }
+
+.wp-axis-edit{display:flex;align-items:end;gap:6px;padding:4px}
+.wp-axis-edit label{flex:1;min-width:0;font-size:11px}
+.wp-axis-edit input{display:block;width:100%;min-width:0;padding:5px;border-radius:5px;border:1px solid var(--c-border);font-size:13px;font-weight:600}
+.wp-axis-edit .ctx__item{width:auto;flex:none}
+.ctx .ctx__tile:disabled{opacity:.55;cursor:default}

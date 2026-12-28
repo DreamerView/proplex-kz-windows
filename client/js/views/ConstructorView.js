@@ -2615,7 +2615,7 @@ export default {
           </div>
           <material-card v-if="materialCardRow" :row="materialCardRow" :locked="orderLocked" @close="materialCardRow=null" @saved="materialCardSaved"/>
           <div class="spec-dlg__body">
-        <EngineeringDesk v-if="tab==='engineering'" :initial="reviewStart" @drawing="showWindBar" :locked="orderLocked" @height="windChange('height',$event)" @insert="windChange('insert',$event)" :key="prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
+        <EngineeringDesk v-if="tab==='engineering'" :initial="reviewStart" @drawing="showWindBar" :locked="orderLocked" @height="windChange('height',$event)" @insert="windChange('insert',$event)" @joint="windChange('joint',$event)" :key="prodIdx" :result="result" :disabled="!!(stale||busy||error)"/>
         <div v-else-if="tab === 'hw'" class="hwl hwl--tab" :class="{'hw-assembly':hwView==='asm' && hwList.hasKit}">
           <div v-if="hwList.hasKit" class="hwl__view" role="tablist" aria-label="Вид">
             <button type="button" role="tab" :class="{ 'is-active': hwView !== 'asm' }" :aria-selected="hwView !== 'asm'" @click="hwView = 'table'">Таблица</button>
@@ -4579,7 +4579,12 @@ export default {
     });
     function windChange(kind,value){
       if(!c.value||orderLocked.value||stale.value||busy.value||error.value)return;
-      if(kind==='height'){
+      if(kind==='joint'){
+        c.value.extras??={};
+        if(value==='4001')c.value.extras.gf50_joint='4001';
+        else if(value==='complete')c.value.extras.joint_completion=result.value.joint_selection[0].system;
+        else delete c.value.extras.joint_completion;
+      }else if(kind==='height'){
         if(value==null)delete c.value.wind_height_m;
         else if(value>0&&value<=200)c.value.wind_height_m=value;
       }else if(reinfOptions.value.mullion?.some(a=>+a.id===value))setReinf('mullion',value);

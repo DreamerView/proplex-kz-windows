@@ -3,7 +3,7 @@ import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection,j
 import OpeningChart from './OpeningChart.js';
 import BeamDesk from './BeamDesk.js';
 export default {components:{OpeningChart,BeamDesk},
-  name:'EngineeringDesk',emits:['drawing','height','insert'],props:{locked:Boolean,result:Object,disabled:Boolean,initial:String},
+  name:'EngineeringDesk',emits:['drawing','height','insert','joint'],props:{locked:Boolean,result:Object,disabled:Boolean,initial:String},
   setup(p){
     const model=computed(()=>p.result.engineering);
     const tab=ref(p.initial||'heat'),source=ref(null),entries=ref({});
@@ -143,6 +143,20 @@ export default {components:{OpeningChart,BeamDesk},
             <details><summary>Показать узлы и позиции спецификации · {{joints.rows.length}}</summary>
             <div v-for="(a,i) in joints.rows" :key="i" class="wk-line"><b>{{a.name}}</b><span>{{a.value}}</span><span>{{a.detail}}</span></div>
             <small>Крест учитывает два торца. Крепёж найден по названиям и правилам спецификации. Количество и несущую способность каждого узла сверяйте по проекту.</small></details>
+          </div>
+          <div v-if="result.joint_selection?.length">
+            <h3>Автоподбор по узлам · {{result.system.name}}</h3>
+            <div class="wk-line" v-for="a in result.joint_selection" :key="a.sku">
+              <b>{{a.sku}}</b><span :class="{'wb-alert':a.qty!==a.net}">По узлам {{a.qty}} шт. · учтено {{a.net}}</span>
+              <span>{{a.added?'Добавлено из каталога':a.can?'Можно добавить':a.qty===a.net?'По правилам':'Сверить вручную'}}</span>
+            </div>
+            <button v-if="result.joint_selection.some(a=>a.can&&!a.added)" type="button" :disabled="disabled||locked" @click="$emit('joint','complete')">Добавить отсутствующие артикулы и пересчитать</button>
+            <button v-if="result.joint_selection.some(a=>a.added)" type="button" :disabled="disabled||locked" @click="$emit('joint','undo')">Вернуть состав по правилам</button>
+          </div>
+          <div v-if="result.alu_review?.code==='GF50-STD'&&result.geometry.gf50_ends">
+            <h3>Ригель GF50 · {{result.geometry.gf50_ends}} торцов</h3>
+            <button v-if="!result.alu_review.checks.some(a=>['5507','PP0455.50','GF50.4001.00'].includes(a.sku))&&result.cuts.some(c=>/^GF50[.]20(0[3-9]|1[0-7])[.]XX$/.test(c.sku))" :disabled="disabled||locked" type="button" @click="$emit('joint','4001')">Подобрать сухарь 4001 и крепёж по ригелю</button>
+            <div v-for="a in result.alu_review.checks" class="wk-line"><b>{{a.sku}}</b><span>{{a.actual}} / {{a.n}} шт.</span><span>{{a.ref}}</span></div>
           </div>
           <beam-desk :entries="entries" :fmt="fmt" :bars="bars" :transfer="transfer" :wind="loads" :steel="model.steel"/>
         </section>

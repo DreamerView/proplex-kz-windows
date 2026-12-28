@@ -558,6 +558,7 @@ final class Engine
         $csDoor=($this->sys['code']??'')==='DORO-CS45-D' && $this->thresholdKind==='alu' && !$this->unitSystems && isset($this->geo['threshold']) && empty($root['join']);
         $csTop=$csDoor && empty($root['children'][1]['join']) && self::doraTopPlan('DORO-CS45-D',$root,0,0,0);
         $this->kitRules($extras,$csTop);
+        if (($this->sys['material']??'')==='alu' && !$this->unitSystems) $this->jointSelection($extras);
         $this->doraGlassSeats();
         if ($this->isDoro() && $this->count['joint_cross']) $this->checkDoraCross();
         if (($this->sys['code']??'')==='DORO-CS45-D' && $this->thresholdKind==='alu' && !$this->unitSystems) {
@@ -707,6 +708,7 @@ final class Engine
             ...(($mach = $this->machining()) ? ['machining' => $mach] : []),
             'joints' => $this->jointsSummary(),
             'kit_usage' => $this->kitUsage,
+            ...($this->jointSelection ? ['joint_selection'=>$this->jointSelection] : []),
             ...($this->jobExtra ? ['job_extra' => $this->jobExtra] : []),
             'meshes' => $this->meshes,
             'totals' => [
@@ -7055,6 +7057,28 @@ final class Engine
         $this->add($m, $l / 1000);
         $this->cuts[(int)$m['id']]['article'] = $m;
         $this->cuts[(int)$m['id']]['pieces'][] = ['len' => round($l, 1), 'label' => $label, 'angle' => 90];
+    }
+
+    private array $jointSelection=[];
+    private function jointSelection(array $extras): void
+    {
+        require_once __DIR__.'/JointSet.php';
+        $needs=JointSet::needs($this->sys['code']??'',$this->count);
+        if (!$needs) return;
+        $available=JointSet::candidates($this->roles['kit']??[],(int)$this->sys['id']);
+        foreach ($needs as $sku=>$qty) {
+            $sku=(string)$sku;
+            $net=$this->doraNet($sku);
+            $can=$net==0 && isset($available[$sku]);
+            $added=false;
+            if ($can && ($extras['joint_completion']??0)===$this->sys['code']) {
+                $this->add($available[$sku],$qty,'','Соединения и крепёж',35,'Подбор по узлам серии');
+                $net=$this->doraNet($sku);
+                $added=true;
+            }
+            if (abs($net-$qty)>0.001) $this->warnOnce("Сверьте крепёж · $sku · по узлам $qty шт., в составе $net шт.");
+            $this->jointSelection[]=compact('sku','qty','net','can','added')+['system'=>$this->sys['code']];
+        }
     }
 
     private function checkDoroMullion(): void

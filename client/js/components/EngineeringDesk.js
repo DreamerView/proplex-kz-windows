@@ -1,5 +1,5 @@
 import {ref,computed,watch,nextTick} from 'vue';
-import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection,jointAudit} from '../engineering.js';
+import {thermal,envelope,transoms,postReactions,gravityRow,windRows,inspection,jointAudit,steelRows} from '../engineering.js';
 import OpeningChart from './OpeningChart.js';
 import BeamDesk from './BeamDesk.js';
 export default {components:{OpeningChart,BeamDesk},
@@ -21,7 +21,8 @@ export default {components:{OpeningChart,BeamDesk},
     });
     const checks=computed(()=>leaves.value.map(slot=>slot.value));
     const joints=computed(()=>jointAudit(p.result));
-    const report=computed(()=>inspection({joints:joints.value,checks:checks.value,loads:loads.value,bars:bars.value,transfer:transfer.value,
+    const steel=computed(()=>steelRows(model.value.reinforcement,loads.value));
+    const report=computed(()=>inspection({steel:steel.value,joints:joints.value,checks:checks.value,loads:loads.value,bars:bars.value,transfer:transfer.value,
       heat:heat.value,complex:model.value.complex,target:p.result.totals.ro_required,
       omitted:(p.result.geometry.mullions?.length||0)-loads.value.length,warnings:p.result.warnings}));
     async function locate(row){
@@ -52,7 +53,7 @@ export default {components:{OpeningChart,BeamDesk},
       frame.contentWindow.onafterprint=()=>frame.remove();
       try{frame.contentWindow.print()}finally{setTimeout(()=>frame.remove(),120000)}
     }
-    return {joints,model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,report,locate,bars,transfer,
+    return {steel,joints,model,tab,source,heat,wind,entries,loads,reset,print,fmt,checks,report,locate,bars,transfer,
       names:{steel:'Вкладыш ПВХ',catalog:'Каталог',analog:'Аналог',box:'Оценка сечения'}};
   },
   template:`
@@ -92,6 +93,16 @@ export default {components:{OpeningChart,BeamDesk},
         </section>
         <section v-show="tab==='wind'">
           <h3>Ветер и прогиб</h3>
+          <div v-if="steel.length">
+            <b>Армирование ПВХ · {{steel.length}} деталей</b>
+            <div class="wb-scroll"><table><thead><tr><th>Брусок</th><th>Профиль, мм</th><th>Армирование, мм</th><th>J / нужно, см⁴</th><th>Контроль</th></tr></thead>
+              <tbody><tr v-for="r in steel" :key="r.id" :data-review="r.id" tabindex="-1">
+              <td>{{r.label}}{{r.bar?' №'+r.bar:''}}</td><td>{{r.profile}} · {{r.span}}</td>
+              <td>{{r.sku||'—'}} {{r.length||''}}</td>
+              <td>{{r.j>0?fmt(r.j,3):'—'}} / {{r.need?fmt(Math.ceil(r.need*1000)/1000,3):'—'}}</td>
+              <td :class="{'wb-alert':r.state==='error'}">{{r.text}}</td></tr></tbody></table></div>
+            <small>Порог по длине из настроек. Для рассчитанных импостов учтён и ветер. Здесь J установленного вкладыша, ручная проба ниже его не заменяет.</small>
+          </div>
           <div class="wb-tools"><label>Давление, Па <input inputmode="decimal" :value="entries.pressure??(wind.pressure||'')" data-review="pressure" placeholder="по проекту" @input="entries.pressure=$event.target.value"></label>
           <span v-if="wind.divisor">База {{fmt(wind.pressure)}} Па · {{wind.source}} · предел L/{{wind.divisor}}</span></div>
           <div class="wb-scroll" v-if="loads.length"><table><thead><tr><th>Элемент</th><th>Источник J</th><th>Пролёт, мм</th><th>Полоса, мм</th><th>J / нужно, см⁴</th><th>Прогиб / предел, мм</th><th>От предела</th></tr></thead>

@@ -268,6 +268,7 @@ final class Engine
     private array $leafChecks = [];
     private array $aluLimits = [];
     private array $steelByBar = [];
+    private array $steelCheck = [];
     private array $beamInputs = [];
     private array $windBasis = [];
     private float $sillM = 0.0;
@@ -701,7 +702,7 @@ final class Engine
                 'complex'=>!empty($this->unitSystems) || count($this->geo['frames']) !== 1 || $this->isFacade(),
                 'fills'=>array_map(static fn($f)=>['area'=>$f[0],'r'=>$f[1],'edge'=>$f[3] ?? null,
                     'label'=>$f[4] ?? '', 'kind'=>$f[5] ?? '', 'id'=>$f[6] ?? null], $this->fillsInfo),
-                'leaves'=>$this->leafChecks, 'wind'=>$this->windBasis,'beams'=>$this->beamInputs
+                'reinforcement'=>$this->steelCheck, 'leaves'=>$this->leafChecks, 'wind'=>$this->windBasis,'beams'=>$this->beamInputs
             ]] : []),
             ...(($mach = $this->machining()) ? ['machining' => $mach] : []),
             'joints' => $this->jointsSummary(),
@@ -2381,7 +2382,7 @@ final class Engine
         }
         if ($this->doraTop && !$vertical) $bar=$this->doraTop['rail'];
         $this->profile('mullion', $bar, $vertical ? 'Импост вертик.' : 'Импост гориз.', true, $weld ? 'V' : 90, 'mullion', $this->outFace());
-        $insert = $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion'] ?? 20));
+        $insert = $this->reinf('reinf_mullion', $bar, (float)($this->sys['reinf_inset_mullion']??20),count($this->geo['mullions'])+1);
         if ($insert) $this->steelByBar[count($this->geo['mullions'])] = [
             'sku'=>$insert['sku'] ?? '', 'j'=>Section::stiffness($insert), 'article'=>$insert,
             'profile'=>$this->pick('mullion'), 'length'=>$bar-2*(float)($this->sys['reinf_inset_mullion']??20),
@@ -6991,17 +6992,25 @@ final class Engine
     private ?array $lastPiece = null;
 
     /** Армирование: цветной профиль — всегда, белый — от заданной длины бруска. */
-    private function reinf(string $role, float $profileLen, ?float $inset = null): ?array
+    private function reinf(string $role, float $profileLen, ?float $inset = null, ?int $barNo=null): ?array
     {
         [$piece, $this->lastPiece] = [$this->lastPiece, null];
         if (($this->sys['material'] ?? 'pvc') === 'alu') return null; // алюминий не армируется
         $minWhite = (float)($this->set['reinf_white_min_len'] ?? 0);
-        if (!$this->colored && $minWhite > 0 && $profileLen < $minWhite) {
-            return null;
-        }
+        $skip=!$this->colored && $minWhite>0 && $profileLen<$minWhite;
         $len = $profileLen - 2 * ($inset ?? (float)$this->sys['reinf_inset']);
-        if ($len > 100) {
-            $a = $this->reinfArticle($role, $profileLen);
+        $a=!$skip && $len>100 ? $this->reinfArticle($role,$profileLen) : null;
+        $profile=$piece?($this->cuts[$piece[0]]['article']??null):null;
+        [$fit,$reason]=$profile && $a ? Section::fits($a,$profile) : [null,''];
+        $this->steelCheck[]=[
+            'label'=>$piece?($this->cuts[$piece[0]]['pieces'][$piece[1]]['label']??$role):$role,
+            'bar'=>$barNo,'profile'=>$profile['sku']??'','span'=>round($profileLen,1),
+            'sku'=>$a['sku']??'','length'=>$a?round($len,1):null,
+            'minWhite'=>$skip?$minWhite:null,'floor'=>$this->reinfNeed($profileLen),
+            'j'=>$a?Section::stiffness($a):null,'derived'=>$a && !((float)($a['j_cm4']??0)>0),
+            'fit'=>$reason==='размеры не заданы'?null:$fit,'reason'=>$reason
+        ];
+        if (!$skip && $len > 100) {
             $this->add($a, $len / 1000);
             if ($a) { // армирование режется из хлыстов под 90° — в карту раскроя
                 $label = ['reinf_frame' => 'Арм. рамы', 'reinf_sash' => 'Арм. створки', 'reinf_mullion' => 'Арм. импоста'][$role] ?? 'Армирование';

@@ -282,7 +282,7 @@ export function gravityRow(b,entries,steel){
 }
 
 const number=new Intl.NumberFormat('ru',{maximumSignificantDigits:5});
-export function inspection({checks,loads,bars,transfer,heat,complex,target,omitted,warnings,joints}){
+export function inspection({steel=[],checks,loads,bars,transfer,heat,complex,target,omitted,warnings,joints}){
  const failed=[],missing=[],base=[];
  const add=(list,tab,id,title,text)=>list.push({tab,id,title,text});
  const fmt=n=>number.format(n);
@@ -304,6 +304,13 @@ export function inspection({checks,loads,bars,transfer,heat,complex,target,omitt
    const title='Створка №'+n+(hardware?' · '+hardware:'');
    for(const msg of review.errors)add(failed,'leaf','leaf'+n,title,msg);
    for(const msg of review.notes)add(missing,'leaf','leaf'+n,title,msg);
+ }
+ const seenSteel=new Set();
+ for(const r of steel){
+   const key=[r.profile,r.sku,r.state,r.text,r.bar].join('|');
+   if(seenSteel.has(key)||!['error','check'].includes(r.state))continue;
+   seenSteel.add(key);
+   add(r.state==='error'?failed:missing,'wind',r.id,'Армирование · '+r.label+' · '+r.span+' мм',[r.sku,r.text].filter(Boolean).join(' · '));
  }
  if(loads.length&&!loads[0].pressure)add(missing,'wind','pressure','Ветер','Укажите положительное давление по проекту, Па.');
  if(omitted>0)add(missing,'wind','pressure','Ветер','Вне оценки элементов · '+omitted+'. Сверьте пролёты, опоры и усиление.');
@@ -444,5 +451,28 @@ export function fittingRows(cell,kg){
    }
    if(it.bundle)data.push('без разбивки на детали');
    return {...it,group,info:[group,...data,...notes].join(' · '),attention:notes.length>0};
+ });
+}
+
+export function steelRows(list,loads){
+ const wind=new Map(loads.filter(b=>b.source==='steel').map(b=>[b.no,b]));
+ return (list||[]).map((r,i)=>{
+   const test=wind.get(r.bar)?.test;
+   const need=Math.max(r.floor||0,test?.need||0);
+   const errors=[],notes=[];
+   if(!r.minWhite){
+     if(!r.sku)notes.push('нет артикула вкладыша');
+     if(r.length!=null&&(!(r.length>0)||r.length>r.span))errors.push('длина вкладыша вне профиля');
+     if(r.sku&&r.fit===false)errors.push(r.reason||'проверьте посадку');
+     if(r.sku&&r.fit==null)notes.push('посадка не проверена');
+     if(r.sku&&!(r.j>0))notes.push('нет J');
+     if(r.j>0&&r.j+1e-6<need)errors.push('недостаточно J');
+     if(r.derived&&r.j>0)notes.push('J по сечению');
+   }
+   if(r.minWhite)notes.push('белый профиль короче '+r.minWhite+' мм');
+   if(r.bar&&!test)notes.push('ветер не проверен');
+   if(!need&&!r.minWhite)notes.push('порог J не задан');
+   const state=errors.length?'error':r.minWhite&&!r.bar?'skip':notes.length?'check':'ok';
+   return {...r,id:'steel'+i,need,state,text:[...errors,...notes].join(' · ')||'По заданным параметрам'};
  });
 }

@@ -1,3 +1,4 @@
+import {profileFolder} from '../profileFolders.js';
 import {materialPhoto} from '../materialPhoto.js';
 import MaterialCard from './MaterialCard.js';
 import {materialRef,materialKey,catalogPhotoUrl,displayMaterialSku} from '../specMaterial.js';
@@ -33,9 +34,9 @@ function mapPrices(data,rules,aliases={},marks=new Map()){
       const rule=rules.get(key)||{},original=path;
       if(rule.folder)path=rule.folder.split(' › ');
       rows.push({original,record:r,rule,eligible:t!=='systems'&&unit!=='%',key,t,id:r.id,field,path,sku,technicalSku,name,unit,note,currency,off:r.active==0,slat,mark:marks.get(key)??null,value:slat?+r[field]/10:r[field],
-        search:norm([...path,sku,technicalSku,name,note,r.formula].join(' '))});
+        search:norm([...path,...original,sku,technicalSku,name,note,r.formula].join(' '))});
     };
-    if(t==='systems'&&r.material==='alu')add(['Профильные системы','Алюминий',label(r.brand),r.name],'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
+    if(t==='systems'&&r.material==='alu')add(profileFolder(r,'','Базовая ставка'),'price_kg','кг','Базовая цена системы',r.price_kg_cur||'KZT');
     if(t==='articles'&&!r.reinf_cat_id){
       const s=systems.get(+r.system_id), k=r.role||'', type=role.get(k)||k;
       let group=k.startsWith('reinf_')?'Армирование':k==='addon'?'Доборы и соединители':
@@ -43,7 +44,7 @@ function mapPrices(data,rules,aliases={},marks=new Map()){
         mounting.has(+r.id)?'Монтаж':/^(spacer|igu_)/.test(k)?'Заполнения':
         /^(sill|drip|flashing|slope)/.test(k)?'Подоконники и откосы':k==='kit'?'Комплектующие':
         s?'Профильные системы':label(r.category||'Комплектующие');
-      const path=group==='Профильные системы'&&s?[group,s.material==='alu'?'Алюминий':'ПВХ',label(s.brand),s.name]:group==='Монтаж'?[group,'Материалы']:group==='Заполнения'?[group,'Материалы стеклопакетов']:s?[group,label(s.brand),s.name]:[group,type||'Общие'];
+      const path=s?profileFolder(s,k,group):group==='Монтаж'?[group,'Материалы']:group==='Заполнения'?[group,'Материалы стеклопакетов']:[group,type||'Общие'];
       add(path,'price',r.unit,[type,s?.material==='alu'&&+r.weight_kg_m>0&&+s.price_kg>0?'При нуле — расчёт по массе':''].filter(Boolean).join(' · '));
     }
     if(t==='reinf_catalog')add(['Армирование','Каталог металла'],'price','м','Для всех привязанных систем',r.currency||'KZT',[r.code,r.shape,r.dims,r.thickness_mm?r.thickness_mm+' мм':''].filter(Boolean).join(' · '));
@@ -98,9 +99,9 @@ export default {
    <div v-else class="pt-body" :class="{expanded:foldersOpen}">
     <div class="pt-side"><nav aria-label="Папки прайса" class="pt-nav">
       <button type="button" @click="choose([])" :class="{chosen:!path.length}">Все позиции <small>{{found.length}}</small></button>
-      <div :class="{root:g.path.length===1}" v-for="g in folders" :key="g.id" class="pt-node" :style="{paddingLeft:((g.path.length-1)*13)+'px'}">
+      <div :class="{root:g.path.length===1}" v-for="g in folders" :key="g.id" class="pt-node" :style="{paddingLeft:((g.path.length-1)*9)+'px'}">
         <button v-if="g.child" :aria-expanded="!!expanded[g.id]" :aria-label="g.title" @click="expanded[g.id]=!expanded[g.id]">{{expanded[g.id]?'▾':'▸'}}</button><span v-else>·</span>
-        <button @click="choose(g.path)" :class="{chosen:g.id===JSON.stringify(path)}">{{g.title}} <small>{{g.n}}</small></button>
+        <button :title="g.path.join(' › ')" @click="choose(g.path)" :class="{chosen:g.id===JSON.stringify(path)}">{{g.title}} <small>{{g.n}}</small></button>
       </div>
     </nav>
     <aside v-if="current" class="pt-preview">

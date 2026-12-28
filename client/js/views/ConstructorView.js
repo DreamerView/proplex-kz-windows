@@ -269,7 +269,7 @@ export default {
             </button>
             <div v-if="pop==='hwPick'" class="hw-list" @mousedown.prevent>
               <button type="button" class="hw-config" @click="openHardware()"><span class="q-icon" v-html="quickIcons.settings"></span>Настройки фурнитуры</button>
-              <button v-for="h in hwFor('window')" :key="h.id" type="button" :disabled="orderLocked || hwBlocked(h)" :aria-pressed="!noHwAll && +h.id===+c.hardware_id" @click="setHwAll(+h.id);pop=''">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</button>
+              <button v-for="h in hwFor('window')" :key="h.id" type="button" :disabled="orderLocked || hwBlocked(h)" :aria-pressed="!noHwAll && +h.id===+c.hardware_id" @click="setHwAll(+h.id);pop=''">{{ h.name }}{{(h.sku||h.article)?' · '+(h.sku||h.article):''}}{{ h.required_axis ? ' · '+h.required_axis+' мм' : '' }}</button>
               <button type="button" :disabled="orderLocked" :aria-pressed="noHwAll" @click="setHwAll(0);pop=''">Без фурнитуры</button>
             </div>
           </div>
@@ -577,7 +577,7 @@ export default {
           </FittingDesk>
             <label>Фурнитура изделия
               <select aria-label="Фурнитура изделия" :disabled="orderLocked" :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
-              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
+              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{(h.sku||h.article)?' · '+(h.sku||h.article):''}}{{ h.required_axis ? ' · '+h.required_axis+' мм' : '' }}</option>
               <option :value="0">— без фурнитуры —</option>
               </select>
             </label>
@@ -981,7 +981,7 @@ export default {
             </select></label>
           <label class="bar-f bar-f--hw" v-if="!aluKits && hasWindowSash && !c.item" title="Оконная фурнитура. «Без фурнитуры» — створки считаются без фурнитуры (своя фурнитура клиента или ставится отдельно)"><span>Фурнитура</span>
             <select :value="noHwAll ? 0 : c.hardware_id" @change="setHwAll(+$event.target.value)">
-              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{ h.required_axis ? ' · 13 мм' : '' }}</option>
+              <option v-for="h in hwFor('window')" :key="h.id" :value="h.id" :disabled="hwBlocked(h)">{{ h.name }}{{(h.sku||h.article)?' · '+(h.sku||h.article):''}}{{ h.required_axis ? ' · '+h.required_axis+' мм' : '' }}</option>
               <option :value="0">— без фурнитуры —</option>
             </select><i v-if="!noHwAll && hwFlag(c.hardware_id)" :style="hwFlag(c.hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.hardware_id).title"></i></label>
           <button type="button" v-if="!aluKits && hasWindowSash && !c.item" class="btn" @click="openHardware()">Настройки фурнитуры</button>
@@ -1453,7 +1453,7 @@ export default {
                     :locked="orderLocked" :pending="!!(busy||stale||error)" @choose="aluKits?pickKit($event):pickHardware(isDoor(selNode.sash)?'door':'window',$event)">
                     <label class="wb-pair" v-if="accList('handle').length&&!selPassive"><span>Цвет ручки</span>
                       <select :disabled="orderLocked||busy||stale" :value="hardwareValue('color')" @change="pickHandleColor($event.target.value)">
-                        <option v-for="a in handleColorChoices()" :key="a.value" :disabled="a.disabled" :value="a.value">{{a.label}}</option>
+                        <option v-for="a in handleColorChoices()" :key="a.value" :disabled="a.disabled" :value="a.value">{{a.label}}{{a.sku?' · '+a.sku:''}}</option>
                       </select>
                     </label>
                     <label class="wb-pair" v-for="p in sashHwParams" :key="p.code"><span>{{p.name.split(' (')[0]}}</span>
@@ -8219,7 +8219,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       });
       const weights=new Map((result.value?.engineering?.leaves||[]).map(y=>[y.n,y.kg]));
       const mass=linked.reduce((m,x)=>Math.max(m,weights.get(x.sash.n)||0),0);
-      return [...hwFor('window').map(h=>({value:h.id,label:h.name,limit:+h.max_sash_kg,
+      return [...hwFor('window').map(h=>({value:h.id,sku:h.sku||h.article,label:h.name,limit:+h.max_sash_kg,
         detail:h.required_axis?'Паз '+h.required_axis+' мм':'',disabled:hwBlocked(h),reason:hwBlocked(h)?'Проверьте паз системы и створки':h.max_sash_kg>0&&mass>h.max_sash_kg?'Есть створка тяжелее '+h.max_sash_kg+' кг':''})),
         {value:0,label:'Без фурнитуры'}];
     });

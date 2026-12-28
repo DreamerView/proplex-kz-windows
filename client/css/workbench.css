@@ -356,3 +356,19 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .sill-sample{display:flex;align-items:center;gap:10px;padding:5px 6px;border:1px solid #d1d8de;border-radius:5px;font-size:12px;line-height:1.35;color:#121921}
 .sill-sample svg{width:34%;max-width:118px;flex-shrink:0}
 .sill-sample b{display:block;color:#9e3914}
+
+/* Подбор комплектов: текст, размеры и артикулы. */
+.hwt .hwt__tile,.hwt.hwt--compact .hwt__tile{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;text-align:left;gap:3px 6px;min-height:30px;width:auto;max-width:100%;padding:4px 8px;border-radius:5px;color:#101820;font-size:12px;overflow-wrap:anywhere}
+.hwt .hwt__tile.is-on{color:#072744;background:#e4f2ff;border-color:#3a719e;box-shadow:inset 3px 0 #3473a8}
+.hwt .hwt__tile .hwt__h{max-width:none;white-space:normal;line-height:1.25;color:#343f4b;font-size:11px}
+.hwt .hwt-article{flex-basis:100%;font-size:12px;color:#000;font-weight:600;overflow-wrap:anywhere}
+.hwk__nodelist .hwk__nl{grid-template-columns:minmax(0,1fr) auto;gap:5px;min-height:27px;padding:4px 6px}
+.hwk-cam{font-size:11px;line-height:1.25;color:#273d54;padding:2px 4px;background:#ebf1f8;border-radius:3px}
+.hwk__step.card,.hwk-st{padding:9px 10px}
+.hwk__step h3,.hwk-st h4{margin:0 0 5px}
+.hwk__step .hwk__var{padding:6px 0}
+.hwk-st .hwk-val{grid-template-columns:minmax(0,1fr) 70px 30px minmax(0,135px) 22px;gap:4px}
+.hwk-st .hwk-val input{min-width:0}
+.asm-pop .asm-pop__cells--list .asm-cell{min-height:28px;gap:7px;line-height:1.25;font-size:12px;color:#111}
+.asm-pop .asm-pop__cells--list .asm-cell small{flex:0 1 auto;white-space:normal;overflow-wrap:anywhere;color:#192b3b}
+@media(max-width:760px){.hwk-st .hwk-val{grid-template-columns:minmax(0,1fr) 55px 28px 22px}.hwk-st .hwk-val select{grid-column:1/-1}.hwk-val .doc-chip__x{grid-column:4;grid-row:1}}

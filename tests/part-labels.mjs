@@ -7,3 +7,11 @@ assert.equal(paramSku('backset',items),'D2');
 assert.equal(paramSku('cam'),'');
 assert.equal(paramSku('foo',items),'');
 console.log('OK: calculated SKU, duplicates, missing parts');
+
+import {readFileSync} from 'node:fs';
+for(const file of ['hwkit/ParamTiles','components/HardwareChoice','views/HwKitsView','components/SashAssembly']){
+ const source=readFileSync(new URL('../client/js/'+file+'.js',import.meta.url),'utf8');
+ assert.doesNotMatch(source,/<img |v-html="(?:paramIcon|slotIcon|openingIcon|handIcon|mountIcon)|<material-photo/);
+ assert.match(source,/sku/i);
+}
+console.log('Text hardware menus, variants, assembly and replacement OK');

@@ -1301,7 +1301,8 @@ export default {
         const lines=[];
         const tag=props.assemblyTags?.get(String(c.path))?.[i];
         if(tag)lines.push(tag);
-        if(!i && c.sash)lines.push((c.type.startsWith('door')?'Д':'С')+c.sash.n+(c.type.startsWith('door')||c.awning?(c.type.startsWith('door_out')||c.awning?' наружу':' внутрь'):'')+(c.mosquito?' · сетка':''));
+        if(!i && c.sash)lines.push((c.type.startsWith('door')?'Д':'С')+c.sash.n+(!props.offer&&(c.type.startsWith('door')||c.awning)?(c.type.startsWith('door_out')||c.awning?' наружу':' внутрь'):'')+(c.mosquito&&!props.offer?' · сетка':''));
+        if(props.offer && !i && c.sash && (c.type.startsWith('door')||c.awning))lines.push(c.type.startsWith('door_out')||c.awning?'Наружу':'Внутрь');
         if(!i && c.reverse && !props.offer)lines.push((c.reverse.leaf||'K24')+' + '+c.reverse.sku);
         if(c.void)lines.push('Проём');
         if(size?.w && size.h){

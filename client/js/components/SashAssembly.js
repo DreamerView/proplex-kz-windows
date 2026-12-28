@@ -1,8 +1,8 @@
-import {catalogPhotoUrl,displayMaterialSku} from '../specMaterial.js';
-import FuturButton from './FuturButton.js';
+import {displayMaterialSku} from '../specMaterial.js';
+
 import GripPanel from './GripPanel.js';
 import TransomPanel from './TransomPanel.js';
-import MaterialPhoto from './MaterialPhoto.js';
+
 /**
  * Схема сборки фурнитуры створки — как в каталоге: детали разнесены вокруг створки, ответные планки — на раме,
  * у каждой детали номер, в середине створки — список комплекта (артикул, название, количество). По створкам — вкладки.
@@ -69,7 +69,7 @@ const shortName = (name) => {
 
 export default {
   name: 'SashAssembly',
-  components:{FuturButton,MaterialPhoto,TransomPanel,GripPanel},
+  components:{TransomPanel,GripPanel},
   props: {
     photos:Map, focusSku:String, catalogPhotos:Object, materialAliases:Object,
     cells: { type: Array, default: () => [] },
@@ -149,9 +149,9 @@ export default {
           </div>
           <!-- двойной клик: замена, цвет, убрать -->
           <div v-if="pop && popRow" ref="popEl" class="asm-pop" :style="popStyle" @click.stop @dblclick.stop @mouseover.stop>
-            <div class="asm-pop__hd"><futur-button :sku="popRow.sku"/><material-photo v-if="photos" :photos="photos" :name="popRow.name" :sku="popRow.sku" :slot="popRow.slot" :catalog-photo="partPhoto(popRow)"/><b v-if="!popRow.sku?.startsWith('handle_')">{{ partSku(popRow) }}</b><span>{{ popRow.name }}</span>
+            <div class="asm-pop__hd"><b v-if="!popRow.sku?.startsWith('handle_')">{{ partSku(popRow) }}</b><span>{{ popRow.name }}</span>
               <button type="button" class="asm-pop__x" @click="pop = null" aria-label="Закрыть">×</button></div>
-            <small class="asm-pop__lbl" v-if="focusSku===popRow.sku && /^VKK-/.test(focusSku)">Сверьте посадку с сечением рамы по листу 107 VHS. Нажмите на фото для увеличения. Заменяйте только на подтверждённый аналог.</small>
+            <small class="asm-pop__lbl" v-if="focusSku===popRow.sku && /^VKK-/.test(focusSku)">Сверьте посадку с сечением рамы по листу 107 VHS. Заменяйте только на подтверждённый аналог.</small>
             <TransomPanel v-if="kitNow?.transom && ['drive','corner','ext'].includes(popRow.slot)" :kit="kitNow" :locked="!editable" @change="act('transom',{value:$event})"/>
             <template v-else-if="bottomModes.length && (popRow.side==='corner_bh'||/^(VAK$|VY-|VYK$|VM2035-)/.test(popRow.sku))"><small class="asm-pop__lbl">Низ у ручки · по фальцу {{kitNow.w}} мм</small>
               <div class="asm-pop__cells asm-pop__cells--list">
@@ -162,7 +162,7 @@ export default {
               <small class="asm-pop__lbl">Заменить на<span v-if="popRow.edited === 'swap'" class="muted"> · сейчас заменено</span></small>
               <div class="asm-pop__cells asm-pop__cells--list">
                 <button v-for="a in popRow.alts" :key="a.id" type="button" class="asm-cell" :title="a.name" @click="swap(popRow,a.id)">
-                  <img v-if="partPhoto(a)" :src="partPhoto(a)" alt="" style="width:32px;height:32px;object-fit:contain"><b>{{partSku(a)}}{{pinLabel(a)}}</b><small>{{shortName(a.name)}}</small>
+                  <b>{{partSku(a)}}{{pinLabel(a)}}</b><small>{{a.name}}</small>
                 </button>
               </div>
             </template>
@@ -180,7 +180,7 @@ export default {
               <small class="asm-pop__lbl">Модель ручки</small>
               <div class="asm-pop__cells">
                 <button v-for="m in models.list" :key="m.id" type="button" class="asm-cell" :class="{ 'is-on': models.on === m.id }"
-                        :title="m.descr || m.name" @click="act('hmodel', { id: m.id })"><span v-if="m.icon">{{ m.icon }}</span>{{ m.name.replace(/^Ручка\s+/, '') }}</button>
+                        :title="m.descr || m.name" @click="act('hmodel', { id: m.id })"><b v-if="m.sku||m.code">{{m.sku||m.code}} · </b>{{ m.name.replace(/^Ручка\s+/, '') }}</button>
               </div>
             </template>
             <template v-if="(popRow.slot === 'handle' || popRow.slot === 'cover') && handleColors.length">
@@ -188,7 +188,7 @@ export default {
               <div class="asm-pop__cells">
                 <button type="button" class="asm-cell" :class="{ 'is-on': !nowNode.acc_handle }" @click="act('handle', { id: null })" title="Как у изделия">как у изделия</button>
                 <button v-for="h in handleColors" :key="h.id" type="button" class="asm-cell" :class="{ 'is-on': nowNode.acc_handle === h.id }"
-                        :title="h.name" @click="act('handle', { id: h.id })"><i class="asm-sw" :style="{ background: h.hex || '#fff' }"></i>{{ h.name }}</button>
+                        :title="h.name" @click="act('handle', { id: h.id })">{{ h.name }}</button>
               </div>
             </template>
             <template v-if="(popRow.slot === 'cover' || popRow.slot === 'handle') && coverVals.length">
@@ -196,7 +196,7 @@ export default {
               <div class="asm-pop__cells">
                 <button type="button" class="asm-cell" :class="{ 'is-on': !nowNode.cover }" @click="act('cover', { code: '' })" title="Авто: в тон ручке створки или по накладкам изделия">авто</button>
                 <button v-for="v in coverVals" :key="v.k" type="button" class="asm-cell" :class="{ 'is-on': nowNode.cover === v.k }" :title="v.t"
-                        @click="act('cover', { code: v.k })"><i class="asm-sw" :style="{ background: coverSw(v.k) || '#ddd' }"></i>{{ v.t }}</button>
+                        @click="act('cover', { code: v.k })">{{ v.t }}</button>
               </div>
             </template>
             <div class="asm-pop__ft"><button type="button" class="btn btn--danger btn--xs" @click="remove(popRow)">Убрать из створки</button></div>
@@ -217,7 +217,7 @@ export default {
                 <small class="asm-pop__lbl">{{ g.label }}</small>
                 <div class="asm-pop__cells asm-pop__cells--list">
                   <button v-for="x in g.list" :key="x.id" type="button" class="asm-cell" :class="{ 'is-on': adding.row?.id === x.id }"
-                          :title="x.sku + ' — ' + x.name + (x.part_len ? ' · ' + x.part_len + ' мм' : '')" @click="addPick(x)"><span class="asm-cell__t">{{ shortName(x.name) }}</span><small>{{ x.sku }}{{pinLabel(x)}}</small></button>
+                          :title="x.sku + ' — ' + x.name + (x.part_len ? ' · ' + x.part_len + ' мм' : '')" @click="addPick(x)"><span class="asm-cell__t">{{ x.name }}</span><small>{{ x.sku }}{{pinLabel(x)}}</small></button>
                 </div>
               </div>
               <p v-if="!addGroups.length && !bottomModes.length" class="muted small">{{ kitRows[kitNow?.hardware_id] ? 'В составе нет деталей для этой створки.' : 'Загружаю состав…' }}</p>
@@ -616,10 +616,10 @@ export default {
       hl.value=0;pop.value=null;adding.value=null;
       nextTick(()=>list.value?.querySelector('.is-sel')?.scrollIntoView({block:'nearest'}));
     }
-    const partPhoto=r=>catalogPhotoUrl(partRef(r),props.catalogPhotos);
+    
     const partSku=r=>displayMaterialSku(partRef(r)||r,props.materialAliases);
     return {
-      located,lookup,hits,findNext,partPhoto,partSku,pinLabel, bottomModes, changeBottom, expanded, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
+      located,lookup,hits,findNext,partSku,pinLabel, bottomModes, changeBottom, expanded, full, zm, panStyle, zWheel, zBtn, zDown, rulers, popEl, addEl,
       sashes, cur, now, nowFlag, scheme, listStyle, hl, sel, box, list, hover, pick, openPop, key, pop, popRow, popStyle, nowNode, act, swap, remove, restore, undo,
       shortName, coverVals, coverSw, models, adding, addGroups, openAdd, addPick, sideList, addCheck, addGo, emit, edited, kitNow,
     };

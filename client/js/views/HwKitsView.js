@@ -1,3 +1,4 @@
+import {paramSku} from '../hardwareChoice.js';
 import FuturButton from '../components/FuturButton.js';
 import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -5,7 +6,7 @@ import { api } from '../api.js';
 import { can } from '../auth.js';
 import { money } from '../format.js';
 import { vals, valsObj, short, hint, evalCond, fitsOpening, parseCond, buildCond, condWords, estimateKg, OPENING_NAMES, WINDOW_OPENINGS, DOOR_OPENINGS } from '../hwkit/cond.js';
-import { paramIcon, slotIcon, openingIcon, handIcon, mountIcon, SLOT_INFO as WIN_SLOT_INFO, DOOR_SLOT_INFO } from '../hwkit/icons.js';
+import { SLOT_INFO as WIN_SLOT_INFO, DOOR_SLOT_INFO } from '../hwkit/icons.js';
 import SashMap from '../hwkit/SashMap.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
 
@@ -78,12 +79,12 @@ export default {
               <router-link to="/bases" class="btn btn--ghost btn--sm" title="К каким системам подключён набор">Системы →</router-link></div>
           </div>
           <nav class="hwk__tabs">
-            <button v-for="t in TABS" :key="t.k" :class="{ 'is-active': tab === t.k }" @click="tab = t.k"><span class="hwk__tab-i">{{ t.icon }}</span><span><b>{{ t.name }}</b><small>{{ t.about }}</small></span></button>
+            <button v-for="t in TABS" :key="t.k" :class="{ 'is-active': tab === t.k }" @click="tab = t.k"><span><b>{{ t.name }}</b><small>{{ t.about }}</small></span></button>
           </nav>
 
           <!-- ===== Строка комплектации ===== -->
           <div v-if="tab === 'nodes' || tab === 'check'" class="hwk__cfgbar">
-            <span class="hwk__cfgbar-i" v-html="openingIcon(cfg.opening, cfg.hand)"></span>
+            
             <span><b>Комплектация:</b> {{ OPENING_NAMES[cfg.opening] }}<template v-if="cfg.opening !== 'tilt'">, петли {{ cfg.hand === 'R' ? 'справа' : 'слева' }}</template><template v-if="isDoor">, {{ cfg.dir === 'out' ? 'наружу' : 'внутрь' }}</template>, {{ cfg.w }} × {{ cfg.h }} мм, {{ kgNow }} кг
               <span v-for="c in cfgChips" :key="c" class="hwk__chip">{{ c }}</span></span>
             <button class="btn btn--ghost btn--xs" @click="tab = 'build'">изменить</button>
@@ -95,7 +96,7 @@ export default {
               <div class="card hwk__step"><h3><span class="hwk__n">1</span> {{ isDoor ? 'Какая дверь' : 'Какое окно' }}</h3>
                 <div class="hwt">
                   <button v-for="k in openings" :key="k" class="hwt__tile" :class="{ 'is-on': cfg.opening === k }" @click="cfg.opening = k">
-                    <span class="hwt__ico" v-html="openingIcon(k, cfg.hand)"></span><span class="hwt__l">{{ OPENING_NAMES[k] }}</span></button>
+                    <span class="hwt__l">{{ OPENING_NAMES[k] }}</span></button>
                 </div>
                 <div v-if="isDoor" class="hwk__row"><span class="muted small">Открывается:</span>
                   <div class="seg seg--sm"><button :class="{ 'is-active': cfg.dir !== 'out' }" @click="cfg.dir = 'in'">внутрь</button><button :class="{ 'is-active': cfg.dir === 'out' }" @click="cfg.dir = 'out'">наружу</button></div>
@@ -103,7 +104,7 @@ export default {
                 <div v-if="cfg.opening !== 'tilt'" class="hwk__row"><span class="muted small">Петли (вид из комнаты):</span>
                   <div class="hwt hwt--compact">
                     <button v-for="hd in ['L', 'R']" :key="hd" class="hwt__tile" :class="{ 'is-on': cfg.hand === hd }" @click="cfg.hand = hd">
-                      <span class="hwt__ico" v-html="handIcon(hd)"></span><span class="hwt__l">{{ hd === 'L' ? 'слева' : 'справа' }}</span></button>
+                      <span class="hwt__l">{{ hd === 'L' ? 'слева' : 'справа' }}</span></button>
                   </div></div>
               </div>
               <div class="card hwk__step"><h3><span class="hwk__n">2</span> Размер створки</h3>
@@ -118,13 +119,13 @@ export default {
                 <p class="muted small">«Авто» — как будет у створки, если ничего не выбирать (по умолчанию или по опции клиента).</p>
                 <div v-for="p in sashParams" :key="p.code" class="hwk__var">
                   <div class="hwk__var-hd"><b>{{ short(p.name) }}</b> <small class="muted">{{ hint(p.name) }}</small></div>
-                  <ParamTiles :param="p" v-model="cfg.params[p.code]" auto compact :auto-text="autoText(p)" />
+                  <ParamTiles :param="p" v-model="cfg.params[p.code]" auto compact :auto-text="autoText(p)" :sku="paramSku(p.code,res?.items||[])" />
                 </div>
                 <details v-if="kitParams.length" class="hwk__more">
                   <summary>{{ isDoor ? 'Общие для набора' : 'Профиль, ось паза, цвет накладок' }} <small class="muted">— одни на весь набор</small></summary>
                   <div v-for="p in kitParams" :key="p.code" class="hwk__var">
                     <div class="hwk__var-hd"><b>{{ short(p.name) }}</b></div>
-                    <ParamTiles :param="p" v-model="cfg.params[p.code]" auto compact :auto-text="autoText(p)" />
+                    <ParamTiles :param="p" v-model="cfg.params[p.code]" auto compact :auto-text="autoText(p)" :sku="paramSku(p.code,res?.items||[])" />
                   </div>
                 </details>
               </div>
@@ -159,7 +160,7 @@ export default {
               <div class="card hwk__parts">
                 <p class="muted small">Щелчок по детали — изменить её; по узлу — все его детали.</p>
                 <div v-for="g in resGroups" :key="g.slot" class="hwk__pg" :class="{ 'is-hl': hov === g.slot }" @mouseenter="hov = g.slot" @mouseleave="hov = ''">
-                  <div class="hwk__pg-hd" @click="openNode(g.slot)"><span class="hwk__si" v-html="slotIcon(g.slot)"></span><b>{{ SLOT_INFO[g.slot].name }}</b>
+                  <div class="hwk__pg-hd" @click="openNode(g.slot)"><b>{{ SLOT_INFO[g.slot].name }}</b>
                     <small class="muted">{{ g.cams ? g.cams + ' цапф' : '' }}</small><span v-if="canCost" class="hwk__pg-sum">{{ money(g.sum) }}</span></div>
                   <div v-for="r in g.rows" :key="r.id" class="hwk__pr" @click="editById(r.id)">
                     <span class="hwk__sku">{{ r.sku || '—' }}</span><span class="hwk__pr-n">{{ r.name }}</span>
@@ -179,12 +180,12 @@ export default {
               <p class="muted small">Щёлкните место на створке или узел ниже. Число — сколько деталей {{ showAll ? 'в узле' : 'подходит комплектации' }}.</p>
               <div class="hwk__nodelist">
                 <button v-for="s in SLOT_ORDER" :key="s" class="hwk__nl" :class="{ 'is-active': node === s, 'is-hl': hov === s, 'is-empty': !allCounts[s] }" @click="node = s" @mouseenter="hov = s" @mouseleave="hov = ''">
-                  <span class="hwk__si" v-html="slotIcon(s)"></span><span>{{ SLOT_INFO[s].name }}</span><small>{{ nodeCounts[s] || '' }}</small></button>
+                  <span>{{ SLOT_INFO[s].name }}</span><small>{{ nodeCounts[s] || '' }}</small></button>
               </div>
             </div>
             <div class="card hwk__node">
               <div class="hwk__node-hd">
-                <span class="hwk__node-i" v-html="slotIcon(node)"></span>
+                
                 <div><h2 class="card__title">{{ SLOT_INFO[node].name }}</h2><p class="muted small">{{ SLOT_INFO[node].about }}</p></div>
               </div>
               <div class="hwk__node-bar">
@@ -200,7 +201,7 @@ export default {
               <div class="hwk__rl">
                 <div v-for="it in nodeRules" :key="it.id" class="hwk__r" :class="{ 'is-now': nowIds.has(+it.id), 'is-off': !+it.active }" @click="editRule(it)">
                   <div class="hwk__r-main">
-                    <span v-if="it.a_cam" class="hwk__r-cam" :title="'Цапфы: ' + it.a_cam" v-html="paramIcon('cam', it.a_cam)"></span>
+                    <small v-if="it.a_cam" class="hwk-cam">Цапфа · {{ CAMS[it.a_cam] || it.a_cam }}</small>
                     <span class="hwk__sku">{{ it.sku || '—' }}</span><span class="hwk__r-n">{{ it.name }}</span>
                     <span v-if="nowIds.has(+it.id)" class="pill pill--green">сейчас</span><span v-if="!+it.active" class="pill pill--gray">выключена</span>
                     <span v-if="canCost" class="hwk__r-p">{{ priceOf(it) }}</span>
@@ -257,7 +258,7 @@ export default {
                 <thead><tr><th>Товар</th><th>Для размеров</th><th class="r">Цапф</th><th v-if="canCost" class="r">Цена, ₸</th><th class="r" title="Сколько деталей набора используют товар">В наборе</th><th></th></tr></thead>
                 <tbody>
                   <tr v-for="a in catRows" :key="a.id">
-                    <td><div class="hwk__ct-art"><span class="hwk__r-cam" v-html="a.cam ? paramIcon('cam', a.cam) : ''"></span>
+                    <td><div class="hwk__ct-art"><small v-if="a.cam" class="hwk-cam">Цапфа · {{ CAMS[a.cam] || a.cam }}</small>
                       <div><futur-button :sku="a.sku"/> <b>{{ a.sku }}</b><span v-if="a.hand" class="pill pill--gray hwk__tag">{{ a.hand }}</span><br><span class="small">{{ a.name }}</span><small v-if="a.grp && !cat.grp" class="muted"> · {{ a.grp }}</small></div></div></td>
                     <td class="small nowrap"><div v-if="hasRange(a.ffb_from, a.ffb_to)">ширина {{ range(a.ffb_from, a.ffb_to) }}</div><div v-if="hasRange(a.ffh_from, a.ffh_to)">высота {{ range(a.ffh_from, a.ffh_to) }}</div></td>
                     <td class="r">{{ +a.locks || '' }}</td>
@@ -301,7 +302,7 @@ export default {
       <div v-if="rule" class="hwk-drawer-back" @click.self="rule = null">
         <aside class="hwk-drawer">
           <div class="hwk-drawer__hd">
-            <span class="hwk__node-i" v-html="slotIcon(rule.slot)"></span>
+            
             <div><h3 class="card__title">{{ rule.id ? 'Деталь' : 'Новая деталь' }} · {{ SLOT_INFO[slotOf(rule.slot)].name }}</h3>
               <p class="muted small">{{ condSummary }}</p></div>
             <button class="doc-chip__x" @click="rule = null">✕</button>
@@ -311,7 +312,7 @@ export default {
 
             <section class="hwk-st"><h4><span class="hwk__n">1</span> Что ставим</h4>
               <div v-if="rule.sku || rule.name" class="hwk-art">
-                <span class="hwk__r-cam" v-html="artNow?.cam ? paramIcon('cam', artNow.cam) : slotIcon(rule.slot)"></span>
+                <small v-if="artNow?.cam" class="hwk-cam">Цапфа · {{ CAMS[artNow?.cam] || artNow?.cam }}</small>
                 <div><b>{{ rule.sku || '—' }}</b> {{ rule.name }}
                   <small v-if="artNow" class="muted"><br>из каталога{{ hasRange(artNow.ffh_from, artNow.ffh_to) ? ' · высота ' + range(artNow.ffh_from, artNow.ffh_to) : '' }}{{ hasRange(artNow.ffb_from, artNow.ffb_to) ? ' · ширина ' + range(artNow.ffb_from, artNow.ffb_to) : '' }}{{ +artNow.locks ? ' · цапф ' + artNow.locks : '' }}{{ canCost ? ' · ' + money(artNow.price) : '' }}</small>
                   <small v-else-if="!rule.article_id" class="muted"><br>своя деталь, не из каталога</small></div>
@@ -324,7 +325,7 @@ export default {
                 </div>
                 <div class="hwk-pick__list">
                   <button v-for="a in pickList" :key="a.id" class="hwk-pick__row" @click="takeArticle(a)">
-                    <span class="hwk__r-cam" v-html="a.cam ? paramIcon('cam', a.cam) : slotIcon(a.slot || rule.slot)"></span>
+                    <small v-if="a.cam" class="hwk-cam">Цапфа · {{ CAMS[a.cam] || a.cam }}</small>
                     <span><b>{{ a.sku }}</b> {{ a.name }}<br><small class="muted">{{ a.grp }}{{ hasRange(a.ffh_from, a.ffh_to) ? ' · высота ' + range(a.ffh_from, a.ffh_to) : '' }}{{ hasRange(a.ffb_from, a.ffb_to) ? ' · ширина ' + range(a.ffb_from, a.ffb_to) : '' }}{{ +a.locks ? ' · цапф ' + a.locks : '' }}{{ canCost ? ' · ' + money(a.price) : '' }}</small></span></button>
                   <p v-if="pick.q && !pickList.length" class="muted small">Не найдено.</p>
                   <p v-if="!pick.q" class="muted small">Начните вводить артикул — например «{{ SLOT_SAMPLE[rule.slot] || 'PO' }}».</p>
@@ -345,7 +346,7 @@ export default {
                   <p class="small">Сторона: <b>{{ SIDES[rule.lock_side] }}</b><br><span class="muted">щёлкните место на рисунке</span></p>
                   <div class="hwt hwt--compact">
                     <button v-for="m in ['sash', 'frame']" :key="m" class="hwt__tile" :class="{ 'is-on': rule.mount_on === m }" @click="rule.mount_on = m">
-                      <span class="hwt__ico" v-html="mountIcon(m)"></span><span class="hwt__l">{{ m === 'frame' ? 'на раму' : 'на створку' }}</span></button>
+                      <span class="hwt__l">{{ m === 'frame' ? 'на раму' : 'на створку' }}</span></button>
                   </div>
                   <label class="field"><span>Узел</span><select v-model="rule.slot"><option v-for="s in SLOT_ORDER" :key="s" :value="s">{{ SLOT_INFO[s].name }}</option></select></label>
                 </div>
@@ -355,7 +356,7 @@ export default {
             <section class="hwk-st"><h4><span class="hwk__n">3</span> {{ isDoor ? 'Для какой створки двери' : 'Для какого окна' }}</h4>
               <div class="hwt hwt--compact">
                 <button v-for="k in openings" :key="k" class="hwt__tile" :class="{ 'is-on': ruleOpenings.includes(k) }" @click="toggleOpening(k)">
-                  <span class="hwt__ico" v-html="openingIcon(k)"></span><span class="hwt__l">{{ OPENING_NAMES[k] }}</span></button>
+                  <span class="hwt__l">{{ OPENING_NAMES[k] }}</span></button>
               </div>
               <p v-if="isDoor && ['drive', 'cylinder', 'handle'].includes(rule.slot)" class="muted small">Замок, цилиндр и гарнитур на пассивную створку ставятся, только если она отмечена.</p>
               <div class="hwk__row"><span class="muted small">Петли:</span>
@@ -440,7 +441,7 @@ export default {
               <input v-model="param.name" placeholder="Например: Цапфы"></section>
             <section class="hwk-st"><h4><span class="hwk__n">2</span> Значения <small class="muted">★ — по умолчанию, ⚡ — включается опцией клиента</small></h4>
               <div v-for="(v, i) in param.list" :key="i" class="hwk-val">
-                <span class="hwk-val__i" v-html="paramIcon(param.code, v.k, v.l)"></span>
+                
                 <input v-model="v.l" placeholder="Название значения">
                 <input v-model="v.k" class="hwk__num" placeholder="код" title="Короткий код латиницей или цифрами — по нему детали узнают значение">
                 <button class="hwk-val__def" :class="{ 'is-on': param.def === v.k }" title="По умолчанию" @click="param.def = v.k">★</button>
@@ -474,7 +475,7 @@ export default {
     const route = useRoute();
     const router = useRouter();
     const canCost = computed(() => can('cost'));
-    const CAMS = { '': 'все цапфы', 11: '11 мм', 8: '8 мм', v: 'грибок' };
+    const CAMS = { '': 'все цапфы', 11: '11 мм', 8: '8 мм', v: 'Грибовидная' };
     const HANDS = { '': 'любые', L: 'слева', R: 'справа' };
     const list = ref([]);
     const listQ = ref('');
@@ -546,7 +547,7 @@ export default {
         if (my === seq) res.value = r;
       } catch (e) { error.value = e.message; }
     }
-    watch(cfg, () => { clearTimeout(timer); timer = setTimeout(runTry, 200); }, { deep: true });
+    watch(cfg, () => { seq++;res.value=null;clearTimeout(timer); timer = setTimeout(runTry, 200); }, { deep: true });
     /** Значения вариантов, как их понял сервер (с «авто»), + открывание и петли. */
     const resolved = computed(() => ({ ...(res.value?.params || {}), opening: cfg.opening, hand: cfg.opening === 'tilt' ? '' : cfg.hand, ...(isDoor.value ? { dir: cfg.dir } : {}) }));
     function autoText(p) {
@@ -839,9 +840,9 @@ export default {
     onMounted(async () => { await loadList(); loadKit(); });
 
     return {
-      TABS, SLOT_ORDER, SLOT_INFO, SIDES, SIDE_SPOTS, SLOT_SAMPLE: SLOT_SAMPLE_NOW, OPENING_NAMES, CAMS, HANDS, canCost, money, short, hint, vals, range, hasRange, slotOf,
+      TABS, SLOT_ORDER, SLOT_INFO, SIDES, SIDE_SPOTS, SLOT_SAMPLE: SLOT_SAMPLE_NOW, OPENING_NAMES, CAMS, paramSku, HANDS, canCost, money, short, hint, vals, range, hasRange, slotOf,
       isDoor, openings,
-      paramIcon, slotIcon, openingIcon, handIcon, mountIcon, condWords, estimateKg,
+      condWords, estimateKg,
       list, listQ, openBrand, brands, isOpen, kit, error, id, tab, node, hov, go, sideOpen, toggleSide,
       cfg, kgNow, sashParams, kitParams, winOptions, optionsWithCode, res, autoText, cfgChips, nowIds, resGroups, missing,
       showAll, nf, nodeCounts, allCounts, nodeCountFit, nodeFilters, nodeRules, dimName, rf, rt, cfgDim, dimMax, barStyle, openNode, priceOf,

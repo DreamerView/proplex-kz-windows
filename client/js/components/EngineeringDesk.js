@@ -147,6 +147,15 @@ export default {components:{OpeningChart,BeamDesk},
           <beam-desk :entries="entries" :fmt="fmt" :bars="bars" :transfer="transfer" :wind="loads" :steel="model.steel"/>
         </section>
         <section v-show="tab==='leaf'">
+          <details v-if="result.hardware_review&&(result.hardware_review.rows.length||result.hardware_review.review.length||result.hardware_review.stop.length)" class="wb-detail">
+            <summary>Сверка фурнитуры на изделие · {{result.hardware_review.rows.length}} поз. · замечаний {{result.hardware_review.review.length+result.hardware_review.stop.length}}</summary>
+            <p v-for="t in result.hardware_review.stop" class="wb-alert">Стоп · {{t}}</p>
+            <p v-for="t in result.hardware_review.review">{{t}}</p>
+            <div class="wb-scroll"><table><thead><tr><th>Артикул</th><th>Деталь</th><th>Створки</th><th>По составу</th><th>Спецификация</th></tr></thead>
+              <tbody><tr v-for="a in result.hardware_review.rows" :class="{'wb-alert':a.check}">
+              <td>{{a.sku}}</td><td>{{a.name}}</td><td>{{a.leaves.join(', ')||'Отдельно'}}</td><td>{{fmt(a.used,3)}}</td><td>{{fmt(a.net,3)}} {{a.unit}}</td></tr></tbody></table></div>
+            <small>Дополнительные позиции и замены проверяйте по правилам поставщика. Состав закрытых комплектов требует сверки.</small>
+          </details>
           <h3>Створки и допустимая масса</h3>
           <div v-if="model.leaves.length" class="wb-scroll"><table><thead><tr><th>№</th><th>Габарит, мм</th><th>Предел Ш × В</th><th>Масса, кг</th><th>Система, кг</th><th>Фурнитура, кг</th><th>Сравнение</th></tr></thead>
           <tbody><tr v-for="(r,i) in checks" :key="i"><td>{{r.n}}</td><td>{{r.w}} × {{r.h}}</td><td>{{r.max_w||'—'}} × {{r.max_h||'—'}}</td><td>≈ {{fmt(r.kg)}}</td><td>{{r.system_kg||'—'}}</td><td>{{fmt(r.review.hardwareKg)}}</td>

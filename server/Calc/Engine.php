@@ -762,6 +762,8 @@ final class Engine
             require_once __DIR__.'/AluReview.php';
             $result['alu_review']=AluReview::inspect($result,$s['code'],!empty($this->unitSystems));
         }
+        require_once __DIR__.'/HardwareAudit.php';
+        $result['hardware_review']=HardwareAudit::inspect($result);
         return $result;
     }
 

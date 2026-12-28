@@ -7,7 +7,9 @@ final class ReleaseCheck
 {
     public static function inspect(array $r): array
     {
-        $stop=$review=[];
+        require_once __DIR__.'/HardwareAudit.php';
+        $hardware=HardwareAudit::inspect($r);
+        $stop=$hardware['stop']; $review=$hardware['review'];
         if (empty($r['geometry'])) $stop[]='Нет геометрии изделия';
         if (($r['geometry']['material']??$r['system']['material']??'')==='alu') {
             foreach ($r['alu_review']['stops']??[] as $why) {
@@ -46,7 +48,7 @@ final class ReleaseCheck
         if (!empty($r['no_price'])) $review[]='Позиции без цены · '.count($r['no_price']);
         foreach ($r['warnings']??[] as $w) {
             if (!is_string($w)) continue;
-            if (preg_match('/не входит в диапазон системы|В справочнике нет артикула с ролью|длиннее хлыста|масса .*превышает предел комплекта|Неполный комплект\. Проверьте позиции/u',$w)) $stop[]=$w;
+            if (preg_match('/не входит в диапазон системы|В справочнике нет артикула с ролью|длиннее хлыста|масса .*превышает предел комплекта|нет ножниц на выбранную ширину|нет среднего запора для этой высоты|Неполный комплект\. Проверьте позиции/u',$w)) $stop[]=$w;
             elseif (!str_contains($w,'Не проставлены цены')) $review[]=$w;
         }
         return ['stop'=>array_values(array_unique($stop)), 'review'=>array_values(array_unique($review))];

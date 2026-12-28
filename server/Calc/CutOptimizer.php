@@ -168,6 +168,35 @@ final class CutOptimizer
             'whips' => $whips, 'pattern_saved' => $baseline - $whips, 'paired' => (bool)$pairs];
     }
 
+    /** Сравнение после единого отбора со склада. Индекс заказов не попадает в карты станка. */
+    public static function batch(array $joint, array $pieces, array $orderByMark, float $whip,
+        float $kerf, float $trim, float $minimum, bool $paired, ?float $end, array $rule): array
+    {
+        if ($joint['oversize']) return $joint;
+        $groups = [];
+        foreach ($pieces as $piece) {
+            $id = $orderByMark[$piece['mark']] ?? null;
+            if ($id === null) return $joint;
+            $groups[$id][] = $piece;
+        }
+        if (count($groups) < 2) return $joint;
+        $separate = ['bars'=>[], 'whips'=>0, 'paired'=>false, 'oversize'=>[], 'algo'=>'ORDERS', 'pattern_saved'=>0];
+        foreach ($groups as $list) {
+            $part = self::plan($list, $whip, $kerf, $trim, $minimum, $paired, $end, true, $rule);
+            if ($part['oversize']) return $joint;
+            $separate['whips'] += $part['whips'];
+            $separate['pattern_saved'] += $part['pattern_saved'];
+            $separate['paired'] = $separate['paired'] || $part['paired'];
+            foreach ($part['bars'] as $bar) $separate['bars'][] = $bar;
+        }
+        // При равном расходе сохраняем общую карту и парность. Явно заданные пары не разделяем.
+        $split = $separate['whips'] < $joint['whips'] && !in_array(2, array_column($pieces, 'pp'));
+        $best = $split ? $separate : $joint;
+        $best['batch'] = ['orders'=>count($groups), 'separate'=>$separate['whips'], 'joint'=>$joint['whips'],
+            'split'=>$split, 'delta'=>$separate['whips'] - $best['whips']];
+        return $best;
+    }
+
     /** Все отрезки изделия: исходный список (list) или из карты хлыстов (старые расчёты). */
     public static function pieces(array $cut): array
     {

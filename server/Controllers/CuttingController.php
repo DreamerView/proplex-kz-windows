@@ -50,15 +50,17 @@ final class CuttingController
 
     // Отметки на планшетах привязаны к номерам хлыстов. Для старых заданий
     // сохраняем алгоритм и порядок карт даже после сохранения настроек пилы.
-    public static function patternsForOrders(array $ids): bool
+    public static function patternsForOrders(array $ids, ?bool &$batch = null): bool
     {
+        $batch = count(array_unique($ids)) > 1;
         if (!$ids) return false;
         $in = implode(',', array_map('intval', $ids));
         $rows = Database::pdo()->query('SELECT j.cut_opt FROM ' . Database::table('jobs') . ' j WHERE j.id IN (SELECT job_id FROM '
             . Database::table('job_orders') . " WHERE order_id IN ($in))");
         foreach ($rows as $row) {
             $opt = json_decode((string)$row['cut_opt'], true);
-            if (($opt['patterns'] ?? false) !== true) return false;
+            if (($opt['batch_cut'] ?? false) !== true) $batch = false;
+            if (($opt['patterns'] ?? false) !== true) { $batch = false; return false; }
         }
         return true;
     }
@@ -130,6 +132,7 @@ final class CuttingController
         $groups = [];   // sku (москитный профиль — sku|цвет) → артикул + отрезки
         $cloth = [];    // полотно сеток: вид полотна → куски
         $errors = [];
+        $orderByMark = [];
         $legend = [];   // маркировка → описание позиции
         foreach ($items as $it) {
             $mark = $orders[$it['order_id']] . '/' . ($it['position'] ?: $it['id']);
@@ -189,10 +192,13 @@ final class CuttingController
                         ];
                         // Общий артикул рамы двери и окна режем вместе, хвост сохраняем по более строгой норме.
                         $groups[$key]['minimum'] = max($minimum, $groups[$key]['minimum'] ?? 0);
+                        $pieceMark = $mark . ($qty > 1 ? "#$k" : '');
+                        $oid = (int)$it['order_id'];
+                        $orderByMark[$pieceMark] = array_key_exists($pieceMark, $orderByMark) && $orderByMark[$pieceMark] !== $oid ? null : $oid;
                         $groups[$key]['pieces'][] = [
                             // Москитный профиль — всегда прямой рез (и у расчётов, зафиксированных раньше «на ус»)
                             'len' => (float)$p['len'], 'angle' => $role === 'mosq_profile' ? 90 : ($p['angle'] ?? 45), 'label' => $p['label'] ?? '',
-                            'mark' => $mark . ($qty > 1 ? "#$k" : ''),
+                            'mark' => $pieceMark,
                         ] + $pp;
                     }
                 }
@@ -210,7 +216,9 @@ final class CuttingController
         }
 
         $out = [];
-        $patterns = self::patternsForOrders($ids);
+        $patterns = self::patternsForOrders($ids, $batch);
+        $delta = $deltaMm = $compared = 0;
+        $complete = !$errors;
         $remnants = [];
         $sum = ['bars' => 0, 'whip_m' => 0.0, 'used_m' => 0.0, 'remnant_m' => 0.0, 'waste_m' => 0.0, 'pieces' => 0];
         $stockRem = !empty($opt['use_remnants']) ? StockController::freeRemnants() : [];
@@ -252,6 +260,15 @@ final class CuttingController
             // включено — роли из настройки cut_pairs парами, а свой выбор изделия (pp у отрезка) сильнее
             $toCut = $pairsOn ? $g['pieces'] : array_map(fn($p) => array_diff_key($p, ['pp' => 0]), $g['pieces']);
             $r = $stockPlan['plan'] ?? CutOptimizer::plan($toCut, $g['whip'], $kerf, $trim, $minTail, $paired, $trimEnd, $patterns, $rule);
+            if ($batch) {
+                $r = CutOptimizer::batch($r, $toCut, $orderByMark, $g['whip'], $kerf, $trim, $minTail, $paired, $trimEnd, $rule);
+                if ($r['oversize']) $complete = false;
+                if (isset($r['batch'])) {
+                    $compared++;
+                    $delta += $r['batch']['delta'];
+                    $deltaMm += $r['batch']['delta'] * $g['whip'];
+                }
+            }
             // Подбор длины хлыста: те же отрезки на хлыстах другой длины
             $variants = [];
             foreach ($lengths as $len) {
@@ -287,7 +304,7 @@ final class CuttingController
                 'remnant_min' => $minTail, 'algo' => $r['algo'], 'pieces' => count($g['pieces']), 'bars' => $bars, 'kerf' => $kerf, 'whips' => $r['whips'], 'paired' => $r['paired'],
                 // Канты этого артикула (у алюминия — свои) и алюминий ли
                 'trim' => $trim, 'trim_end' => $trimEnd ?? $trim, 'alu' => $alu,
-                'lengths' => $variants,
+                'lengths' => $variants, 'batch' => $r['batch'] ?? null,
                 'oversize' => array_map(fn($p) => "{$p['mark']} {$p['label']}: {$p['len']} мм", $r['oversize']),
                 'whip_m' => round($whipM, 3), 'used_m' => round($usedM, 3), 'remnant_m' => round($remnM, 3), 'waste_m' => round($wasteM, 3),
                 'waste_pct' => $whipM > 0 ? round($wasteM / $whipM * 100, 1) : 0,
@@ -321,6 +338,7 @@ final class CuttingController
         $sum['cloth_m'] = round(array_sum(array_column($meshCloth, 'len_m')), 3);
 
         return [
+            'batch' => $compared && $complete ? ['separate'=>$sum['bars'] + $delta, 'delta'=>$delta, 'metres'=>round($deltaMm / 1000, 3)] : null,
             'orders' => array_values($orders), 'order_ids' => array_keys($orders), 'items' => count($items),
             'options' => $opt, 'articles' => $out, 'summary' => $sum, 'legend' => $legend, 'errors' => $errors, 'date' => date('Y-m-d'),
             'remnants' => array_values($remnants),

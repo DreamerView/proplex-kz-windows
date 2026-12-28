@@ -116,6 +116,10 @@ export default {
             <span title="Деловые остатки: обрезки не короче «делового остатка» — уходят на склад и режутся первыми">деловые <b class="is-ok">{{ num(d.summary.remnant_m, 1) }} м</b></span>
             <span :title="'Отход ' + num(d.summary.waste_m, 1) + ' м' + (d.summary.waste_pct > 10 ? ' — больше 10%' : '')">отход <b :class="{ 'is-bad': d.summary.waste_pct > 10 }">{{ num(d.summary.waste_pct, 1) }}%</b></span>
           </div>
+          <div v-if="d.batch" class="small" title="Сравниваем только новые хлысты после единого подбора складских остатков">
+            Раздельно {{ d.batch.separate }} → по карте <b>{{ d.summary.bars }}</b> хл.
+            <b v-if="d.batch.delta" :class="d.batch.delta > 0 ? 'is-ok' : 'is-bad'"> · {{ d.batch.delta > 0 ? 'экономия' : 'доп. расход на пары' }} {{ num(Math.abs(d.batch.metres), 3) }} м</b>
+          </div>
           <div class="cx-sum__btns">
             <button v-if="embedded" type="button" class="btn btn--ghost btn--xs cx-gear" :class="{ 'is-on': showOpt, 'is-own': hasOwn }" :aria-expanded="showOpt" @click="showOpt = !showOpt"
                     :title="hasOwn ? 'У задания свои параметры раскроя — щёлкните, чтобы посмотреть или поменять' : 'Параметры раскроя: кант, пила, деловой остаток, резка парами — как в настройках цеха'">⚙ {{ hasOwn ? 'свои параметры' : 'параметры' }}</button>
@@ -189,6 +193,7 @@ export default {
               <b class="cx-card__role">{{ roleT(a) }}</b><b>{{ a.sku }}{{ a.color ? ' · ' + a.color : '' }}</b><span>{{ a.name }}</span>
               <span class="muted small">хлыст {{ a.whip }} мм · <b>{{ a.whips }}</b> шт{{ a.paired ? ' (парами)' : '' }} · отрезков {{ a.pieces }} · отход {{ num(a.waste_pct, 0) }}% · деловой от {{ a.remnant_min ?? d.options.remnant_min }} мм · пропил {{ a.kerf }} мм</span>
             </div>
+            <div v-if="a.batch" class="small muted">Заказов {{ a.batch.orders }} · раздельно {{ a.batch.separate }} хл. · вместе {{ a.batch.joint }} хл. · {{ a.batch.split ? 'выбрана раздельная резка' : a.batch.delta < 0 ? 'сохранены заданные пары' : 'общая карта' }}</div>
             <ul v-if="a.oversize.length" class="warnings"><li v-for="o in a.oversize" :key="o">⚠ Длиннее хлыста: {{ o }}</li></ul>
             <div class="cx-map">
               <div v-for="(g, gi) in grouped(a)" :key="gi" class="cx-row cx-row--big" :class="{ 'is-pair': g.bar.count > 1, 'is-solo': a.paired && g.bar.count === 1 }">

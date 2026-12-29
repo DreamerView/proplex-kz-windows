@@ -9,11 +9,13 @@ import { money } from '../format.js';
 import { vals, valsObj, short, hint, evalCond, fitsOpening, parseCond, buildCond, condWords, estimateKg, OPENING_NAMES, WINDOW_OPENINGS, DOOR_OPENINGS } from '../hwkit/cond.js';
 import { SLOT_INFO as WIN_SLOT_INFO, DOOR_SLOT_INFO } from '../hwkit/icons.js';
 import SashMap from '../hwkit/SashMap.js';
+import RuleSheet from '../hwkit/RuleSheet.js';
 import ParameterDesk from '../hwkit/ParameterDesk.js';
 import { referencesParam } from '../hwkit/parameterRules.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
 
 const TABS = [
+  { k:'sheet', name:'Настройка', about:'Группы и детали по видам открывания' },
   { k: 'vars', name: 'Параметры', about: 'Значения, условия и детали' },
   { k: 'build', icon: '🧩', name: 'Собрать', about: 'Окно и варианты → детали, цапфы, цена' },
   { k: 'nodes', icon: '🔧', name: 'Узлы и детали', about: 'Что ставится в каждом месте створки' },
@@ -48,21 +50,28 @@ const hasRange = (a, b) => a != null || b != null;
  */
 export default {
   name: 'HwKitsView',
-  components:{FuturButton, SashMap, ParamTiles, ParameterDesk },
+  components:{FuturButton, SashMap, ParamTiles, ParameterDesk, RuleSheet },
   template: `
-    <div class="hwk" :class="{ 'hwk--noside': !sideOpen && kit, 'hwk--parameters': tab === 'vars' }">
+    <div class="hwk hwk--desk" :class="{ 'hwk--noside': !treeVisible && kit, 'hwk--parameters': tab === 'vars', 'hwk--sheet': tab === 'sheet' }">
       <!-- ===== Бренды и наборы ===== -->
-      <aside v-if="sideOpen || !kit" class="card hwk__side">
-        <input v-model="listQ" type="search" class="hwk__side-q" placeholder="Найти набор…">
+      <aside v-if="treeVisible || !kit" class="card hwk__side">
+        <div v-if="tab==='sheet'" class="rs-tree-head"><b>Фурнитура</b><button v-if="kit" @click="toggleTree" aria-label="Скрыть наборы">Скрыть</button></div>
+        <input v-model="listQ" type="search" class="hwk__side-q" placeholder="Найти набор…" aria-label="Найти набор фурнитуры">
+        <div v-if="!brands.length && listQ" class="muted">Наборы не найдены</div>
         <div v-for="b in brands" :key="b.brand" class="hwk__folder">
-          <button class="hwk__folder-hd" @click="openBrand[b.brand] = !isOpen(b)">
-            <span class="hwk__caret">{{ isOpen(b) ? '▾' : '▸' }}</span> <b>{{ b.brand }}</b> <small class="muted">{{ b.sets.length }}</small></button>
+          <button class="hwk__folder-hd" :aria-expanded="isOpen(b)" @click="openBrand[b.brand] = !isOpen(b)">
+            <span class="hwk__caret" aria-hidden="true">{{ isOpen(b) ? '−' : '+' }}</span> <b>{{ b.brand }}</b> <small>{{ b.sets.length }}</small></button>
           <template v-if="isOpen(b)">
-            <button v-for="h in b.sets" :key="h.id" class="hwk__set" :class="{ 'is-active': h.id === id, 'is-off': !+h.active }" @click="go(h.id)">
-              <span>{{ h.name }}</span><small>{{ +h.rules ? h.rules + ' дет.' : 'пусто' }}</small></button>
+            <template v-for="h in b.sets" :key="h.id">
+              <button class="hwk__set" :class="{ 'is-active': +h.id === id, 'is-off': !+h.active }" @click="go(h.id)">
+                <span>{{ h.name }}</span><small>{{ +h.rules || 0 }}</small></button>
+              <div v-if="tab==='sheet' && +h.id===id && kit" class="rs-openings">
+                <button v-for="k in openings" :key="k" :aria-pressed="cfg.opening===k" @click="cfg.opening=k">{{ OPENING_NAMES[k] }}</button>
+              </div>
+            </template>
           </template>
         </div>
-        <div class="hwk__help">
+        <div v-if="tab!=='sheet'" class="hwk__help">
           <b>Как устроено</b>
           <ol><li><b>Бренд</b> → <b>набор</b> фурнитуры.</li><li>В наборе — <b>узлы</b> створки: привод, углы, ножницы, петли…</li>
             <li>В узле — <b>детали</b>: какая ставится при каком размере и выборе.</li><li><b>Параметры</b> — что можно выбрать: цапфы, петли, низ створки…</li></ol>
@@ -75,7 +84,7 @@ export default {
         <template v-if="!kit"><div v-if="!(id && error)" class="card muted">{{ id ? 'Загружаем набор…' : 'Выберите набор слева.' }}</div></template>
         <template v-else>
           <div class="hwk__top">
-            <div class="hwk__crumbs"><button class="btn btn--ghost btn--sm" :title="sideOpen ? 'Скрыть список наборов' : 'Все бренды и наборы'" @click="toggleSide">{{ sideOpen ? 'Скрыть наборы' : 'Наборы' }}</button>
+            <div class="hwk__crumbs"><button v-if="tab!=='sheet' || !treeVisible" class="btn btn--ghost btn--sm" @click="toggleTree">{{ treeVisible ? 'Скрыть наборы' : 'Наборы' }}</button>
               <span class="muted">{{ kit.hardware.brand || 'Без бренда' }} ›</span> <b>{{ kit.hardware.name }}</b>
               <small class="muted">· деталей {{ kit.items.length }} · параметров {{ kit.params.length }}<template v-if="+kit.hardware.max_sash_kg"> · створка до {{ kit.hardware.max_sash_kg }} кг</template></small></div>
             <div class="btn-row"><button class="btn btn--ghost btn--sm" @click="copyKit" title="Своя комплектация на основе этой">Копия набора</button>
@@ -85,6 +94,10 @@ export default {
             <button v-for="t in TABS" :key="t.k" :title="t.about" :class="{ 'is-active': tab === t.k }" @click="tab = t.k"><span><b>{{ t.name }}</b><small>{{ t.about }}</small></span></button>
           </nav>
 
+          <RuleSheet v-if="tab==='sheet'" :key="kit.hardware.id" :kit="kit" :order="SLOT_ORDER" :slots="SLOT_INFO" :sides="SIDES"
+            :cfg="cfg" :result="res" :selected="sheetRow" :missing="missing" :error="tryError"
+            @select="sheetRow=$event" @edit="editRule" @remove="removeFromSheet" @add="addToSheet" @paste="copyPart"
+            @parameters="showParameters" @node="openNode" @build="tab='build'" @retry="runTry" />
           <!-- ===== Строка комплектации ===== -->
           <div v-if="tab === 'nodes' || tab === 'check'" class="hwk__cfgbar">
             
@@ -301,6 +314,7 @@ export default {
           <div class="hwk-drawer__hd">
             
             <div><h3 class="card__title">{{ rule.id ? 'Деталь' : 'Новая деталь' }} · {{ SLOT_INFO[slotOf(rule.slot)].name }}</h3>
+              <p v-if="tab==='sheet'">Набор «{{ kit.hardware.name }}» · изменения после сохранения</p>
               <p class="muted small">{{ condSummary }}</p></div>
             <button class="doc-chip__x" @click="rule = null">✕</button>
           </div>
@@ -487,7 +501,29 @@ export default {
     const error = ref('');
     const id = computed(() => +route.params.id || 0);
     const selection = ref('');
-    const tab = ref(TABS.some((t) => t.k === route.query.tab) ? route.query.tab : 'vars');
+    const sheetRow = ref(null), sheetTree = ref(window.innerWidth >= 850);
+    const treeVisible = computed(() => tab.value === 'sheet' ? sheetTree.value : sideOpen.value);
+    function toggleTree() {
+      if (tab.value === 'sheet') sheetTree.value = !sheetTree.value;
+      else toggleSide();
+    }
+    function showParameters(code) { selection.value = code || ''; tab.value = 'vars'; }
+    function addToSheet(key) {
+      node.value = slotOf(key);
+      newRule();
+      rule.value.opening = cfg.opening;
+    }
+    async function removeFromSheet(it) {
+      if (saving.value || !it?.id || !confirm('Удалить правило «' + (it.sku || it.name) + '» из набора «' + kit.value.hardware.name + '»? Это затронет весь набор.')) return;
+      saving.value = true;
+      const before = id.value;
+      try {
+        await api.adminDelete('hw_items', it.id);
+        if (id.value === before) await reloadKit();
+      } catch (e) { error.value = e.message; }
+      finally { saving.value = false; }
+    }
+    const tab = ref(TABS.some((t) => t.k === route.query.tab) ? route.query.tab : 'sheet');
     const node = ref(ALL_SLOT_INFO[route.query.node] ? route.query.node : 'drive');
     const hov = ref('');
     // Список наборов: открыт на широком экране, на узком — по кнопке «📁 Наборы» (запоминаем выбор)
@@ -506,7 +542,7 @@ export default {
       }
       return [...m].map(([brand, sets]) => ({ brand, sets }));
     });
-    const isOpen = (b) => openBrand[b.brand] ?? (listQ.value !== '' || b.sets.some((h) => h.id === id.value));
+    const isOpen = b => listQ.value.trim() !== '' || (openBrand[b.brand] ?? b.sets.some(h => +h.id === id.value));
     async function loadList() {
       try { list.value = (await api.hwKits()).data; } catch (e) { error.value = e.message; }
       if (!id.value && list.value.length) router.replace({ path: '/hw-kits/' + (list.value.find((h) => +h.active && +h.params) || list.value.find((h) => +h.rules) || list.value[0]).id, query: route.query });
@@ -673,7 +709,7 @@ export default {
     function editById(rid) { const it = kit.value.items.find((i) => +i.id === +rid); if (it) editRule(it); }
     /** Новая деталь: узел и сторона — по текущему узлу (или по товару), открывание и фильтры — по комплектации. */
     function newRule(article = null) {
-      const s = article?.slot && SLOT_INFO.value[article.slot] ? article.slot : tab.value === 'nodes' ? node.value : 'drive';
+      const s = article?.slot && SLOT_INFO.value[article.slot] ? article.slot : ['nodes','sheet'].includes(tab.value) ? node.value : 'drive';
       const info = SLOT_INFO.value[s];
       // дверь: замок, цилиндр, гарнитур и доводчик — на активную створку, остальное — на обе
       const opening = isDoor.value ? (['drive', 'cylinder', 'handle', 'closer'].includes(s) ? 'door' : 'door,door_passive') : cfg.opening === 'tilt' ? 'tilt' : 'any';
@@ -864,7 +900,7 @@ export default {
       if (!name) return;
       try { const r = await api.hwKitCopy(kit.value.hardware.id, { name }); await loadList(); go(r.data.id); } catch (e) { error.value = e.message; }
     }
-    watch(id, () => { selection.value = ''; ++seq; tryError.value = ''; clearTimeout(timer); kit.value = res.value = rule.value = param.value = null; loadKit(); });
+    watch(id, () => { sheetRow.value = null; selection.value = ''; ++seq; tryError.value = ''; clearTimeout(timer); kit.value = res.value = rule.value = param.value = null; loadKit(); });
     onMounted(async () => { await loadList(); loadKit(); });
 
     return {
@@ -872,6 +908,7 @@ export default {
       isDoor, openings,
       condWords, estimateKg,
       list, listQ, openBrand, brands, isOpen, kit, error, tryError, id, tab, selection, node, hov, go, sideOpen, toggleSide,
+      treeVisible, toggleTree, sheetRow, showParameters, addToSheet, removeFromSheet,
       cfg, kgNow, sashParams, kitParams, winOptions, optionsWithCode, res, autoText, cfgChips, nowIds, resGroups, missing,
       showAll, nf, nodeCounts, allCounts, nodeCountFit, nodeFilters, nodeRules, dimName, rf, rt, cfgDim, dimMax, barStyle, openNode, priceOf,
       rule, ruleErr, saving, cst, extraShown, pick, artNow, ruleOpenings, shownParams, hiddenParams, freeOptions, optName, condSummary,

@@ -9,12 +9,14 @@ import { money } from '../format.js';
 import { vals, valsObj, short, hint, evalCond, fitsOpening, parseCond, buildCond, condWords, estimateKg, OPENING_NAMES, WINDOW_OPENINGS, DOOR_OPENINGS } from '../hwkit/cond.js';
 import { SLOT_INFO as WIN_SLOT_INFO, DOOR_SLOT_INFO } from '../hwkit/icons.js';
 import SashMap from '../hwkit/SashMap.js';
+import ParameterDesk from '../hwkit/ParameterDesk.js';
+import { referencesParam } from '../hwkit/parameterRules.js';
 import ParamTiles from '../hwkit/ParamTiles.js';
 
 const TABS = [
+  { k: 'vars', name: 'Параметры', about: 'Значения, условия и детали' },
   { k: 'build', icon: '🧩', name: 'Собрать', about: 'Окно и варианты → детали, цапфы, цена' },
   { k: 'nodes', icon: '🔧', name: 'Узлы и детали', about: 'Что ставится в каждом месте створки' },
-  { k: 'vars', icon: '🎛', name: 'Варианты', about: 'Какие выборы есть у набора' },
   { k: 'catalog', icon: '📚', name: 'Номенклатура', about: 'Товары бренда по группам и цены' },
   { k: 'check', icon: '✓', name: 'Проверка', about: 'Все ли размеры собираются' },
 ];
@@ -46,41 +48,41 @@ const hasRange = (a, b) => a != null || b != null;
  */
 export default {
   name: 'HwKitsView',
-  components:{FuturButton, SashMap, ParamTiles },
+  components:{FuturButton, SashMap, ParamTiles, ParameterDesk },
   template: `
-    <div class="hwk" :class="{ 'hwk--noside': !sideOpen && kit }">
+    <div class="hwk" :class="{ 'hwk--noside': !sideOpen && kit, 'hwk--parameters': tab === 'vars' }">
       <!-- ===== Бренды и наборы ===== -->
       <aside v-if="sideOpen || !kit" class="card hwk__side">
         <input v-model="listQ" type="search" class="hwk__side-q" placeholder="Найти набор…">
         <div v-for="b in brands" :key="b.brand" class="hwk__folder">
           <button class="hwk__folder-hd" @click="openBrand[b.brand] = !isOpen(b)">
-            <span class="hwk__caret">{{ isOpen(b) ? '▾' : '▸' }}</span> 📁 <b>{{ b.brand }}</b> <small class="muted">{{ b.sets.length }}</small></button>
+            <span class="hwk__caret">{{ isOpen(b) ? '▾' : '▸' }}</span> <b>{{ b.brand }}</b> <small class="muted">{{ b.sets.length }}</small></button>
           <template v-if="isOpen(b)">
             <button v-for="h in b.sets" :key="h.id" class="hwk__set" :class="{ 'is-active': h.id === id, 'is-off': !+h.active }" @click="go(h.id)">
-              <span>{{ h.kind === 'door' ? '🚪' : '🔩' }} {{ h.name }}</span><small>{{ +h.rules ? h.rules + ' дет.' : 'пусто' }}</small></button>
+              <span>{{ h.name }}</span><small>{{ +h.rules ? h.rules + ' дет.' : 'пусто' }}</small></button>
           </template>
         </div>
         <div class="hwk__help">
           <b>Как устроено</b>
           <ol><li><b>Бренд</b> → <b>набор</b> фурнитуры.</li><li>В наборе — <b>узлы</b> створки: привод, углы, ножницы, петли…</li>
-            <li>В узле — <b>детали</b>: какая ставится при каком размере и выборе.</li><li><b>Варианты</b> — что можно выбрать: цапфы, петли, низ створки…</li></ol>
+            <li>В узле — <b>детали</b>: какая ставится при каком размере и выборе.</li><li><b>Параметры</b> — что можно выбрать: цапфы, петли, низ створки…</li></ol>
           Своя комплектация — «Копия набора», потом правка.
         </div>
       </aside>
 
       <section class="hwk__main">
-        <p v-if="error" class="alert alert--error">{{ error }}</p>
+        <p v-if="error || tryError" class="alert alert--error">{{ error || tryError }}</p>
         <template v-if="!kit"><div v-if="!(id && error)" class="card muted">{{ id ? 'Загружаем набор…' : 'Выберите набор слева.' }}</div></template>
         <template v-else>
           <div class="hwk__top">
-            <div class="hwk__crumbs"><button class="btn btn--ghost btn--sm" :title="sideOpen ? 'Скрыть список наборов' : 'Все бренды и наборы'" @click="toggleSide">📁 {{ sideOpen ? '◂' : 'Наборы ▸' }}</button>
-              <span class="muted">{{ kit.hardware.brand || 'Без бренда' }} ›</span> <b>{{ isDoor ? '🚪' : '🔩' }} {{ kit.hardware.name }}</b>
-              <small class="muted">· деталей {{ kit.items.length }} · вариантов выбора {{ kit.params.length }}<template v-if="+kit.hardware.max_sash_kg"> · створка до {{ kit.hardware.max_sash_kg }} кг</template></small></div>
-            <div class="btn-row"><button class="btn btn--ghost btn--sm" @click="copyKit" title="Своя комплектация на основе этой">⧉ Копия набора</button>
+            <div class="hwk__crumbs"><button class="btn btn--ghost btn--sm" :title="sideOpen ? 'Скрыть список наборов' : 'Все бренды и наборы'" @click="toggleSide">{{ sideOpen ? 'Скрыть наборы' : 'Наборы' }}</button>
+              <span class="muted">{{ kit.hardware.brand || 'Без бренда' }} ›</span> <b>{{ kit.hardware.name }}</b>
+              <small class="muted">· деталей {{ kit.items.length }} · параметров {{ kit.params.length }}<template v-if="+kit.hardware.max_sash_kg"> · створка до {{ kit.hardware.max_sash_kg }} кг</template></small></div>
+            <div class="btn-row"><button class="btn btn--ghost btn--sm" @click="copyKit" title="Своя комплектация на основе этой">Копия набора</button>
               <router-link to="/bases" class="btn btn--ghost btn--sm" title="К каким системам подключён набор">Системы →</router-link></div>
           </div>
           <nav class="hwk__tabs">
-            <button v-for="t in TABS" :key="t.k" :class="{ 'is-active': tab === t.k }" @click="tab = t.k"><span><b>{{ t.name }}</b><small>{{ t.about }}</small></span></button>
+            <button v-for="t in TABS" :key="t.k" :title="t.about" :class="{ 'is-active': tab === t.k }" @click="tab = t.k"><span><b>{{ t.name }}</b><small>{{ t.about }}</small></span></button>
           </nav>
 
           <!-- ===== Строка комплектации ===== -->
@@ -212,7 +214,10 @@ export default {
                       <span class="hwk__bar-t"><i :style="barStyle(it)"></i><b v-if="cfgDim(node)" :style="{ left: Math.min(100, cfgDim(node) / dimMax * 100) + '%' }"></b></span>
                       <small>{{ dimName(node) }} {{ range(rf(it), rt(it)) }}</small></span>
                     <small v-else-if="hasRange(it.w_from, it.w_to) || hasRange(it.h_from, it.h_to)" class="muted">ширина {{ range(it.w_from, it.w_to) }} · высота {{ range(it.h_from, it.h_to) }}</small>
+                    <small v-if="SLOT_INFO[node].dim === 'w' && hasRange(it.h_from, it.h_to)">высота {{ range(it.h_from, it.h_to) }} мм</small>
+                    <small v-if="SLOT_INFO[node].dim === 'h' && hasRange(it.w_from, it.w_to)">ширина {{ range(it.w_from, it.w_to) }} мм</small>
                     <small v-if="hasRange(it.kg_from, it.kg_to)" class="muted">масса {{ range(it.kg_from, it.kg_to) }} кг</small>
+                    <small v-if="+it.screws || +it.a_screws">саморезов на деталь {{ +it.screws || +it.a_screws }}</small>
                     <small class="muted">{{ +it.qty }} {{ it.per === 'lock' ? 'на цапфу' : 'шт' }}{{ +it.locks ? ' · цапф ' + it.locks : '' }} · {{ SIDES[it.lock_side] || it.lock_side }}{{ it.mount_on === 'frame' ? ', на раму' : '' }}</small>
                   </div>
                   <div v-if="it.opt || (it.opening && it.opening !== 'any')" class="hwk__r-cond">
@@ -225,18 +230,9 @@ export default {
             </div>
           </div>
 
-          <!-- ================= ВАРИАНТЫ ================= -->
-          <div v-if="tab === 'vars'" class="hwk__vars">
-            <p class="card muted small hwk__intro">Вариант — выбор, от которого зависят детали. Например, «Цапфы»: 11 мм, 8 мм или грибовидные. На створке в конструкторе выбирают значение,
-              а у деталей в «Узлах» указано, при каком значении они ставятся. Вариант может включаться сам — по опции клиента (⚡) или по цвету накладок.</p>
-            <div v-for="p in kit.params" :key="p.id" class="card hwk__vc" @click="editParam(p)">
-              <div class="hwk__vc-hd"><b>{{ short(p.name) }}</b><span class="pill" :class="+p.per_sash ? 'pill--blue' : 'pill--gray'">{{ +p.per_sash ? 'на каждой створке' : 'один на набор' }}</span>
-                <small class="muted">деталей: {{ usedBy(p.code) }}</small></div>
-              <ParamTiles :param="p" :model-value="p.def" readonly compact :mark="p.def" />
-              <p v-for="l in autoLines(p)" :key="l" class="small hwk__vc-l">⚡ {{ l }}</p>
-            </div>
-            <button class="card hwk__vc hwk__vc--add" @click="editParam(null)">＋ Новый вариант выбора</button>
-          </div>
+        <ParameterDesk v-if="tab === 'vars'" v-model:selection="selection" :key="kit.hardware.id" :kit="kit" :cfg="cfg" :kg="kgNow"
+          :result="res" :openings="openings" :slots="SLOT_INFO" :sides="SIDES" :missing="missing" :error="tryError" :options="winOptions"
+          @edit="editParam" @scope="editScope" @node="openNode" @add="addForValue" @part="editRule" @copy="copyPart" @retry="runTry" />
 
           <!-- ================= НОМЕНКЛАТУРА ================= -->
           <div v-if="tab === 'catalog'" class="hwk__cat">
@@ -433,11 +429,16 @@ export default {
       <!-- ===== Редактор варианта ===== -->
       <div v-if="param" class="hwk-drawer-back" @click.self="param = null">
         <aside class="hwk-drawer">
-          <div class="hwk-drawer__hd"><div><h3 class="card__title">{{ param.id ? 'Вариант «' + short(param.name) + '»' : 'Новый вариант выбора' }}</h3>
-            <p class="muted small">Например «Цапфы»: 11 мм, 8 мм, грибовидные. Детали в узлах ставятся при нужном значении.</p></div>
+          <div class="hwk-drawer__hd"><div><h3 class="card__title">{{ param.id ? 'Параметр «' + param.name + '»' : 'Новый параметр' }}</h3>
+            <p>Изменения применятся ко всему набору «{{ kit.hardware.name }}» после сохранения.</p></div>
             <button class="doc-chip__x" @click="param = null">✕</button></div>
           <div class="hwk-drawer__body">
             <p v-if="ruleErr" class="alert alert--error">{{ ruleErr }}</p>
+            <section v-if="param.scopeOnly" class="hwk-st">
+              <label class="check"><input type="checkbox" v-model="param.per_sash" :true-value="0" :false-value="1"> Скрыть на створке в конструкторе</label>
+              <p>{{ +param.per_sash ? 'Оператор сможет выбирать значение для каждой створки.' : 'Значение станет общим для набора. Условия подбора сохранятся.' }}</p>
+            </section>
+            <template v-else>
             <section class="hwk-st"><h4><span class="hwk__n">1</span> Название</h4>
               <input v-model="param.name" placeholder="Например: Цапфы"></section>
             <section class="hwk-st"><h4><span class="hwk__n">2</span> Значения <small class="muted">★ — по умолчанию, ⚡ — включается опцией клиента</small></h4>
@@ -462,11 +463,12 @@ export default {
               <label class="field"><span>Примечание</span><input v-model="param.note"></label>
               <label class="field"><span>Порядок</span><input type="number" v-model.number="param.sort"></label>
             </details>
+            </template>
           </div>
           <div class="hwk-drawer__ft">
             <button class="btn" :disabled="saving" @click="saveParam">{{ saving ? 'Сохраняем…' : 'Сохранить' }}</button>
             <button class="btn btn--ghost" @click="param = null">Отмена</button>
-            <button v-if="param.id" class="btn btn--ghost btn--xs hwk__del" @click="deleteParam">Удалить</button>
+            <button v-if="param.id && !param.scopeOnly" class="btn btn--ghost btn--xs hwk__del" @click="deleteParam">Удалить</button>
           </div>
         </aside>
       </div>
@@ -484,7 +486,8 @@ export default {
     const kit = ref(null);
     const error = ref('');
     const id = computed(() => +route.params.id || 0);
-    const tab = ref(TABS.some((t) => t.k === route.query.tab) ? route.query.tab : 'build');
+    const selection = ref('');
+    const tab = ref(TABS.some((t) => t.k === route.query.tab) ? route.query.tab : 'vars');
     const node = ref(ALL_SLOT_INFO[route.query.node] ? route.query.node : 'drive');
     const hov = ref('');
     // Список наборов: открыт на широком экране, на узком — по кнопке «📁 Наборы» (запоминаем выбор)
@@ -537,16 +540,17 @@ export default {
       const list = (kit.value?.options || []).filter((o, i, a) => fit(o) && a.findIndex((x) => x.code === o.code && fit(x)) === i);
       return door && !list.some((o) => o.code === 'closer') ? [...list, { code: 'closer', name: 'Доводчик (галочка у изделия)', applies: 'door' }] : list;
     });
-    const res = ref(null);
+    const res = ref(null), tryError = ref('');
     let timer = 0, seq = 0;
     async function runTry() {
-      if (!kit.value) return;
+      if (!kit.value || id.value !== +kit.value.hardware.id) return;
       const my = ++seq;
+      tryError.value = '';
       const params = Object.fromEntries(Object.entries(cfg.params).filter(([, v]) => v));
       try {
         const r = (await api.hwKitTry(kit.value.hardware.id, { opening: cfg.opening, hand: cfg.hand, dir: cfg.dir, w: cfg.w, h: cfg.h, kg: kgNow.value, params, codes: cfg.codes })).data;
         if (my === seq) res.value = r;
-      } catch (e) { error.value = e.message; }
+      } catch (e) { if (my === seq) tryError.value = e.message; }
     }
     watch(cfg, () => { seq++;res.value=null;clearTimeout(timer); timer = setTimeout(runTry, 200); }, { deep: true });
     /** Значения вариантов, как их понял сервер (с «авто»), + открывание и петли. */
@@ -735,7 +739,7 @@ export default {
 
     // ---------- варианты ----------
     const param = ref(null);
-    const usedBy = (code) => (kit.value?.items || []).filter((i) => new RegExp('(^|[\\s|])' + code + '!?=').test(i.opt || '')).length;
+    const usedBy = code => (kit.value?.items || []).filter(i => referencesParam(i, code)).length;
     function autoLines(p) {
       const out = [];
       const o = valsObj(p.vals);
@@ -746,17 +750,40 @@ export default {
       }
       return out;
     }
-    function editParam(p) {
+    function addForValue(code, value) {
+      newRule();
+      rule.value.opening = cfg.opening;
+      rule.value.opt = code + '=' + value;
+      reparse();
+    }
+    function copyPart(item) { editRule(item); dupRule(); }
+    function editScope(p) {
+      ruleErr.value = '';
+      param.value = { ...p, scopeOnly: true, per_sash: +p.per_sash ? 0 : 1 };
+    }
+    function editParam(p, append = false) {
       ruleErr.value = '';
       if (!p) { param.value = { hardware_id: kit.value.hardware.id, code: '', name: '', list: [{ k: '', l: '', opt: '' }], def: '', per_sash: 1, byCover: false, note: '', sort: (kit.value.params.length + 1) * 10 }; return; }
       const opt = {};
       for (const t of String(p.from_opt || '').split(/\s+/)) { const m = t.match(/^(\w+)=(.+)$/); if (m && !opt[m[2]]) opt[m[2]] = m[1]; }
       param.value = { ...p, list: vals(p.vals).map(([k, l]) => ({ k, l, opt: opt[k] || '' })), byCover: String(p.from_opt || '').includes('@hinge_cover') };
+      if (append) param.value.list.push({ k: '', l: '', opt: '' });
     }
     async function saveParam() {
       const p = param.value;
+      if (p.scopeOnly) {
+        saving.value = true; ruleErr.value = '';
+        try {
+          const { hardware_id, code, name, vals, def, from_opt, per_sash, note, sort } = p;
+          await api.adminUpdate('hw_params', p.id, { hardware_id, code, name, vals, def, from_opt, per_sash, note, sort });
+          param.value = null;
+          await reloadKit();
+        } catch (e) { ruleErr.value = e.message; } finally { saving.value = false; }
+        return;
+      }
       const list2 = p.list.map((v) => ({ ...v, k: String(v.k).trim(), l: String(v.l).trim() })).filter((v) => v.k);
       if (!String(p.name).trim()) { ruleErr.value = 'Впишите название'; return; }
+      if (new Set(list2.map(v => v.k)).size !== list2.length) { ruleErr.value = 'У каждого значения должен быть свой код'; return; }
       if (!list2.length) { ruleErr.value = 'Нужно хотя бы одно значение с кодом'; return; }
       const from = [...list2.filter((v) => v.opt).map((v) => v.opt + '=' + v.k), ...(p.byCover ? ['@hinge_cover'] : [])].join(' ');
       const row = { hardware_id: p.hardware_id, code: String(p.code).trim(), name: String(p.name).trim(), vals: list2.map((v) => v.k + '=' + (v.l || v.k)).join('|'),
@@ -764,6 +791,7 @@ export default {
       saving.value = true; ruleErr.value = '';
       try {
         if (p.id) await api.adminUpdate('hw_params', p.id, row); else await api.adminCreate('hw_params', row);
+        selection.value = row.code;
         param.value = null; saving.value = false;
       } catch (e) { saving.value = false; ruleErr.value = e.message + (e.errors && Object.keys(e.errors).length ? ': ' + Object.values(e.errors).join('; ') : ''); return; }
       await reloadKit();
@@ -826,9 +854,9 @@ export default {
           if (door) Object.assign(cv, { w_from: 600, w_to: 1200, h_from: 1400, h_to: 2400 }); else Object.assign(cv, { w_from: 300, w_to: 1600, h_from: 300, h_to: 2400 });
           if (!SLOT_ORDER.value.includes(node.value)) node.value = 'drive';
         }
-        else for (const p of k.params) if (!(p.code in cfg.params)) cfg.params[p.code] = '';
+      else cfg.params = Object.fromEntries(k.params.map(p => [p.code, vals(p.vals).some(([v]) => v === cfg.params[p.code]) ? cfg.params[p.code] : '']));
         initCat();
-        await runTry();
+      res.value = null; // the deep cfg watcher schedules a single preview
       } catch (e) { error.value = e.message; kit.value = null; }
     }
     async function copyKit() {
@@ -836,20 +864,20 @@ export default {
       if (!name) return;
       try { const r = await api.hwKitCopy(kit.value.hardware.id, { name }); await loadList(); go(r.data.id); } catch (e) { error.value = e.message; }
     }
-    watch(id, () => { res.value = null; loadKit(); });
+    watch(id, () => { selection.value = ''; ++seq; tryError.value = ''; clearTimeout(timer); kit.value = res.value = rule.value = param.value = null; loadKit(); });
     onMounted(async () => { await loadList(); loadKit(); });
 
     return {
       TABS, SLOT_ORDER, SLOT_INFO, SIDES, SIDE_SPOTS, SLOT_SAMPLE: SLOT_SAMPLE_NOW, OPENING_NAMES, CAMS, paramSku, HANDS, canCost, money, short, hint, vals, range, hasRange, slotOf,
       isDoor, openings,
       condWords, estimateKg,
-      list, listQ, openBrand, brands, isOpen, kit, error, id, tab, node, hov, go, sideOpen, toggleSide,
+      list, listQ, openBrand, brands, isOpen, kit, error, tryError, id, tab, selection, node, hov, go, sideOpen, toggleSide,
       cfg, kgNow, sashParams, kitParams, winOptions, optionsWithCode, res, autoText, cfgChips, nowIds, resGroups, missing,
       showAll, nf, nodeCounts, allCounts, nodeCountFit, nodeFilters, nodeRules, dimName, rf, rt, cfgDim, dimMax, barStyle, openNode, priceOf,
       rule, ruleErr, saving, cst, extraShown, pick, artNow, ruleOpenings, shownParams, hiddenParams, freeOptions, optName, condSummary,
       editRule, editById, newRule, dupRule, toggleOpening, syncCond, reparse, setHand, setParamCond, setOpt, dropParam, dropExtra,
       pickList, takeArticle, takeRanges, loadArticles, saveRule, deleteRule,
-      param, usedBy, autoLines, editParam, saveParam, deleteParam,
+      param, usedBy, autoLines, editParam, saveParam, deleteParam, editScope, addForValue, copyPart, runTry,
       cat, catList, brandCatalogs, catGroups, catRows, artUse, savePrice,
       cv, cvRes, cvBusy, runCoverage, cell, tryCell, copyKit,
     };

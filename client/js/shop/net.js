@@ -153,7 +153,7 @@ export async function flush() {
         // Сбой на экране после отправки — не ошибка отправки
         done.forEach((fn) => { try { fn(r, it); } catch (e) { console.error(e); } });
       } catch (e) {
-        if (e.status === 0 || e.status >= 500 || e.status === 429 || e.status === 408) { it.tries++; it.err = e.status; saveQueue(); retryLater(it.tries); break; }
+        if (e.status === 0 || e.status >= 500 || e.status === 429 || e.status === 408 || e.status === 423) { it.tries++; it.err = e.status; saveQueue(); retryLater(it.tries); break; }
         if (e.status === 401) break; // войдёт заново — отправим
         unqueue(it);
         failed.forEach((fn) => fn(e, it));

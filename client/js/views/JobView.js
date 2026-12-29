@@ -851,7 +851,7 @@ export default {
       } finally { issuing.value = false; }
     }
     async function remove() {
-      if (!confirm(`Удалить задание ${job.value.number}? Заказы и изделия останутся.`)) return;
+      if (!confirm(`Удалить задание ${job.value.number}? Заказы и изделия останутся.` + (job.value.issued_at ? ' Списанные по заданию материалы вернутся на склад.' : ''))) return;
       error.value = '';
       try { await api.deleteJob(id); router.push('/jobs'); } catch (e) { error.value = e.message; }
     }

@@ -90,11 +90,13 @@ export default {
     };
     const openAdd = (it, k) => Object.assign(f, { open: true, calc_id: it.calc_id, name: it.name, stage: k, qty: left(it, k), event_date: today(), note: '', err: '' });
     async function save() {
+      if (f.busy) return; // двойная отправка не записывает количество дважды
+      f.busy = true;
       f.err = '';
       try {
         emit('update', await api.addEvent(props.order.id, { calc_id: f.calc_id, stage: f.stage, qty: f.qty, event_date: f.event_date, note: f.note }));
         f.open = false;
-      } catch (e) { f.err = (e.errors && Object.values(e.errors).join('; ')) || e.message; }
+      } catch (e) { f.err = (e.errors && Object.values(e.errors).join('; ')) || e.message; } finally { f.busy = false; }
     }
     async function remove(e) {
       if (!confirm('Удалить отметку?')) return;

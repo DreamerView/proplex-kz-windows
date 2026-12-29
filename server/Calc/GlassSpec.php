@@ -17,12 +17,21 @@ final class GlassSpec
         'дельта' => 'узорчатое «Дельта»', 'маруша' => 'узорчатое «Маруша»',
     ];
 
+    /**
+     * Формула по частям «стекло-рамка-стекло…». Дефис между буквами — часть названия стекла («Low-E», «Top-N»), не граница камеры;
+     * после газа в рамке («16Ar-», «14Аргон-») — граница. Одинаково для описания, стёкол и рамок.
+     */
+    private static function tokens(string $f): array
+    {
+        return preg_split('/(?<=\d(?:ar|kr|xe|ар|кр))-|(?<=\d(?:argon|аргон))-|(?<!\p{L})-|-(?!\p{L})/iu', $f) ?: [$f];
+    }
+
     public static function decode(string $formula, string $kind = 'glass', string $name = ''): string
     {
         if ($kind === 'panel') return $name ?: $formula;
         $f = trim($formula);
         if (preg_match('/^М1\s*(\d+)/u', $f, $m)) return "стекло {$m[1]} мм прозрачное М1, одинарное";
-        $parts = explode('-', $f);
+        $parts = self::tokens($f);
         $out = [];
         foreach ($parts as $i => $t) {
             $t = trim($t);
@@ -51,7 +60,7 @@ final class GlassSpec
         $f = trim($formula);
         if ($f === '') return [];
         $out = [];
-        foreach (explode('-', $f) as $i => $t) {
+        foreach (self::tokens($f) as $i => $t) {
             if ($i % 2 === 1) continue; // рамка
             // Марка М1 в код не входит: «М1 4», «М14», «м1 4зак», латинская M — стекло 4 (как в decode)
             $t = trim((string)preg_replace('/^[МMмm]1\s*(?=\d)/u', '', trim($t)));
@@ -83,8 +92,7 @@ final class GlassSpec
     {
         if ($kind === 'panel') return [];
         $out = [];
-        // Дефис между буквами — часть названия стекла («Low-E»), не граница камеры
-        foreach (preg_split('/(?<!\p{L})-|-(?!\p{L})/u', trim($formula)) as $i => $t) {
+        foreach (self::tokens(trim($formula)) as $i => $t) {
             if ($i % 2 === 0) continue; // стекло
             $t = trim($t);
             $mm = 0.0;

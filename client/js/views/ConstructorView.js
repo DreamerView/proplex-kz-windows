@@ -1165,7 +1165,7 @@ export default {
           <div class="wp-trying" v-if="trialFilm && photo && stripOn && !orderLocked" role="status">Примерка · {{trialFilm.name}} <button type="button" @click="trialColor=null" aria-label="Завершить примерку">×</button></div>
           <div v-if="turnWait" class="qf-loading" role="status" aria-busy="true">Загружаем 3D-вид…</div>
           <div v-else-if="turnFailed" class="qf-loading" role="alert">Не удалось загрузить 3D-вид <button type="button" @click="enter3d">Повторить</button></div>
-          <photo-view :load-views="loadLiveViews" :caption="liveCaption" :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="liveGeo" :view="view" :open="openCells" @drawing="chooseView(false)" :initial-garden="gardenLink" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
+          <photo-view :key="liveGeo && liveGeo.shape ? 'shape' : 'rect'" :load-views="loadLiveViews" :caption="liveCaption" :tree="c.root" @inspect="inspectPart" v-if="result && photo && !c.item" :geometry="liveGeo" :view="view" :open="openCells" @drawing="chooseView(false)" :initial-garden="gardenLink" @side="view = $event" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <product-turn v-else-if="result && (turning || free3d) && !c.item" :geometry="geo" :depth="sysDepth" :sections="aluSections" @inspect="inspectPart"
                         v-model:ay="ay" v-model:ax="ax" :interactive="free3d" :open="openCells" @done="exit3d" @toggle="fullView ? openCellModal($event) : toggleOpen($event)"/>
           <window-drawing v-else-if="result" ref="mainDrawing" :more-dims="vis.moreDims" :bead-detail="isAluSystem && vis.aluBeads" :size-max="!c.item && c.size_mode!=='opening' ? (mqDesign?20000:6000) : null" :cutting="cutting" @edge-hit="pointOnFrame" :tree="c.root" :geometry="geo" :lock-frame="isFacadeSystem" :lock-bars="isFacadeSystem && !dragAllowed" :edit-nodes="!!(nodeEdit && mqDesign && !orderLocked)" :focus-node="nodePick" @inspect="inspectPart" :selected="selected" :problems="problemSels" :multi="batch || [...multi, ...multiM, ...multiU]" :view="view" :show-locks="showLocks" :show-articles="vis.articles" :lock-dist="false" :editable="!orderLocked"
@@ -6476,6 +6476,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     }
     function moveMullion(path, i, delta) {
       const node = getNode(c.value.root, path);
+      if (!node?.split || i + 1 >= (node.sizes?.length || 0)) return false; // импост уже убрали, а на чертеже он ещё нарисован
       const s = [...node.sizes];
       if (s[i] + delta < 150 || s[i + 1] - delta < 150) { error.value = 'Часть конструкции не может быть меньше 150 мм'; return false; }
       s[i] += delta; s[i + 1] -= delta;

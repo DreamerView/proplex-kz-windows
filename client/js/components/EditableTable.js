@@ -1,6 +1,7 @@
 import FuturButton from './FuturButton.js';
 import { ref, nextTick, watch, computed } from 'vue';
 import { api } from '../api.js';
+import { val } from '../val.js';
 
 /**
  * Редактируемая таблица справочника: каждое поле сохраняется при выходе из него.
@@ -8,6 +9,7 @@ import { api } from '../api.js';
  */
 export default {
   components:{FuturButton},
+  directives: { val },
   name: 'EditableTable',
   props: {
     table: { type: String, required: true },
@@ -90,10 +92,10 @@ export default {
                   <option v-for="o in opts(c, row)" :key="o.v" :value="o.v">{{ o.t }}</option>
                 </select>
                 <input v-else-if="c.type === 'color'" type="color" :value="row[c.f]" @change="save(row, c.f, $event.target.value)">
-                <textarea v-else-if="c.type === 'textarea'" rows="2" :value="row[c.f]" @change="save(row, c.f, $event.target.value)"></textarea>
-                <textarea v-else-if="isLong(c)" rows="1" class="et-long" :value="row[c.f]" :title="row[c.f]" :placeholder="c.placeholder || ''"
+                <textarea v-else-if="c.type === 'textarea'" rows="2" v-val="row[c.f]" @change="save(row, c.f, $event.target.value)"></textarea>
+                <textarea v-else-if="isLong(c)" rows="1" class="et-long" v-val="row[c.f]" :title="row[c.f]" :placeholder="c.placeholder || ''"
                           @keydown.enter.prevent="$event.target.blur()" @change="save(row, c.f, oneLine($event.target.value))"></textarea>
-                <input v-else :type="c.type === 'text' ? 'text' : 'number'" :step="c.type === 'int' ? 1 : 'any'" :value="row[c.f]"
+                <input v-else :type="c.type === 'text' ? 'text' : 'number'" :step="c.type === 'int' ? 1 : 'any'" v-val="row[c.f]"
                        :placeholder="(typeof c.placeholder === 'function' ? c.placeholder(row) : c.placeholder) || ''" @change="save(row, c.f, $event.target.value)">
               </td>
               <td v-if="!readonly && !editOnly"><button class="icon-btn icon-btn--danger" title="Удалить" @click="remove(row)">✕</button></td>

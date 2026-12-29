@@ -2,7 +2,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../api.js';
 import { can } from '../auth.js';
-import { money, num, date } from '../format.js';
+import { money, num, date, today } from '../format.js';
 
 const TONE = { draft: 'gray', sent: 'blue', partial: 'amber', received: 'green', cancelled: 'red' };
 
@@ -131,7 +131,7 @@ export default {
     const got = ref({});
     const canEdit = computed(() => can('purchase'));
     const shown = computed(() => list.value.filter((p) => !filter.value || p.status === filter.value));
-    const late = (p) => p.expected_date && ['sent', 'partial'].includes(p.status) && p.expected_date < new Date().toISOString().slice(0, 10);
+    const late = (p) => p.expected_date && ['sent', 'partial'].includes(p.status) && p.expected_date < today();
     const dec = (l) => (l.unit === 'шт' || l.unit === 'компл' ? 0 : 2);
     const hint = computed(() => ({
       draft: 'Черновик: поправьте количества (0 — убрать строку), затем «Отправлен».',

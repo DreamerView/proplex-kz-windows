@@ -429,8 +429,10 @@ export default {
     watch(() => pop.value && popRow.value?.id, () => pop.value && lift(pop, popEl));
     watch(() => adding.value && adding.value.row?.id, () => adding.value && lift(adding, addEl));
     const edited = computed(() => !!(props.nodeAt?.(now.value.path)?.gripOffset || props.nodeAt?.(now.value.path)?.transom || now.value.cell?.hw_kit?.removed?.length || now.value.cell?.hw_kit?.items?.some((i) => i.edited || i.flip)));
+    let popAt = 0; // когда открыли окно детали: на телефоне за двойным касанием приходит ещё и обычный щелчок
     function pick(e) {
       if (moved) { moved = false; return; }
+      if (pop.value && Date.now() - popAt < 500) return;
       const inList=!!e.target.closest?.('.asm-v__list');
       if (!props.editable && !inList) return;
       const no = noOf(e);
@@ -448,6 +450,7 @@ export default {
       adding.value = null;
       sel.value = no;
       pop.value = { no, ...place(e.target.closest?.('.asm-v__list') ? null : e) };
+      popAt = Date.now();
       if(e.type==='keydown')nextTick(()=>popEl.value?.querySelector('button')?.focus());
     }
     const emit = (op, extra = {}) => send('edit', { path: now.value.path, op, ...extra });

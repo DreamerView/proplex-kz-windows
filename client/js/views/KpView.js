@@ -206,8 +206,10 @@ export default {
         const {token}=await api.shareKp(o.value.id);
         if(!token)throw Error('Нет ссылки');
         const code=[lead,payment,guarantee].map(x=>+x.value).join('');
-        await navigator.clipboard.writeText(location.origin+'/s/kp/'+token+'?terms='+code+'&studio='+Number(studio.value));
-        copyStatus.value='Ссылка с выбранными условиями скопирована';
+        const url=location.origin+'/s/kp/'+token+'?terms='+code+'&studio='+Number(studio.value);
+        // Safari после запроса к серверу копировать уже не даёт — тогда ссылку показываем, её копируют сами
+        try{await navigator.clipboard.writeText(url);copyStatus.value='Ссылка с выбранными условиями скопирована'}
+        catch{prompt('Скопируйте ссылку:',url);copyStatus.value=''}
       }catch{copyStatus.value='Не удалось скопировать ссылку'}
     }
     /** Из чего изделия в КП: все алюминиевые — «алюминиевого профиля», есть и те и другие — оба, иначе ПВХ. */

@@ -20,7 +20,7 @@ export default {
           <small class="cpick__hint" v-if="recentIds && !q && found.length">Последние клиенты</small>
         <button v-for="c in found" :key="c.id" type="button" class="cpick__row" @click="$emit('pick', c)">
             <i v-if="calculation" aria-hidden="true" class="contact-initial">{{ (c.name || '·').trim().slice(0,1).toUpperCase() }}</i>
-            <span><b>{{ c.name }}</b><small>{{ [c.phone, calculation && c.bin ? 'БИН ' + c.bin : '', c.email].filter(Boolean).join(' · ') || (c.type === 'company' ? 'организация' : '') }}</small></span>
+            <span><b>{{ c.name }}</b><small>{{ [c.phone, calculation && c.bin_iin ? 'БИН ' + c.bin_iin : '', c.email].filter(Boolean).join(' · ') || (c.type === 'company' ? 'организация' : '') }}</small></span>
             <small class="muted">{{ c.orders_count != null ? c.orders_count + " зак." : "" }}</small>
           </button>
           <button v-if="q && (!calculation || (!pending && !err))" type="button" class="cpick__create" :disabled="busy" @click="calculation ? toForm() : quick()">

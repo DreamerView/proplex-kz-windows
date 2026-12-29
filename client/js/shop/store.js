@@ -59,7 +59,12 @@ export const stationOf = (code) => S.stations.find((s) => s.code === code) || nu
 export async function boot() {
   try {
     const t0 = Date.now();
-    const r = await get('/shop/public/boot', { timeout: 15000 });
+    let r = await get('/shop/public/boot', { timeout: 15000 });
+    // Прошлый выход не дошёл до сервера, а он всё ещё считает сотрудника вошедшим — сначала выйти по-настоящему
+    if (outPending()) {
+      if (r.user) { await post('/auth/logout', {}, { timeout: 8000 }); r = await get('/shop/public/boot', { timeout: 15000 }); }
+      outDone();
+    }
     take(r, t0);
     S.bootError = '';
   } catch (e) {
@@ -91,8 +96,15 @@ export function take(r, t0 = Date.now()) {
   if (net.user) flush();
 }
 
+// Выход без связи: на сервере сессия ещё жива. Помним об этом, чтобы следующий у планшета не оказался под чужим именем
+const OUT_KEY = 'shop.out';
+const outPending = () => { try { return localStorage.getItem(OUT_KEY) === '1'; } catch (e) { return false; } };
+/** Вошли заново (PIN или пароль) либо сервер подтвердил выход — незавершённого выхода больше нет. */
+export function outDone() { try { localStorage.removeItem(OUT_KEY); } catch (e) { /* хранилище закрыто */ } }
+
 export async function logout() {
-  try { await post('/auth/logout', {}, { timeout: 8000 }); } catch (e) { /* без связи — всё равно выходим с экрана */ }
+  try { localStorage.setItem(OUT_KEY, '1'); } catch (e) { /* хранилище закрыто */ }
+  try { await post('/auth/logout', {}, { timeout: 8000 }); outDone(); } catch (e) { /* без связи — всё равно выходим с экрана */ }
   S.user = null;
   forgetPw();
   net.user = null;

@@ -502,13 +502,16 @@ final class AdminController
     /** Ошибки базы — понятным текстом: слишком длинное значение, повтор уникального кода. */
     private static function dbError(\PDOException $e): HttpException
     {
-        return match ($e->errorInfo[1] ?? 0) {
+        $code = (int)($e->errorInfo[1] ?? 0);
+        // Текст базы (имена таблиц и столбцов) — в журнал ошибок, не на экран
+        if (!in_array($code, [1406, 1062, 1264], true)) error_log('AdminController: ' . $e->getMessage());
+        return match ($code) {
             1406 => new HttpException('Слишком длинное значение — сократите текст', 422),
             1062 => new HttpException('Такое значение уже есть (код должен быть уникальным)', 422),
             // Число не влезает в столбец (отрицательное в беззнаковый, слишком большое) — по-русски и у поля
             1264 => new HttpException('Число вне допустимого диапазона (отрицательное или слишком большое)', 422,
                 preg_match("/column '(\\w+)'/", $e->getMessage(), $m) ? [$m[1] => 'Число вне допустимого диапазона'] : []),
-            default => new HttpException('Не удалось сохранить: ' . $e->getMessage(), 422),
+            default => new HttpException(\App\Env::get('APP_DEBUG') ? 'Не удалось сохранить: ' . $e->getMessage() : 'Не удалось сохранить — проверьте заполнение полей', 422),
         };
     }
 

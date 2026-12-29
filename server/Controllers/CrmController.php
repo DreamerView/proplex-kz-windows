@@ -84,7 +84,9 @@ final class CrmController
     public static function client(Request $r, array $p): array
     {
         $client = self::findClient((int)$p['id']);
-        $orders = self::orderRows('o.client_id = ' . (int)$p['id'] . ' AND NOT ' . self::DEALER_DRAFT);
+        // Как в списке заказов: «только свои» и без себестоимости и прибыли для тех, у кого нет этого права
+        [$own, $ownArgs] = self::scope();
+        $orders = array_map(\App\Auth::hideCost(...), self::orderRows('o.client_id = ' . (int)$p['id'] . ' AND NOT ' . self::DEALER_DRAFT . ($own ? ' AND ' . $own : ''), $ownArgs));
         $active = array_filter($orders, fn($o) => $o['status'] !== 'lost');
         return ['data' => $client + [
             'orders' => $orders,

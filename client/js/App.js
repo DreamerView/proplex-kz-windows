@@ -379,9 +379,15 @@ export default {
         if (Date.now() - (+localStorage.getItem('pw.tick') || 0) < 55000) return;
         localStorage.setItem('pw.tick', String(Date.now()));
       } catch { /* приватный режим */ }
-      // В общей очереди запросов: фоновые работы сервера тоже занимают процесс сайта
-      slot().then((free) => fetch('/api/tick', { credentials: 'same-origin', headers: { 'X-Requested-With': 'pw' } })
-        .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.data && j.data.tick === false) this.tickOff = true; }).catch(() => {}).finally(free));
+      // В общей очереди запросов: фоновые работы сервера тоже занимают процесс сайта. Но место держит не дольше 5 секунд:
+      // копия или обновление идут минутами, и два таких запроса подряд остановили бы всю работу
+      slot().then((free) => {
+        let held = true;
+        const release = () => { if (held) { held = false; clearTimeout(timer); free(); } };
+        const timer = setTimeout(release, 5000);
+        fetch('/api/tick', { credentials: 'same-origin', headers: { 'X-Requested-With': 'pw' } })
+          .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.data && j.data.tick === false) this.tickOff = true; }).catch(() => {}).finally(release);
+      });
     },
     async pollInbox() {
       if (!this.inboxOn() || this.inboxBusy) { if (!this.inboxOn()) this.inbox = []; return; }

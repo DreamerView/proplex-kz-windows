@@ -199,7 +199,17 @@ final class StockController
             foreach ((array)$in['lines'] as $l) {
                 $q = round((float)($l['qty'] ?? 0), 3);
                 if ($q <= 0) $pdo->prepare('DELETE FROM ' . self::t('po_lines') . ' WHERE id = ? AND po_id = ?')->execute([(int)$l['id'], $po['id']]);
-                else $pdo->prepare('UPDATE ' . self::t('po_lines') . ' SET qty = ? WHERE id = ? AND po_id = ?')->execute([$q, (int)$l['id'], $po['id']]);
+                else {
+                    $pdo->prepare('UPDATE ' . self::t('po_lines') . ' SET qty = ? WHERE id = ? AND po_id = ?')->execute([$q, (int)$l['id'], $po['id']]);
+                    // Стеклопакеты считаются по площади, а она записана на исходное количество — меняется вместе с ним
+                    $g = $pdo->prepare('SELECT info FROM ' . self::t('po_lines') . " WHERE id = ? AND po_id = ? AND kind = 'glass'");
+                    $g->execute([(int)$l['id'], $po['id']]);
+                    $info = json_decode((string)$g->fetchColumn(), true);
+                    if (is_array($info) && isset($info['area_m2']) && (float)($info['w'] ?? 0) > 0 && (float)($info['h'] ?? 0) > 0) {
+                        $info['area_m2'] = round((float)$info['w'] * (float)$info['h'] / 1e6 * $q, 3);
+                        $pdo->prepare('UPDATE ' . self::t('po_lines') . ' SET info = ? WHERE id = ? AND po_id = ?')->execute([json_encode($info, JSON_UNESCAPED_UNICODE), (int)$l['id'], $po['id']]);
+                    }
+                }
             }
             self::retotal((int)$po['id']);
         }

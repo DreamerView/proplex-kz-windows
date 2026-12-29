@@ -1,6 +1,7 @@
 import { reactive, computed } from 'vue';
 import { api } from '../api.js';
-import { money } from '../format.js';
+import { val } from '../val.js';
+import { money, today } from '../format.js';
 import Ico, { closeDd } from './Ico.js';
 
 /**
@@ -11,6 +12,7 @@ import Ico, { closeDd } from './Ico.js';
 export default {
   name: 'OrderCosts',
   components: { Ico },
+  directives: { val },
   props: { order: { type: Object, required: true }, kinds: { type: Object, default: () => ({}) }, riskPct: { type: Number, default: 3 }, readonly: Boolean },
   emits: ['update'],
   template: `
@@ -29,15 +31,15 @@ export default {
       </div>
       <fieldset v-if="list.length" class="ov-costlist" :disabled="readonly">
         <div v-for="c in list" :key="c.id" class="ov-cost" :class="{ 'is-own': !+c.billable }" :title="off(c) ? LOCK_TIP : null">
-          <input class="ov-in ov-cost__name" :value="c.name" :title="c.name" :disabled="off(c)" @change="save(c, { name: $event.target.value })">
-          <input class="ov-in ov-cost__note" :value="c.note" placeholder="примечание" :disabled="off(c)" @change="save(c, { note: $event.target.value })">
+          <input class="ov-in ov-cost__name" v-val="c.name" :title="c.name" :disabled="off(c)" @change="save(c, { name: $event.target.value })">
+          <input class="ov-in ov-cost__note" v-val="c.note" placeholder="примечание" :disabled="off(c)" @change="save(c, { note: $event.target.value })">
           <span v-if="c.pct !== null" class="ov-cost__calc">
-            <input class="ov-in ov-in--num" type="number" step="0.1" min="0" :value="+c.pct" title="Процент от суммы заказа" :disabled="off(c)" @change="save(c, { pct: $event.target.value })"><span>% от заказа</span>
+            <input class="ov-in ov-in--num" type="number" step="0.1" min="0" v-val="+c.pct" title="Процент от суммы заказа" :disabled="off(c)" @change="save(c, { pct: $event.target.value })"><span>% от заказа</span>
             <button type="button" class="ov-link" title="Считать суммой" :disabled="off(c)" @click="save(c, { pct: null, qty: 1, price: c.sum })">₸</button>
           </span>
           <span v-else class="ov-cost__calc">
-            <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="+c.qty" title="Количество" :disabled="off(c)" @change="save(c, { qty: $event.target.value })"><span>×</span>
-            <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="+c.price" title="Цена" :disabled="off(c)" @change="save(c, { price: $event.target.value })">
+            <input class="ov-in ov-in--num" type="number" step="any" min="0" v-val="+c.qty" title="Количество" :disabled="off(c)" @change="save(c, { qty: $event.target.value })"><span>×</span>
+            <input class="ov-in ov-in--num" type="number" step="any" min="0" v-val="+c.price" title="Цена" :disabled="off(c)" @change="save(c, { price: $event.target.value })">
             <button type="button" class="ov-link" title="Считать процентом от суммы заказа" :disabled="off(c)" @click="save(c, { pct: riskPct })">%</button>
           </span>
           <b class="ov-num">{{ money(c.sum) }}</b>
@@ -58,7 +60,7 @@ export default {
       try { emit('update', await fn()); } catch (e) { st.err = e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message; }
     };
     const add = (kind) => run(() => api.addCost(props.order.id, {
-      kind, qty: 1, price: 0, ...(kind === 'risk' ? { pct: props.riskPct || 3 } : {}), cost_date: new Date().toISOString().slice(0, 10),
+      kind, qty: 1, price: 0, ...(kind === 'risk' ? { pct: props.riskPct || 3 } : {}), cost_date: today(),
     }));
     const save = (c, data) => run(() => api.updateCost(c.id, data));
     const remove = (c) => confirm(`Удалить «${c.name}»?`) && run(() => api.deleteCost(c.id));

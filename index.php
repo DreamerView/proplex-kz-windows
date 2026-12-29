@@ -127,6 +127,20 @@ if ($preview) {
   <div id="app"></div>
   <?php endif; ?>
   <noscript>Включите JavaScript.</noscript>
+  <script>
+  // Программа не запустилась (старый браузер без поддержки модулей, нет связи с сервером библиотек) — не белый экран, а объяснение
+  (function () {
+    function show() {
+      var a = document.getElementById('app');
+      if (!a || a.firstChild) return;
+      a.innerHTML = '<div style="max-width:460px;margin:15vh auto 0;padding:24px;font:16px/1.5 system-ui,sans-serif;text-align:center">' +
+        '<p><b>Программа не загрузилась</b></p><p>Проверьте связь и обновите страницу. Если не помогает — обновите браузер: ' +
+        'нужен Safari 16.4, Chrome 89 или новее.</p><p><button type="button" onclick="location.reload()" style="font:inherit;padding:8px 18px">Обновить страницу</button></p></div>';
+    }
+    var maps = window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap');
+    setTimeout(show, maps ? 15000 : 6000);
+  })();
+  </script>
   <script type="module" src="<?= $v ?>/client/js/<?= $preview ? 'windowPreview.js' : ($shop ? 'shop/main.js' : 'main.js') ?>"></script>
 </body>
 </html>

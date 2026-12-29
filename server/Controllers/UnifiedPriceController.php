@@ -187,7 +187,7 @@ final class UnifiedPriceController
     {
         $raw=trim(str_replace(["\u{00A0}","\u{202F}"],' ',$raw));
         if ($raw==='') return null;
-        if (!preg_match('/^(?:\d+|\d{1,3}(?: \d{3})+)(?:[.,]\d{1,6})?$/D',$raw)) throw new HttpException('Введите неотрицательное число без обозначения валюты',422);
+        if (!preg_match('/^(?:\d+|\d{1,3}(?: \d{3})+)(?:[.,]\d{1,17})?$/D',$raw)) throw new HttpException('Введите неотрицательное число без обозначения валюты',422);
         $n=(float)str_replace([' ',','],['','.'],$raw)*$scale;
         if (!is_finite($n) || $n>999999999 || abs($n-round($n,3))>0.0000001) throw new HttpException('Цена вне диапазона или слишком много дробных знаков',422);
         return round($n,3);

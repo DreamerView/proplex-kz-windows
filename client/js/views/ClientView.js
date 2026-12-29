@@ -63,9 +63,15 @@ export default {
         error.value = e.message;
       }
     };
+    let creating = false; // двойное нажатие не создаёт два заказа
     async function newOrder() {
-      const { data } = await api.createOrder({ client_id: c.value.id, object_address: c.value.address || '' });
-      router.push(`/orders/${data.id}`);
+      if (creating) return;
+      creating = true;
+      error.value = '';
+      try {
+        const { data } = await api.createOrder({ client_id: c.value.id, object_address: c.value.address || '' });
+        router.push(`/orders/${data.id}`);
+      } catch (e) { error.value = e.message; } finally { creating = false; }
     }
     async function remove() {
       if (!confirm(`Удалить клиента «${c.value.name}»?`)) return;

@@ -16,6 +16,7 @@ import StageBar from '../components/StageBar.js';
 import KitPicker, { qtyText } from '../components/KitPicker.js';
 import Ico, { closeDd, dismissDd, lockTitle } from '../components/Ico.js';
 import { parseSchedule, scheduleAmounts, pctText } from '../objectTerms.js';
+import { val } from '../val.js';
 
 /** Задание в цех: «Ц-2026-0003» → «Ц-0003»; состояние — для подсказки. */
 const jobNo = (j) => String(j.number || '№ ' + j.id).replace(/^(\D+)-\d{4}-/, '$1-');
@@ -28,6 +29,7 @@ const JOB_ST = { new: 'новое', in_work: 'в работе', done: 'выпо�
  */
 export default {
   name: 'OrderView',
+  directives: { val },
   components: { Raskon67, WindowDrawing, ClientPicker, OrderDocuments, OrderCosts, ObjectProgress, StageBar, Ico, KitPicker },
   template: `
     <p v-if="error && !o" class="alert alert--error">{{ error }}</p>
@@ -117,7 +119,7 @@ export default {
             <span v-else class="ov-v ov-none">нет <router-link v-if="o.client" :to="'/clients/' + o.client.id">дополнить</router-link></span>
           </div>
           <label class="ov-cell ov-cell--addr"><span class="ov-k">Адрес объекта</span>
-            <input class="ov-in" :value="o.object_address" placeholder="указать адрес" :title="o.object_address || ''" :disabled="!canTerms" @change="patch({ object_address: $event.target.value })"></label>
+            <input class="ov-in" v-val="o.object_address" placeholder="указать адрес" :title="o.object_address || ''" :disabled="!canTerms" @change="patch({ object_address: $event.target.value })"></label>
           <div v-for="d in DATES" :key="d.k" class="ov-cell ov-cell--date" :class="{ 'is-needed': d.k === 'install_date' && o.status === 'ready' && !o.install_date }">
             <span class="ov-k">{{ d.t }}</span>
             <input v-if="o[d.k] || dateEdit === d.k" :ref="(el) => (dateEls[d.k] = el)" class="ov-in" type="date" :value="o[d.k]" :disabled="!canEdit"
@@ -128,7 +130,7 @@ export default {
           <label class="ov-cell"><span class="ov-k">Ответственный</span>
             <select v-if="team.length" class="ov-in" :value="o.manager_id || ''" :disabled="!canEdit" @change="patch({ manager_id: +$event.target.value || null })">
               <option value="">—</option><option v-for="u in team" :key="u.id" :value="u.id">{{ u.name }}</option></select>
-            <input v-else class="ov-in" :value="o.manager" placeholder="указать" :disabled="!canEdit" @change="patch({ manager: $event.target.value })"></label>
+            <input v-else class="ov-in" v-val="o.manager" placeholder="указать" :disabled="!canEdit" @change="patch({ manager: $event.target.value })"></label>
           <div class="ov-cell ov-cell--note">
             <span class="ov-k">Заметка</span>
             <button type="button" class="ov-v ov-note" :class="{ 'ov-set': !o.notes, 'is-on': noteOpen }" :title="o.notes || 'подъезд, домофон, особенности проёмов…'"
@@ -161,7 +163,7 @@ export default {
           <label class="ov-cell">
             <span class="ov-k">Как заплатит</span>
             <span class="ov-v">{{ o.dealer.pay_intent_label || 'не указал' }}</span>
-            <input class="ov-in" :value="o.dealer.pay_note || ''" maxlength="160" placeholder="примечание к оплате" :disabled="!canEdit" @change="patch({ pay_note: $event.target.value })">
+            <input class="ov-in" v-val="o.dealer.pay_note || ''" maxlength="160" placeholder="примечание к оплате" :disabled="!canEdit" @change="patch({ pay_note: $event.target.value })">
           </label>
           <div class="ov-cell">
             <span class="ov-k">Клиент дилера</span>
@@ -317,11 +319,11 @@ export default {
                 <button type="button" class="ov-kitl__tick" role="checkbox" :aria-checked="l.picked ? 'true' : 'false'" :disabled="!canPick || kitBusy[l.id]"
                         :title="l.picked ? 'Собрано на складе' + (l.picked_by_name ? ': ' + l.picked_by_name : '') + (l.picked_at ? ', ' + dtm(l.picked_at) : '') + ' — нажмите, чтобы снять' : 'Отметить: собрано на складе'"
                         @click="pickKit(l)">{{ l.picked ? '✓' : '' }}</button>
-                <input class="ov-in ov-kitl__name" :value="l.name" :title="(l.sku ? l.sku + ' · ' : '') + l.name" :disabled="!kitEdit" @change="saveKit(l, { name: $event.target.value })">
+                <input class="ov-in ov-kitl__name" v-val="l.name" :title="(l.sku ? l.sku + ' · ' : '') + l.name" :disabled="!kitEdit" @change="saveKit(l, { name: $event.target.value })">
                 <span class="ov-kitl__calc">
-                  <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="l.qty" title="Количество" :disabled="!kitEdit" @change="saveKit(l, { qty: $event.target.value })">
-                  <input class="ov-in ov-kitl__unit" :value="l.unit" maxlength="20" title="Единица" :disabled="!kitEdit" @change="saveKit(l, { unit: $event.target.value })"><span>×</span>
-                  <input class="ov-in ov-in--num" type="number" step="any" min="0" :value="l.price" title="Цена за единицу" :disabled="!kitEdit" @change="saveKit(l, { price: $event.target.value })">
+                  <input class="ov-in ov-in--num" type="number" step="any" min="0" v-val="l.qty" title="Количество" :disabled="!kitEdit" @change="saveKit(l, { qty: $event.target.value })">
+                  <input class="ov-in ov-kitl__unit" v-val="l.unit" maxlength="20" title="Единица" :disabled="!kitEdit" @change="saveKit(l, { unit: $event.target.value })"><span>×</span>
+                  <input class="ov-in ov-in--num" type="number" step="any" min="0" v-val="l.price" title="Цена за единицу" :disabled="!kitEdit" @change="saveKit(l, { price: $event.target.value })">
                 </span>
                 <b class="ov-num">{{ money(l.sum) }}</b>
                 <button v-if="kitEdit" type="button" class="ov-ib ov-ib--xs ov-ib--danger" title="Удалить" @click="removeKit(l)"><ico n="x"/></button>
@@ -361,11 +363,11 @@ export default {
               <div v-for="(label, key) in SECTIONS" :key="key" v-show="sections[key] > 0 && (sections.install > 0 || sections.glass > 0)" class="ov-row ov-row--sub">
                 <span>в т.ч. {{ label }}</span><span>{{ money(sections[key]) }}</span></div>
               <label class="ov-row"><span>Скидка, %</span>
-                <input class="ov-in ov-in--num" type="number" min="0" max="100" step="0.5" :value="+o.discount_pct" :disabled="!canTerms" @change="patch({ discount_pct: $event.target.value })"></label>
+                <input class="ov-in ov-in--num" type="number" min="0" max="100" step="0.5" v-val="+o.discount_pct" :disabled="!canTerms" @change="patch({ discount_pct: $event.target.value })"></label>
               <div v-if="o.discount > 0" class="ov-row ov-row--sub"><span>скидка</span><span>− {{ money(o.discount) }}</span></div>
               <label class="ov-row"><span>Доп. услуги, ₸</span>
-                <input class="ov-in ov-in--num" type="number" min="0" step="100" :value="+o.extra_price" :disabled="!canTerms" @change="patch({ extra_price: $event.target.value })"></label>
-              <input v-if="+o.extra_price > 0" class="ov-in ov-in--line" :value="o.extra_note" placeholder="что входит: доставка, демонтаж…" :disabled="!canTerms" @change="patch({ extra_note: $event.target.value })">
+                <input class="ov-in ov-in--num" type="number" min="0" step="100" v-val="+o.extra_price" :disabled="!canTerms" @change="patch({ extra_price: $event.target.value })"></label>
+              <input v-if="+o.extra_price > 0" class="ov-in ov-in--line" v-val="o.extra_note" placeholder="что входит: доставка, демонтаж…" :disabled="!canTerms" @change="patch({ extra_note: $event.target.value })">
               <div v-if="kitSum > 0" class="ov-row"><span>Комплектация</span><span>+ {{ money(kitSum) }}</span></div>
               <div v-if="o.costs_bill - kitSum > 0.004" class="ov-row"><span>Доп. расходы в цене</span><span>+ {{ money(o.costs_bill - kitSum) }}</span></div>
             </div>
@@ -656,7 +658,12 @@ export default {
       const own = [x.pay_schedule && 'график', x.obj_warranty && 'гарантия', x.obj_risks && 'риски'].filter(Boolean);
       return pay + ' · ' + (own.length ? 'свои: ' + own.join(', ') : 'по настройкам');
     });
-    const addRiskReserve = () => run(() => api.addCost(id, { kind: 'risk', name: 'Резерв на риски', qty: 1, price: 0, pct: riskDefault.value, billable: 1 }));
+    let riskBusy = false; // двойное нажатие не добавляет резерв дважды
+    const addRiskReserve = async () => {
+      if (riskBusy) return;
+      riskBusy = true;
+      try { await run(() => api.addCost(id, { kind: 'risk', name: 'Резерв на риски', qty: 1, price: 0, pct: riskDefault.value, billable: 1 })); } finally { riskBusy = false; }
+    };
     const payAmount = ref(null);
     async function openPay(prefill = false) {
       payOpen.value = true;
@@ -873,8 +880,12 @@ export default {
       kitPick.busy = false;
     }
     async function addKitFree() {
-      await run(() => api.addOrderKit(id, { name: kitFree.name, qty: kitFree.qty, unit: kitFree.unit || 'шт', price: kitFree.price }));
-      if (!error.value) Object.assign(kitFree, { open: false, name: '', qty: 1, unit: 'шт', price: '' });
+      if (kitFree.busy) return;
+      kitFree.busy = true;
+      try {
+        await run(() => api.addOrderKit(id, { name: kitFree.name, qty: kitFree.qty, unit: kitFree.unit || 'шт', price: kitFree.price }));
+        if (!error.value) Object.assign(kitFree, { open: false, name: '', qty: 1, unit: 'шт', price: '' });
+      } finally { kitFree.busy = false; }
     }
     function saveKit(l, data) {
       const [k, v] = Object.entries(data)[0];

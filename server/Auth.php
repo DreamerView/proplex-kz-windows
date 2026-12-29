@@ -357,9 +357,10 @@ final class Auth
     public static function failed(array $u): void
     {
         usleep(400000);
-        $f = (int)$u['failed'] + 1;
-        Database::pdo()->prepare('UPDATE ' . Database::table('users') . ' SET failed = ?, locked_until = ? WHERE id = ?')
-            ->execute([$f >= 5 ? 0 : $f, $f >= 5 ? date('Y-m-d H:i:s', time() + 300) : null, $u['id']]);
+        // Счёт — в самой базе: десять попыток разом считаются как десять, а не как одна (пауза — первой, пока failed ещё прежний)
+        Database::pdo()->prepare('UPDATE ' . Database::table('users') . ' SET locked_until = CASE WHEN failed + 1 >= 5 THEN ? ELSE locked_until END,'
+            . ' failed = CASE WHEN failed + 1 >= 5 THEN 0 ELSE failed + 1 END WHERE id = ?')
+            ->execute([date('Y-m-d H:i:s', time() + 300), $u['id']]);
     }
 
     public static function logout(): void
@@ -417,7 +418,7 @@ final class Auth
             $d['totals'] = $strip($d['totals'], ['materials', 'labor', 'cost', 'cost_m2', 'cost_total', 'markup_pct', 'markups', 'markup_avg_pct']);
             foreach ($d['totals']['breakdown'] ?? [] as $k => $b) $d['totals']['breakdown'][$k] = $strip($b, ['cost', 'cost_total']);
         }
-        if (isset($d['bom']) && is_array($d['bom'])) $d['bom'] = array_map(fn($b) => $strip($b, ['price', 'cost', 'sale_factor']), $d['bom']);
+        if (isset($d['bom']) && is_array($d['bom'])) $d['bom'] = array_map(fn($b) => $strip($b, ['price', 'cost', 'sale_factor', 'base_price']), $d['bom']);
         // В составе комплекта фурнитуры (чертёж) лежат цены деталей и замен из справочника
         if (isset($d['geometry']) && is_array($d['geometry'])) $d['geometry'] = self::stripPrices($d['geometry']);
         $d = $strip($d, ['items_cost', 'margin', 'profit', 'total_cost', 'costs_own', 'own_fix', 'own_pct', 'kit_cost']);

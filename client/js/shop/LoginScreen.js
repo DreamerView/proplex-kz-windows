@@ -3,7 +3,7 @@
 // незаконченное задание открывается. На любом устройстве — логин и пароль. После первого входа по паролю — придумать PIN.
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import { S, take, boot, toast, clock, dayLong, rememberPw, setStation } from './store.js';
+import { S, take, boot, toast, clock, dayLong, rememberPw, setStation, outDone } from './store.js';
 import { post } from './net.js';
 import { Icon, StationIcon, Sheet, Avatar, buzz } from './ui.js';
 import { LangSwitch } from '../i18n.js';
@@ -240,6 +240,7 @@ export default {
       busy.value = true; error.value = '';
       try {
         const r = await post('/shop/public/pin', { user_id: who.value.id, pin });
+        outDone();
         take(r);
         mode.value = 'tiles';
         afterPin(r);
@@ -251,6 +252,7 @@ export default {
       busy.value = true; error.value = '';
       try {
         await post('/auth/login', { login: login.value, password: password.value });
+        outDone();
         // Пароль нужен ещё один раз — подтвердить новый PIN (если сотрудник его сейчас задаст); через 5 минут забываем
         rememberPw(password.value);
         password.value = '';

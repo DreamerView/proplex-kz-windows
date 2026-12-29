@@ -106,11 +106,11 @@ final class PriceController
             LEFT JOIN ' . self::t('systems') . ' s ON s.id = a.system_id LEFT JOIN ' . self::t('suppliers') . ' p ON p.id = a.supplier_id
             WHERE ' . $where . ' ORDER BY a.system_id IS NULL, s.sort, a.system_id, a.role, a.id')->fetchAll();
         $out = [['Прайс номенклатуры · ' . date('d.m.Y')],
-            ['Меняйте цену, валюту (₸ или ₽), поставщика, код 1С и учёт. Колонку ID не трогайте — по ней строки находятся при загрузке.'],
+            ['Меняйте цену, валюту (₸, ₽ или $; цену из долларов в тенге переводит «тг»), поставщика, код 1С и учёт. Колонку ID не трогайте — по ней строки находятся при загрузке.'],
             self::HEAD];
         foreach ($rows as $a) {
             $out[] = [(int)$a['id'], (string)($a['sys_name'] ?? 'общий'), (string)$a['role'], (string)$a['sku'], (string)$a['name'], (string)$a['unit'],
-                ['v' => (float)$a['price'], 's' => 'money'], ($a['currency'] ?? 'KZT') === 'RUB' ? '₽' : '₸', (string)($a['sup_name'] ?? ''),
+                ['v' => (float)$a['price'], 's' => 'money'], match ($a['currency'] ?? 'KZT') { 'RUB' => '₽', 'USD' => '$', default => '₸' }, (string)($a['sup_name'] ?? ''),
                 (string)($a['ext_code'] ?? ''), self::COUNT[$a['count_mode'] ?? 'item'] ?? 'на изделие'];
         }
         Xlsx::download('prais-' . date('Y-m-d') . '.xlsx', [
@@ -167,7 +167,10 @@ final class PriceController
                 $price = $priceTxt === '' ? (float)$a['price'] : self::num($priceTxt);
                 if ($price === null || $price < 0) { $skipped[] = "ID $id: цена «{$priceTxt}» не число — оставлена прежняя"; $price = (float)$a['price']; }
                 $curTxt = mb_strtolower($get('Валюта'));
-                $currency = in_array($curTxt, ['₽', 'rub', 'руб', 'руб.', 'р'], true) ? 'RUB' : (in_array($curTxt, ['₸', 'kzt', 'тг', 'тенге'], true) ? 'KZT' : ($a['currency'] ?? 'KZT'));
+                // Цена в долларах остаётся в долларах: «₸» у такой строки значит, что валюту в файле не трогали (старые файлы писали «₸» всем, кроме рублей)
+                $usd = ($a['currency'] ?? 'KZT') === 'USD';
+                $currency = in_array($curTxt, ['₽', 'rub', 'руб', 'руб.', 'р'], true) ? 'RUB' : (in_array($curTxt, ['$', 'usd', 'долл', 'долл.', 'доллар', 'у.е.'], true) ? 'USD'
+                    : (in_array($curTxt, ['kzt', 'тг', 'тенге'], true) || ($curTxt === '₸' && !$usd) ? 'KZT' : ($a['currency'] ?? 'KZT')));
                 $supName = mb_strtolower($get('Поставщик'));
                 $supId = $supName === '' ? ($a['supplier_id'] !== null ? (int)$a['supplier_id'] : null) : ($sup[$supName] ?? ($a['supplier_id'] !== null ? (int)$a['supplier_id'] : null));
                 if ($supName !== '' && !isset($sup[$supName])) $skipped[] = "ID $id: поставщик «{$get('Поставщик')}» не найден — оставлен прежний";

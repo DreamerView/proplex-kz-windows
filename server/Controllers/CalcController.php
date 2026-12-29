@@ -201,6 +201,16 @@ final class CalcController
         return (int)$s->fetchColumn();
     }
 
+    /** Один и тот же JSON? MySQL отдаёт столбец JSON в своём виде (порядок ключей, пробелы) — сравниваем содержимое, а не текст. */
+    private static function sameJson(mixed $a, mixed $b): bool
+    {
+        if ($a === $b) return true;
+        if (!is_string($a) || !is_string($b)) return false;
+        $x = json_decode($a, true);
+        $y = json_decode($b, true);
+        return is_array($x) && is_array($y) && $x == $y;
+    }
+
     public static function destroy(Request $r, array $p): array
     {
         $id = (int)$p['id'];
@@ -253,7 +263,7 @@ final class CalcController
                 continue;
             }
             if (abs((float)$d['total_price'] - (float)$old['total_price']) < 0.005 && abs((float)$d['total_cost'] - (float)$old['total_cost']) < 0.005
-                && $d['snapshot'] === $old['snapshot'] && ($tune===null || $d['construction']===$old['construction'])) continue;
+                && self::sameJson($d['snapshot'], $old['snapshot']) && ($tune===null || self::sameJson($d['construction'], $old['construction']))) continue;
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($d)));
             $q = Database::pdo()->prepare('UPDATE ' . Database::table('calculations') .
                 " SET $set WHERE id = ? AND order_id = ? AND BINARY name = BINARY ? AND BINARY construction = BINARY ?");

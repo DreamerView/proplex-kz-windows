@@ -857,7 +857,7 @@ final class ShopController
             if ($stage = self::stageOf($st)) ProductionController::mark($job, $new, [$stage], true);
         }
         // Работа идёт, даже если «Начать» не нажимали; всё сделано на участке — работа над заданием закончена
-        $all = count(self::doneMap($job['id'], $st, $uid)) >= count($units);
+        $all = count(array_intersect_key(self::doneMap($job['id'], $st, $uid), $valid)) >= count($units);
         if ($past !== null) {
             self::startPast($uid, $job, $st, $past);
             if ($all) self::close($uid, 'done', date('Y-m-d H:i:s', $past), $past);

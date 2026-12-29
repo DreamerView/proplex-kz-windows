@@ -249,7 +249,7 @@ final class DealerController
     public static function clean(mixed $c, bool $install): array
     {
         if (!is_array($c)) throw new HttpException('Нет данных конструкции', 422);
-        unset($c['price_over'], $c['glass_price_m2'], $c['dealer_markup_pct'], $c['igu_own']); // igu_own — своя сборка стеклопакетов решает завод (справочник)
+        unset($c['price_over'], $c['glass_price_m2'], $c['dealer_markup_pct'], $c['igu_own'], $c['include_cut_waste']); // igu_own — своя сборка стеклопакетов решает завод (справочник)
         foreach (array_keys($c) as $k) if (is_string($k) && preg_match('/^markup(_\w+)?_pct$/', $k)) unset($c[$k]);
         if (!$install) {
             unset($c['mount']);

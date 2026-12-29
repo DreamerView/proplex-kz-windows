@@ -154,9 +154,23 @@ final class SystemController
         return ['data' => Users::list(), 'roles' => Auth::me()['roles'], 'cap_names' => Auth::CAPS, 'seats' => \App\Licence::seats()];
     }
 
+    /** Учётную запись администратора создаёт и меняет только администратор: право «сотрудники» само по себе не даёт все права. */
+    private static function adminOnly(array $in, ?int $id = null): void
+    {
+        if (Auth::can('*')) return;
+        $admin = ($in['role'] ?? '') === 'admin';
+        if (!$admin && $id) {
+            $q = Database::pdo()->prepare('SELECT role FROM ' . Database::table('users') . ' WHERE id = ?');
+            $q->execute([$id]);
+            $admin = $q->fetchColumn() === 'admin';
+        }
+        if ($admin) throw new HttpException('Учётную запись администратора создаёт и меняет только администратор', 403);
+    }
+
     public static function storeUser(Request $r): array
     {
         $in = $r->json();
+        self::adminOnly($in);
         $id = Users::create($in);
         // Сборщик / монтажник — сразу профиль с участком (цех или монтаж)
         if (($in['role'] ?? '') === 'worker') {
@@ -169,6 +183,7 @@ final class SystemController
     public static function updateUser(Request $r, array $p): array
     {
         $in = $r->json();
+        self::adminOnly($in, (int)$p['id']);
         Users::update((int)$p['id'], $in);
         if (($in['role'] ?? '') === 'worker') HrController::ensureStaff((int)$p['id'], $in['area'] ?? null);
         // Администратор задал сборщику / монтажнику новый пароль (забыл свой) — при входе тот задаст свой
@@ -240,8 +255,8 @@ final class SystemController
         try {
             $res = $manual ? \App\Updater::apply() : \App\Updater::run(false);
         } catch (\RuntimeException $e) {
-            if ($manual) Audit::log('system', null, 'update', $e->getMessage());
-            throw new HttpException($e->getMessage(), 422);
+            if ($manual) Audit::log('system', null, 'update', \App\Updater::plain($e->getMessage()));
+            throw new HttpException(\App\Updater::plain($e->getMessage()), 422);
         }
         if ($res['updated']) Audit::log('system', null, 'update', $res['message']);
         return $res + ['status' => self::status()];
@@ -316,7 +331,10 @@ final class SystemController
             throw new HttpException(\App\Updater::plain($e->getMessage()), 422);
         }
         // Ветка и коммит — только владельцу программы
-        if (!\App\Control::owner()) unset($d['branch'], $d['installed']['sha'], $d['available']['sha']);
+        if (!\App\Control::owner()) {
+            unset($d['branch'], $d['installed']['sha'], $d['available']['sha']);
+            if (isset($d['reason']) && is_string($d['reason']) && stripos($d['reason'], 'github') !== false) $d['reason'] = 'доступная версия старее установленной — обновление не нужно';
+        }
         return $d;
     }
 
@@ -326,7 +344,7 @@ final class SystemController
         try {
             $res = \App\Updater::rollback();
         } catch (\RuntimeException $e) {
-            throw new HttpException($e->getMessage(), 422);
+            throw new HttpException(\App\Updater::plain($e->getMessage()), 422);
         }
         Audit::log('system', null, 'update', 'Откат обновления: ' . $res['message']);
         return $res + ['status' => self::status()];

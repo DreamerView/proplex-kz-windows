@@ -112,14 +112,18 @@ export default {
     watch(() => [props.order.is_object, props.order.pay_schedule], (v, old) => { if (old && String(v) !== String(old)) load(); });
 
     async function create(type) {
+      if (busy.value) return;
       error.value = '';
       busy.value = true;
+      // Окно — сразу, в самом нажатии: после ответа сервера Safari и iPad новую вкладку уже не откроют
+      const w = window.open('', '_blank');
       try {
         const r = await api.createDocument(props.order.id, { type, ...f });
+        if (w) w.location = `/documents/${r.data.id}`;
         await load();
         if (type === 'contract' && f.set_status) emit('changed');
-        window.open(`/documents/${r.data.id}`, '_blank');
       } catch (e) {
+        if (w) w.close();
         error.value = e.errors && Object.keys(e.errors).length ? Object.values(e.errors).join('; ') : e.message;
       } finally { busy.value = false; }
     }
@@ -153,7 +157,7 @@ export default {
     }
     async function remove(d) {
       if (!confirm(`Удалить ${SHORT[d.type] || 'документ'} № ${d.number} из реестра? Номер освободится, ссылка у клиента перестанет открываться.`)) return;
-      await api.deleteDocument(d.id);
+      try { await api.deleteDocument(d.id); } catch (e) { error.value = e.message; }
       load();
     }
     onMounted(load);

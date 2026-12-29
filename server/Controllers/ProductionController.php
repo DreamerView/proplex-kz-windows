@@ -307,9 +307,29 @@ final class ProductionController
     {
         $job = self::find((int)$p['id']);
         $pdo = Database::pdo();
-        foreach (['job_progress', 'job_orders'] as $t) $pdo->prepare('DELETE FROM ' . self::t($t) . ' WHERE job_id = ?')->execute([$job['id']]);
-        $pdo->prepare('DELETE FROM ' . self::t('jobs') . ' WHERE id = ?')->execute([$job['id']]);
-        return ['deleted' => $job['id']];
+        $id = (int)$job['id'];
+        $back = 0;
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('SELECT id FROM ' . self::t('jobs') . ' WHERE id = ? FOR UPDATE')->execute([$id]);
+            // Материалы, списанные по заданию, возвращаются на склад: иначе новое задание на те же заказы спишет их второй раз
+            $q = $pdo->prepare('SELECT m.item_key, SUM(m.qty) AS qty, s.category, s.sku, s.name, s.unit FROM ' . self::t('stock_moves') . ' m JOIN ' . self::t('stock')
+                . ' s ON s.item_key = m.item_key WHERE m.job_id = ? GROUP BY m.item_key, s.category, s.sku, s.name, s.unit');
+            $q->execute([$id]);
+            foreach ($q->fetchAll() as $m) {
+                if ((float)$m['qty'] > -0.0005) continue;
+                StockController::move($m, -(float)$m['qty'], 'adjust', ['job_id' => $id, 'note' => "Возврат: задание {$job['number']} удалено"]);
+                $back++;
+            }
+            foreach (['job_progress', 'job_orders'] as $t) $pdo->prepare('DELETE FROM ' . self::t($t) . ' WHERE job_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM ' . self::t('jobs') . ' WHERE id = ?')->execute([$id]);
+            \App\Audit::log('jobs', $id, 'delete', "Удалено задание {$job['number']}" . ($back ? ": списанные материалы возвращены на склад, позиций — $back" : ''));
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        return ['deleted' => $id, 'returned' => $back];
     }
 
     /** Отметка выполнения: несколько изделий × один этап (или все этапы, если stage = '*'). */

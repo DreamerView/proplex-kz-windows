@@ -155,11 +155,16 @@ export function layout(root, W, H) {
   return out;
 }
 
+/** Что бывает только у створки: глухой части это не переходит (иначе у неё оставались импост в створке, сетка и фурнитура исходной, а вложенный импост был одним объектом на две ячейки). */
+const SASH_KEYS = ['hw_kit_id', 'hw_kit', 'door_parts', 'door_pair', 'door_length', 'door_finish', 'door_closer', 'slide_handle', 'awning', 'inner', 'hardware_id', 'acc_handle', 'mosquito', 'balcony',
+  'hw_opts', 'hw_params', 'hw_edit', 'no_hw', 'mosq_mesh_id', 'mosq_system_id', 'gripOffset', 'transom'];
+const fixedPart = (node) => ({ ...Object.fromEntries(Object.entries(node).filter(([k]) => !SASH_KEYS.includes(k))), sash: 'fixed' });
+
 /** Делит ячейку на n равных частей импостами. */
 export function splitCell(root, path, dir, n, span) {
   const node = getNode(root, path);
   const base = Math.floor(span / n);
-  const replacement = split(dir, Array.from({ length: n }, (_, i) => ({ ...node, sash: i === 0 ? node.sash : 'fixed' })), Array(n).fill(base));
+  const replacement = split(dir, Array.from({ length: n }, (_, i) => (i === 0 || node.sash === 'fixed' || !node.sash ? { ...node, sash: i === 0 ? node.sash : 'fixed' } : fixedPart(node))), Array(n).fill(base));
   return replaceNode(root, path, replacement);
 }
 

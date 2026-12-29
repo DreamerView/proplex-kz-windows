@@ -277,7 +277,7 @@ final class Engine
     private function addSill(float $area,string $note): void
     {
         if (!$this->sillFinish) {
-            $this->add($this->catalog->generalArticle('sill'),$area,$note);
+            $this->add($this->have($this->catalog->generalArticle('sill'), 'Подоконник'),$area,$note);
         } elseif ($this->sillFinish['article']) {
             $this->add($this->sillFinish['article'],$area,$note);
         } else {
@@ -969,6 +969,7 @@ final class Engine
                 $art=['sku'=>$old,'name'=>'Требуется подбор','conn_kind'=>'unresolved','addon_size'=>max(0,min(300,(float)($node['gaps'][$i]??$art['addon_size']??0)))];
             } elseif (!$art || $art['role'] !== 'addon') {
                 $art = $this->catalog->generalArticle('addon');
+                if (!$art) throw new HttpException('Соединитель между блоками не выбран, а общего соединительного профиля в справочнике нет. Выберите соединитель в изделии или включите его в «Материалах и ценах».', 422);
                 $this->warn('Соединитель между блоками не выбран — взят соединительный профиль по умолчанию');
             }
             if ($art && ($art['conn_kind']??'')!=='unresolved') {
@@ -1483,7 +1484,7 @@ final class Engine
     {
         $sys = $this->catalog->mosqSystem((int)($node['mosq_system_id'] ?? 0) ?: (int)($this->c['mosq_system_id'] ?? 0));
         if (!$sys) {
-            $this->add($this->catalog->generalArticle('mosquito'), $light['w'] * $light['h'] / 1e6);
+            $this->add($this->have($this->catalog->generalArticle('mosquito'), 'Москитная сетка'), $light['w'] * $light['h'] / 1e6);
             return '';
         }
         $mesh = $this->catalog->mosqMesh((int)($node['mosq_mesh_id'] ?? 0) ?: (int)($this->c['mosq_mesh_id'] ?? 0));
@@ -3246,7 +3247,7 @@ final class Engine
             2 * ($r['w'] + $r['h']) / 1000, ($glass['formula'] ?? '') ?: ($glass['name'] ?? ''), $glass['kind'] ?? '', (int)$glass['id']];
         $part = [
             'rect' => $r,
-            'kg' => (float)$glass['weight_m2'] * $r['w'] * $r['h'] / 1e6,
+            'kg' => (float)$glass['weight_m2'] * $area,
             'glass' => ['id' => (int)$glass['id'], 'w' => round($gw), 'h' => round($gh), 'formula' => $glass['formula'], 'name' => $glass['name'],
                 'kind' => $glass['kind'], 'category' => $glass['category'] ?? '', 'tint' => $glass['tint'] ?? null, 'subgroup' => $glass['subgroup'] ?? '', 'thickness' => (int)$glass['thickness'], 'area' => round($area, 3),
                 'opts' => $this->glassOptions($glass, $area)],
@@ -4592,7 +4593,8 @@ final class Engine
         $this->to('hw_handle', 'hardware', (int)$hw['id'], 'price_handle');
         $long = max($sash['w'], $sash['h']) - ($this->sysNum('falz_deduct') ?? 0);
         $from = max(1, (int)$hw['mid_lock_from']);
-        $step = max(1, (int)$hw['mid_lock_step']);
+        // Шаг 0 в справочнике — шаг по умолчанию (800 мм), а не «прижим на каждый миллиметр»
+        $step = (int)$hw['mid_lock_step'] > 0 ? (int)$hw['mid_lock_step'] : 800;
         $extra = $long > $from ? (int)ceil(($long - $from) / $step) : 0;
         if ($extra > 0) {
             $this->line('hw_mid', 'Фурнитура', '', 'Дополнительный прижим/средний запор', 'шт', (float)$hw['price_mid_lock'], $extra, $extra, 42);
@@ -5037,7 +5039,8 @@ final class Engine
                 $this->warnOnce('Дополнительный уплотнитель не учтён. В разделе «Резина» выберите артикул этой системы и метраж.');
             }
         }
-        $len = $W + 2 * (float)$this->set['sill_overhang'];
+        // Подоконник и отлив идут под всей конструкцией вместе с боковыми доборами, как откосы и нащельники
+        $len = $W + $this->addonSize('left') + $this->addonSize('right') + 2 * (float)$this->set['sill_overhang'];
         if (!empty($e['sill_depth'])) $this->sillM = $len / 1000;
         if (!empty($e['sill_depth'])) {
             $this->count['sill'] = 1;
@@ -5046,7 +5049,7 @@ final class Engine
         }
         if (!empty($e['drip_depth'])) {
             $this->count['drip_m'] = $len / 1000;
-            $this->add($this->catalog->generalArticle('drip'), $len / 1000, "× {$e['drip_depth']} мм");
+            $this->add($this->have($this->catalog->generalArticle('drip'), 'Отлив'), $len / 1000, "× {$e['drip_depth']} мм");
         }
         $this->slopes($e, (int)round($W), (int)round($H));
         // Подоконник / отлив под отдельный блок составного изделия
@@ -5063,7 +5066,7 @@ final class Engine
             }
             if (!empty($us['drip_depth'])) {
                 $this->count['drip_m'] += $ul / 1000;
-                $this->add($this->catalog->generalArticle('drip'), $ul / 1000, "$label × {$us['drip_depth']} мм");
+                $this->add($this->have($this->catalog->generalArticle('drip'), 'Отлив'), $ul / 1000, "$label × {$us['drip_depth']} мм");
             }
             $this->unitSills[] = ['x' => $f['x'], 'y' => $f['y'], 'w' => $f['w'], 'h' => $f['h'], 'sill_depth' => (int)($us['sill_depth'] ?? 0), 'drip_depth' => (int)($us['drip_depth'] ?? 0), 'unit' => (string)$us['unit']];
         }
@@ -5159,7 +5162,7 @@ final class Engine
         $names = ['left' => 'слева', 'right' => 'справа', 'top' => 'сверху'];
         $where = implode(', ', array_map(fn($x) => $names[$x], $sides));
         $this->slopeM2 = round($len * $d / 1e6, 3);
-        $this->add($panel, $len * $d / 1e6, "× $d мм, $where, L=" . round($len) . (!empty($this->acc['slope']) && empty($this->acc['slope']['is_default']) ? ', цвет ' . $this->acc['slope']['name'] : ''));
+        $this->add($this->have($panel, 'Откосы'), $len * $d / 1e6, "× $d мм, $where, L=" . round($len) . (!empty($this->acc['slope']) && empty($this->acc['slope']['is_default']) ? ', цвет ' . $this->acc['slope']['name'] : ''));
         $this->add($this->catalog->generalArticle('slope_start'), $len / 1000, 'у рамы');
         // Наружный край длиннее на глубину откоса у каждого верхнего угла
         $corners = in_array('top', $sides, true) ? count(array_intersect($sides, ['left', 'right'])) : 0;
@@ -5338,6 +5341,13 @@ final class Engine
     private function warnOnce(string $text): void
     {
         if (!in_array($text, $this->warnings, true)) $this->warn($text);
+    }
+
+    /** Материал опции из справочника; если его выключили или удалили — предупреждение: строки в цене не будет, а работа посчитана. */
+    private function have(?array $a, string $what): ?array
+    {
+        if (!$a) $this->warnOnce("$what: в «Материалах и ценах» нет включённого материала — в цену он не вошёл.");
+        return $a;
     }
 
     /** Текущий элемент расчёта (ключ выделения в конструкторе): путь ячейки, «m:путь:i» импоста, «frame» — рама. */
@@ -5800,8 +5810,8 @@ final class Engine
                     if ($net <= 0) continue;
                     if ($outsource) {
                         // Подрядчик ламинирует целые хлысты — по хлыстам раскроя цветных отрезков этого профиля (и этой стороны)
-                        [$lk, $lt] = CutOptimizer::saw($this->set, ($this->sys['material'] ?? 'pvc') === 'alu');
-                        $r = CutOptimizer::plan($pieces, $e['whip'], $lk, $lt);
+                        [$lk, $lt, $le] = CutOptimizer::saw($this->set, ($this->sys['material'] ?? 'pvc') === 'alu');
+                        $r = CutOptimizer::plan($pieces, $e['whip'], $lk, $lt, 0, false, $le);
                         $qty = $r['whips'] * $e['whip'] / 1000 * $faces;
                         $tail = ' — хлыстов ' . $r['whips'];
                     } else {
@@ -6574,7 +6584,7 @@ final class Engine
             if ($s['h'] > 2200) array_splice($ys, 1, 0, [$T + ($hy - $T) / 2]);
             if ($s['h'] > 2200) $ys[] = $hy + ($B - $hy) / 2;
             foreach ($ys as $y) $locks[] = [$hx, $y];
-            $n = $s['h'] >= 2100 ? 4 : 3;
+            $n = $s['h'] >= (float)($this->doorHw['hinge_4_from'] ?? 2100) ? 4 : 3;
             foreach ($span($T + 150, $B - 150, $n) as $y) $hinges[] = ['x' => $px, 'y' => $y, 'o' => 'v'];
             return ['locks' => $locks, 'hinges' => $hinges, 'handle' => $handle];
         }
@@ -6772,7 +6782,7 @@ final class Engine
 
         $g = 'Работа: монтаж';
         $door = $this->sys['kind'] === 'door';
-        $rate = (float)($door ? ($set['install_door_per_m2'] ?? $set['install_per_m2']) : $set['install_per_m2']);
+        $rate = (float)($door ? (($set['install_door_per_m2'] ?? '') !== '' ? $set['install_door_per_m2'] : $set['install_per_m2']) : $set['install_per_m2']);
         $min = (float)($set['install_min'] ?? 0);
         // Тип стены: надбавка к работе (газоблок, дерево…)
         $wall = $this->mount['wall'] ?? null;

@@ -53,6 +53,8 @@ final class Migrator
             $pending = self::pending(); // пока ждали, мог обновить другой запрос
             if (!$pending) { self::markDone(); return $none; }
             @unlink(BASE_PATH . self::DONE);
+            @set_time_limit(600); // сотни команд подряд не должны оборваться по времени на полпути
+            $again = (string)(self::failed()['file'] ?? ''); // файл, на котором обновление базы оборвалось в прошлый раз
             $file = $pending[0];
             try {
                 $fresh = !self::tableExists('settings');
@@ -66,7 +68,7 @@ final class Migrator
                     foreach (['schema.sql', 'seed.sql'] as $file) self::run(BASE_PATH . '/database/' . $file, $file);
                 }
                 foreach ($pending as $file) {
-                    self::run(BASE_PATH . '/database/migrations/' . $file, $file);
+                    self::run(BASE_PATH . '/database/migrations/' . $file, $file, $file === $again);
                     $pdo->prepare('INSERT INTO ' . Database::table('schema_migrations') . ' (name, applied_at) VALUES (?, NOW())')->execute([$file]);
                     $applied[] = $file;
                 }
@@ -217,7 +219,7 @@ final class Migrator
     }
 
     /** Выполнить SQL-файл по одной команде; ошибка — с номером команды и началом её текста. */
-    private static function run(string $path, string $label): void
+    private static function run(string $path, string $label, bool $again = false): void
     {
         $pdo = Database::pdo();
         foreach (self::split((string)file_get_contents($path)) as $n => $stmt) {
@@ -225,6 +227,12 @@ final class Migrator
                 $q = $pdo->query($stmt);
                 if ($q) $q->closeCursor();
             } catch (\PDOException $e) {
+                // Повтор файла после сбоя посередине: колонка или индекс из его начала уже добавлены (или уже удалены) в прошлый раз.
+                // ALTER TABLE не откатывается, без этого файл не прошёл бы уже никогда и держал все следующие обновления
+                if ($again && preg_match('/^\s*ALTER\s+TABLE\b/i', $stmt) && in_array((int)($e->errorInfo[1] ?? 0), [1060, 1061, 1091], true)) {
+                    error_log("Migrator: $label, команда " . ($n + 1) . ' уже применена: ' . $e->getMessage());
+                    continue;
+                }
                 throw new HttpException("Обновление базы «{$label}», команда " . ($n + 1) . ': ' . $e->getMessage()
                     . ' — ' . mb_substr(preg_replace('/\s+/', ' ', $stmt), 0, 160), 500);
             }

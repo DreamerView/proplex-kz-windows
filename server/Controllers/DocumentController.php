@@ -62,6 +62,11 @@ final class DocumentController
 
         $order = CrmController::order($r, ['id' => (int)$p['id']])['data'];
         if (!$order['items']) throw new HttpException('В заказе нет изделий', 422);
+        // Договор, счёт, акт и накладная ссылаются на номер заказа. Черновой ключ «Ч-…» в документ не идёт: заказ получает номер сейчас
+        if (str_starts_with((string)$order['number'], 'Ч-')) {
+            \App\Orders::writeFields((int)$order['id'], ['status' => $order['status']], true);
+            $order = CrmController::order($r, ['id' => (int)$p['id']])['data'];
+        }
         $pdo = Database::pdo();
         $set = $pdo->query('SELECT skey, value FROM ' . self::t('settings') . " WHERE grp IN ('company', 'docs', 'kp')")->fetchAll(\PDO::FETCH_KEY_PAIR);
         $vat = max(0.0, (float)($set['vat_rate'] ?? 0));
@@ -79,6 +84,15 @@ final class DocumentController
             $sum = round((float)$it['total_price'] * $k, 2);
             $items[] = ['n' => $i + 1, 'name' => $it['name'], 'qty' => $qty, 'unit' => 'шт', 'price' => round($sum / $qty, 2), 'sum' => $sum,
                 'description' => $it['snapshot']['description'] ?? [], 'geometry' => isset($it['snapshot']['geometry']) ? ['width' => $it['snapshot']['geometry']['width'], 'height' => $it['snapshot']['geometry']['height']] : null];
+        }
+        // Копейки округления — в последнюю строку: сумма строк равна сумме документа
+        if ($items && (float)$order['items_sum'] > 0) {
+            $diff = round(($total - (float)$order['extra_price'] - $ownSum) - array_sum(array_column($items, 'sum')), 2);
+            if ($diff != 0.0 && abs($diff) <= 0.01 * count($items)) {
+                $last = count($items) - 1;
+                $items[$last]['sum'] = round($items[$last]['sum'] + $diff, 2);
+                $items[$last]['price'] = round($items[$last]['sum'] / $items[$last]['qty'], 2);
+            }
         }
         if ((float)$order['extra_price'] > 0) {
             $items[] = ['n' => count($items) + 1, 'name' => $order['extra_note'] ?: 'Дополнительные услуги', 'qty' => 1, 'unit' => 'усл.',

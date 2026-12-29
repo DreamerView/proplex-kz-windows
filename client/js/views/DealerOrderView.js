@@ -6,6 +6,7 @@ import WindowDrawing from '../components/WindowDrawing.js';
 import Ico from '../components/Ico.js';
 import KitPicker, { qtyNum, qtyText } from '../components/KitPicker.js';
 import { DESC } from './OrderView.js';
+import { val } from '../val.js';
 import { STEP_TONE, daysWord, ddmm } from './DealerOrdersView.js';
 
 /** Упаковка перед отгрузкой — две большие кнопки-переключателя (весь заказ). */
@@ -24,6 +25,7 @@ const withMk = (v, mk) => Math.round((+v || 0) * (1 + (+mk || 0) / 100));
  */
 export default {
   name: 'DealerOrderView',
+  directives: { val },
   components: { WindowDrawing, Ico, KitPicker },
   template: `
     <p v-if="error && !o" class="alert alert--error">{{ error }}</p>
@@ -197,11 +199,11 @@ export default {
           <section class="card dlo-client">
             <h3 class="card__title">Ваш клиент</h3>
             <template v-if="o.can_edit">
-              <label class="dlo-f"><span>Имя</span><input :value="o.end_client" maxlength="160" placeholder="Иванов Сергей" @change="patch({ end_client: $event.target.value })"></label>
-              <label class="dlo-f"><span>Телефон</span><input :value="o.end_phone" type="tel" maxlength="40" placeholder="+7 7__ ___ __ __" @change="patch({ end_phone: $event.target.value })"></label>
-              <label class="dlo-f"><span>Адрес</span><input :value="o.end_address" maxlength="255" placeholder="город, улица, дом" @change="patch({ end_address: $event.target.value })"></label>
-              <label class="dlo-f"><span>Ваш номер заказа</span><input :value="o.dealer_ref" maxlength="40" placeholder="если ведёте свою нумерацию" @change="patch({ dealer_ref: $event.target.value })"></label>
-              <label class="dlo-f"><span>Заметка для завода</span><textarea :value="o.dealer_note" rows="2" maxlength="4000" placeholder="пожелания к заказу" @change="patch({ dealer_note: $event.target.value })"></textarea></label>
+              <label class="dlo-f"><span>Имя</span><input v-val="o.end_client" maxlength="160" placeholder="Иванов Сергей" @change="patch({ end_client: $event.target.value })"></label>
+              <label class="dlo-f"><span>Телефон</span><input v-val="o.end_phone" type="tel" maxlength="40" placeholder="+7 7__ ___ __ __" @change="patch({ end_phone: $event.target.value })"></label>
+              <label class="dlo-f"><span>Адрес</span><input v-val="o.end_address" maxlength="255" placeholder="город, улица, дом" @change="patch({ end_address: $event.target.value })"></label>
+              <label class="dlo-f"><span>Ваш номер заказа</span><input v-val="o.dealer_ref" maxlength="40" placeholder="если ведёте свою нумерацию" @change="patch({ dealer_ref: $event.target.value })"></label>
+              <label class="dlo-f"><span>Заметка для завода</span><textarea v-val="o.dealer_note" rows="2" maxlength="4000" placeholder="пожелания к заказу" @change="patch({ dealer_note: $event.target.value })"></textarea></label>
             </template>
             <dl v-else class="dlo-ro">
               <div><dt>Имя</dt><dd>{{ o.end_client || '—' }}</dd></div>
@@ -223,7 +225,7 @@ export default {
               <button v-for="p in payIntents" :key="p.v" type="button" role="radio" class="dlr-tile" :class="{ 'is-on': o.pay_intent === p.v }" :aria-checked="o.pay_intent === p.v"
                       :disabled="!o.can_edit_pickup || busy" @click="patch({ pay_intent: o.pay_intent === p.v ? '' : p.v })">{{ p.t }}</button>
             </div>
-            <label class="dlo-f"><span>Примечание к оплате</span><input :value="o.pay_note" maxlength="160" placeholder="например: половина при отгрузке" :disabled="!o.can_edit_pickup" @change="patch({ pay_note: $event.target.value })"></label>
+            <label class="dlo-f"><span>Примечание к оплате</span><input v-val="o.pay_note" maxlength="160" placeholder="например: половина при отгрузке" :disabled="!o.can_edit_pickup" @change="patch({ pay_note: $event.target.value })"></label>
           </section>
 
           <!-- Упаковка перед отгрузкой: весь заказ; после отправки — пока заказ не ушёл в цех -->

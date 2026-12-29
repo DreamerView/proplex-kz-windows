@@ -1,3 +1,5 @@
+import StudioCard from '../components/StudioCard.js';
+import {canStage,loadStudio} from '../studioOffer.js';
 import {panesOf,offerCompany,website,leadLine,stripThanks,terms} from '../offerLayout.js';
 import { can,auth as draftAuth } from '../auth.js';
 import { draftScope } from '../draftScope.js';
@@ -13,7 +15,7 @@ import { LangSwitch } from '../i18n.js';
 
 export default {
   name: 'KpView',
-  components: { WindowDrawing, LangSwitch },
+  components: { WindowDrawing, LangSwitch, StudioCard },
   template: `
     <p v-if="error" class="alert alert--error">{{ error }}</p>
     <template v-if="!kp"><div v-if="!error" class="muted">Загрузка…</div></template>
@@ -22,6 +24,7 @@ export default {
         <router-link v-if="!kp.public && !kp.draft" :to="'/orders/' + o.id" class="btn btn--ghost">← К заказу</router-link>
         <router-link v-if="kp.draft" to="/calc" class="btn btn--ghost">← К расчёту</router-link>
         <span v-if="kp.draft" class="kp-draft-note" title="Сохраните расчёт в заказ клиента — КП будет на клиента и с номером заказа">Расчёт не сохранён — {{ o.client?.name && o.client.name !== 'Частное лицо' ? 'КП по экрану, без номера заказа' : 'заказчик «Частное лицо»' }}</span>
+        <label class="check st-switch" title="Вид изделия с улицы и карточки фурнитуры. Для сложных блоков остаётся чертёж."><input type="checkbox" v-model="studio" :disabled="!canPhoto"> Фото-КП</label>
         <label class="check"><input type="checkbox" v-model="showUnit"> Цена за единицу</label>
         <label class="check"><input type="checkbox" v-model="showDims"> Размеры на эскизах</label>
         <label class="check" title="Витражи и другие большие изделия — эскиз на всю ширину листа, описание под ним"><input type="checkbox" v-model="bigDraw"> Большие изделия крупно</label>
@@ -81,7 +84,9 @@ export default {
           </table>
         </section>
 
-        <section v-for="(it, i) in o.items" :key="it.id" class="kp-item" :class="{ 'kp-item--big': kpBig(it) }" :style="kpBig(it) ? { '--kp-h': kpBig(it) } : null">
+        <template v-for="(it, i) in o.items" :key="it.id">
+        <studio-card v-if="studio && canStage(it.snapshot?.geometry)" :item="it" :number="i+1" :dims="showDims" :unit="showUnit" :parts="showParts" :sections="SECTIONS" :weight="!!kp.show_weight" :thermal="!!kp.show_thermal"/>
+        <section v-else class="kp-item" :class="{ 'kp-item--big': kpBig(it) }" :style="kpBig(it) ? { '--kp-h': kpBig(it) } : null">
           <div class="kp-item__num">{{ i + 1 }}</div>
           <div class="kp-item__drawing">
             <window-drawing v-if="it.snapshot" :geometry="it.snapshot.geometry" :compact="!showDims" :show-locks="false" clean sheet offer/>
@@ -105,6 +110,7 @@ export default {
           </div>
         </section>
 
+        </template>
         <section class="kp__totals">
           <table><tbody>
             <tr><td>Изделия ({{ o.items_qty }} шт)</td><td>{{ money(o.items_sum) }}</td></tr>
@@ -178,6 +184,16 @@ export default {
     // Галочки панели запоминаются в браузере: менеджер настроил вид КП один раз
     const PREF = 'kp.view';
     const pref = (() => { try { return JSON.parse(localStorage.getItem(PREF)) || {}; } catch { return {}; } })();
+    const studio=ref(false);
+    const canPhoto=computed(()=>kp.value?.order?.items?.some(it=>canStage(it.snapshot?.geometry)));
+    async function print(){
+      if(studio.value && canPhoto.value){
+        await loadStudio();
+        await nextTick();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      }
+      window.print();
+    }
     const showUnit = ref(true);
     const showDims = ref(pref.dims ?? true);
     const showSum = ref(pref.sum ?? false);
@@ -190,7 +206,7 @@ export default {
         const {token}=await api.shareKp(o.value.id);
         if(!token)throw Error('Нет ссылки');
         const code=[lead,payment,guarantee].map(x=>+x.value).join('');
-        await navigator.clipboard.writeText(location.origin+'/s/kp/'+token+'?terms='+code);
+        await navigator.clipboard.writeText(location.origin+'/s/kp/'+token+'?terms='+code+'&studio='+Number(studio.value));
         copyStatus.value='Ссылка с выбранными условиями скопирована';
       }catch{copyStatus.value='Не удалось скопировать ссылку'}
     }
@@ -224,7 +240,7 @@ export default {
     let sumOwn = pref.sum != null;
     const sumSet = () => { sumOwn = true; };
     function savePrefs() {
-      try { localStorage.setItem(PREF, JSON.stringify({ terms:route.params.token?pref.terms:[lead.value,payment.value,guarantee.value],unit: showUnit.value, dims: showDims.value, big: bigDraw.value, parts: showParts.value, compact: compact.value, ...(sumOwn ? { sum: showSum.value } : {}) })); } catch { /* приватный режим */ }
+      try { localStorage.setItem(PREF, JSON.stringify({ studio:route.params.token?pref.studio:studio.value, terms:route.params.token?pref.terms:[lead.value,payment.value,guarantee.value],unit: showUnit.value, dims: showDims.value, big: bigDraw.value, parts: showParts.value, compact: compact.value, ...(sumOwn ? { sum: showSum.value } : {}) })); } catch { /* приватный режим */ }
     }
     /** Размер изделия для сводной таблицы: по чертежу, иначе из описания. */
     const sizeOf = (it) => {
@@ -330,6 +346,9 @@ export default {
         kp.value = route.params.token ? (await api.publicKp(route.params.token)).data
           : route.params.id ? (await api.kp(route.params.id)).data
             : await (async () => { const d = readDraft(); return draftKp(d, (await api.kpDraft(!!d?.is_object)).data); })();
+        const list=kp.value.order.items;
+        const door=list.length===1 && list[0].snapshot?.geometry?.cells?.some(c=>c.type?.startsWith('door'));
+        studio.value=!!canPhoto.value && (route.query.studio!=null ? route.query.studio==='1' : route.params.token ? false : pref.studio ?? !!door);
         showUnit.value = pref.unit ?? c.value.kp_show_unit_price !== '0';
         // сводная таблица сама появляется, когда изделий три и больше (пока менеджер не решил иначе)
         if (pref.sum == null) showSum.value = (o.value.items || []).length >= 3;
@@ -338,13 +357,13 @@ export default {
         if (route.query.print) {
           await nextTick();
           // заголовок вкладки (имя PDF) — после смены адреса вернуть свой
-          setTimeout(() => { window.print(); const t = document.title; router.replace({ query: {} }).then(() => { document.title = t; }, () => {}); }, 300);
+          setTimeout(async () => { await print(); const t = document.title; router.replace({ query: {} }).then(() => { document.title = t; }, () => {}); }, 300);
         }
       } catch (e) {
         error.value = e.message;
       }
     });
-    return { panesOf,lead,payment,guarantee,copyStatus,copyOffer,can,site,leadLine,showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, print: () => window.print(),
+    return { panesOf,lead,payment,guarantee,copyStatus,copyOffer,can,site,leadLine,showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, studio,canPhoto,canStage,print,
       isObj, docTitle, intro, stages, sched, warranty, risks, exclusions, totalRows, pctText };
   },
 };

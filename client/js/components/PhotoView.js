@@ -92,7 +92,7 @@ function mmUV(geo, tw, th) {
 
 /** Фасады с улицы в «Живом» виде. */
 const FACADES = [{ id: 'auto', name: 'Фасад: авто' }, { id: 'house', name: 'Дом (кирпич)' }, { id: 'flat', name: 'Квартира (панельный дом)' },
-  { id: 'shop', name: 'Магазин / офис' }, { id: 'garden', name: 'Зимний сад' }, { id: 'plain', name: 'Штукатурка' }];
+  { id: 'evening', name: 'Вечерний вход · как в КП' }, { id: 'shop', name: 'Магазин / офис' }, { id: 'garden', name: 'Зимний сад' }, { id: 'plain', name: 'Штукатурка' }];
 
 export default {
   name: 'PhotoView',
@@ -225,10 +225,13 @@ export default {
     const facName = computed(() => FACADES.find((f) => f.id === facade.value)?.name || '');
     function setFac(id) {
       facMenu.value = false;
-      if (id === facade.value) return;
+      const outside = () => {
+        if (id === 'evening' && side.value === 'in' && room && !disposed) flipTo('out');
+      };
+      if (id === facade.value) { outside(); return; }
       facade.value = id;
       try { localStorage.setItem('pv.fac', id); } catch { /* приватный режим — без запоминания */ }
-      rebuild();
+      rebuild().then(outside);
     }
     const bgName = computed(() => BACKDROPS.find((b) => b.id === scenery.value)?.name || '');
     function setBg(id) {
@@ -1217,6 +1220,8 @@ export default {
       // Фурнитура: ручки и петли
       const hHex = g.acc?.handle || '#f4f5f7';
       const metal = (hex) => {
+        if (hex === '#c3bdb1') return { color:'#d6cec0', metalness:.87, roughness:.29, clearcoat:.18,
+          clearcoatRoughness:.24, envMapIntensity:1.3 };
         const { h, s: sat, l } = new T.Color(hex).getHSL({});
         if (h > 0.07 && h < 0.18 && sat > 0.3 && l > 0.35) return { color: '#e0b552', metalness: 1, roughness: 0.16, clearcoat: 0.8, clearcoatRoughness: 0.08 }; // золото / латунь
         if (h > 0.05 && h < 0.18 && sat > 0.12) return { color: hex, metalness: 0.85, roughness: 0.3, clearcoat: 0.4 };               // бронза, коричневая
@@ -1676,7 +1681,8 @@ export default {
         sideWall.userData.own = farWall.userData.own = true;   // не сливать: прячутся, когда камера за ними
         // Улица у алюминиевого изделия — фасад магазина / офиса: кассеты, вывеска, цоколь, тротуар, кадки с зеленью
         let outside, furnish, furniture;
-        const style = FACADES.some((f) => f.id === facade.value && f.id !== 'auto') ? facade.value : g.material === 'alu' ? 'shop' : 'house';
+        const evening = facade.value === 'evening';
+        const style = evening ? 'plain' : FACADES.some((f) => f.id === facade.value && f.id !== 'auto') ? facade.value : g.material === 'alu' ? 'shop' : 'house';
         {
           let seed = 7;
           const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -1717,11 +1723,47 @@ export default {
           }
           outside=surround({T,RBG,root,keep,cv,facadeMat,court,leaf:getDecor().cookie.texture,
             style,ox,oy,wz0,yF,floorStand,drip:g.drip});
+          if (evening) {
+            facadeMat.color.set('#36383b');
+            facadeMat.roughness=.58;
+            facadeMat.metalness=.18;
+            const seam=keep(new T.MeshStandardMaterial({color:'#131519',roughness:.72}));
+            for (const sign of [-1,1]) {
+              for(let dx=72;dx<Math.min(margin,3000);dx+=220){
+                const px=sign*(ox+dx);
+                box(px-4,yF,px+4,yT,wz0-5,wz0,seam);
+              }
+              const light=new T.PointLight(0xffbd77,85000,1100,2);
+              light.position.set(sign*(ox+160),oy-240,wz0-235);
+              root.add(light);
+            }
+          }
           mergeStatic(outside.group);
           const {tb}=outside;
           furnish=()=>{
             const group=sittingRoom({T,keep,cv,xs,xR,ox,oy,yF,yT,deep});
             mergeStatic(group);
+            // С улицы за подвижными створками. Пока текстура не готова, видна обычная комната.
+            if (evening) {
+              const wall = new T.Group();
+              wall.add(group);
+              root.add(wall);
+              const span = Math.max(W,H)*1.22 + 850;
+              const tex = keep(texLoader().load('/client/assets/studio-glass.jpg', () => {
+                if (disposed || !root.parent) return;
+                panel.visible = true;
+                group.visible = false;
+                invalidate(2);
+              }, undefined, () => invalidate()));
+              tex.colorSpace = T.SRGBColorSpace;
+              const panel = new T.Mesh(keep(new T.PlaneGeometry(span,span)),
+                keep(new T.MeshBasicMaterial({map:tex,toneMapped:false})));
+              panel.rotation.y = Math.PI;
+              panel.position.set(0, yF + span*.44, wz1 + Math.min(deep-100,Math.max(1200,W*.65)));
+              panel.visible = false;
+              wall.add(panel);
+              return wall;
+            }
             root.add(group);
             return group;
           };
@@ -2102,7 +2144,7 @@ export default {
             patchLight.value = sunny ? 1 : 0;
             sillMat.envMapIntensity = sunny ? 0.47 : 1;
             spot.intensity = sunny ? 2.45 : .8;
-            sun.intensity = sunny ? 3 : 2.25;
+            sun.intensity = sunny ? 3 : evening ? .95 : 2.25;
             renderer.toneMappingExposure = inside ? (sunny ? 0.92 : 1.1) : 0.95;
             hemi.intensity = inside ? (sunny ? 1.2 : 1.7) : 1.05;
             // Убираем пересвет белой эмали на фоне рамы. Металлы и ламинацию не меняем.
@@ -2120,7 +2162,7 @@ export default {
             if(furniture)furniture.visible=!inside;
             // У тонированного стекла сохраняем разницу в плотности.
             for(const [m,opacity] of daylightPanes){
-              m.opacity=inside ? opacity+.037 : .32+opacity*.93;
+              m.opacity=inside ? opacity+.037 : (evening ? .10 : .32)+opacity*.93;
             }
           },
           shadeSill: finishSill(T,sillMat,D/2,best && !floorStand ? vase.group : null),

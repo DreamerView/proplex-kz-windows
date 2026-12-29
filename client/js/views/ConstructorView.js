@@ -1544,6 +1544,10 @@ export default {
                     </div>
                     <div v-if="isDoor(selNode.sash)" class="hw-choice-list">
                       <strong class="hw-choice-section">Дверные детали</strong>
+                      <template v-if="!selPassive && !selNode.no_hw && selCell?.sash?.doorFit?.grip">
+                        <label class="check check--sm"><input type="checkbox" :disabled="orderLocked" :checked="selNode.door_finish==='nickel'" @change="selNode.door_finish=$event.target.checked?'nickel':undefined"> Матовый никель · с обеих сторон</label>
+                        <small v-if="selNode.door_finish==='nickel'" class="hw-choice-status">{{selCell?.door_pick?.missing?.handle?'Сначала подберите артикул ручки.':'Покрытие для живого вида и КП. Доплата не рассчитана, согласуйте её до заказа.'}}</small>
+                      </template>
                       <small class="hw-choice-status" v-if="selCell?.hw_kit && !busy && !stale">Фальц {{selCell.hw_kit.w}} × {{selCell.hw_kit.h}} мм · {{selCell.hw_kit.kg}} кг</small>
                       <label v-if="!selPassive" class="check check--sm"><input type="checkbox" :disabled="orderLocked" :checked="!!(selNode.door_closer ?? c.extras?.closer) || !!selNode.door_parts?.closer?.id" @change="setDoorCloser($event.target.checked)"> Доводчик</label>
                       <div v-for="d in doorPartCats" :key="d.k" class="hw-choice-dpart">
@@ -7201,7 +7205,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       selected.value = `m:${s.path}:0`;
     }
     /** Свойства, которые есть только у створки: у глухой ячейки их быть не должно. */
-    const SASH_ONLY = ['hw_kit_id','door_parts','door_pair','door_length','door_closer','slide_handle','awning','inner', 'hardware_id', 'acc_handle', 'mosquito', 'balcony', 'hw_opts', 'hw_params', 'hw_edit', 'no_hw', 'mosq_mesh_id', 'mosq_system_id'];
+    const SASH_ONLY = ['hw_kit_id','door_parts','door_pair','door_length','door_finish','door_closer','slide_handle','awning','inner', 'hardware_id', 'acc_handle', 'mosquito', 'balcony', 'hw_opts', 'hw_params', 'hw_edit', 'no_hw', 'mosq_mesh_id', 'mosq_system_id'];
     /** Створки по путям → глухие (как «Глухая» в окне настроек); штульп у пары снимается — с глухой частью его не бывает. */
     function makeFixed(paths) {
       let n = 0;

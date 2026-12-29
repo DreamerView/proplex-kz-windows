@@ -27,7 +27,7 @@ function part(p) {
 function sash(s) {
   if(!s) return null;
   return {...pick(s,rect+' fz'),closer:!!s.closer,
-    doorFit:s.doorFit ? pick(s.doorFit,'grip lockKind strike cylinder pz deadbolt bolts') : undefined,
+    doorFit:s.doorFit ? pick(s.doorFit,'grip lockKind strike cylinder pz deadbolt bolts finish') : undefined,
     hinges:rows(s.hinges,'x y o k'),handle:s.handle ? pick(s.handle,'x y o pull arc passive') : undefined,
     parts:(s.parts||[]).map(p=>numbers(p.slice(0,4))),
     locks:(s.locks||[]).map(([x,y,info])=>[x,y,{

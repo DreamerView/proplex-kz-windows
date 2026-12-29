@@ -47,6 +47,7 @@ export function meetingStrip(c,out){
 
 export const colors={metal:'#b9c1c8',edge:'#77818a',brass:'#c3a364',dark:'#30363c'};
 export function finishColor(c,acc,out){
+  if(c.sash?.doorFit?.finish==='nickel')return '#c3bdb1';
   const color=(out && acc?.handle_out)||c.handle_hex||acc?.handle;
   return /^#[0-9a-f]{6}$/i.test(color)?color:'#eef0f2';
 }

@@ -6121,6 +6121,10 @@ final class Engine
                 }
             }
         }
+        // Запрошенное покрытие описываем отдельно от артикула и цены комплекта.
+        if (!$passive && !empty($s['doorFit']['grip']) && empty($cell['door_pick']['missing']['handle']) && ($node['door_finish'] ?? '') === 'nickel') {
+            $s['doorFit']['finish'] = 'nickel';
+        }
         if (!empty($s['closer']) && ($passive || (isset($node['door_closer']) && !$node['door_closer']))) unset($s['closer']);
     }
 
@@ -6941,6 +6945,12 @@ final class Engine
         } else {
         if ($this->count['sash'] > $this->count['door_leaf']) $hw[] = $this->hw['name'];
         if ($this->doorHw) $hw[] = $this->doorHw['name'];
+        }
+        foreach ($this->geo['cells'] ?? [] as $door) {
+            if (($door['sash']['doorFit']['finish'] ?? '') !== 'nickel') continue;
+            $grip = $door['sash']['handle'] ?? [];
+            $type = empty($grip['pull']) ? 'Нажимная ручка' : (empty($grip['arc']) ? 'Прямая ручка-скоба' : 'Ручка-дуга');
+            $hw[] = $type . ' · матовый никель (доплату согласовать)';
         }
         return array_filter([
             'size' => "$W × $H мм" . (($o = $this->outerSize($W, $H)) !== ['w' => $W, 'h' => $H] ? ", с доборами {$o['w']} × {$o['h']} мм" : '')

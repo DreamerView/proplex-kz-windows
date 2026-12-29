@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {canStage,swing,fittings,incomplete} from '../client/js/studioOffer.js';
+import {finishColor} from '../client/js/doorVisual.js';
+import {snapshot} from '../client/js/liveSnapshot.js';
+const leaf=(x,w,side,passive)=>({x,y:0,w,h:2240,type:'door_out_'+side,passive,parts:[{rect:{x:x+120,y:120,w:w-240,h:2000}}],
+ sash:{x,y:0,w,h:2240,hinges:[{x:side==='l'?x+60:x+w-60,y:180}],handle:passive?null:{x:x+45,y:1100,pull:1000},
+ doorFit:{grip:!passive,finish:passive?undefined:'nickel',lockKind:passive?'none':'roller',cylinder:passive?'none':'kt',bolts:passive}}});
+const g={width:1240,height:2240,cells:[leaf(0,440,'l',true),leaf(440,800,'r',false)],acc:{handle:'#efefef',handle_out:'#333333'}};
+const active=g.cells[1];
+assert(canStage(g));
+assert(!canStage({...g,addons:[{}]}));
+assert(!canStage({...g,item:true}));
+assert(!canStage({...g,cells:[{type:'void'}]}));
+assert.equal(swing(g).leaves[1].x,10);
+assert.equal(swing(g).leaves[1].y-swing(g).top,200);
+assert.equal(swing(g).leaves[0].x,320);
+assert.equal(finishColor(active,g.acc,true),'#c3bdb1');
+assert.deepEqual(fittings(g).map(a=>a.tile),[0,4,5,6,8]);
+assert(!incomplete(g));
+const saved=snapshot(g,{}, {},{}).geometry;
+assert.equal(saved.cells[1].sash.doorFit.finish,'nickel');
+active.sash.handle.arc=true;
+assert(fittings(g).some(a=>a.tile===2));
+active.sash.doorFit.finish=undefined;
+assert.equal(finishColor(active,g.acc,true),'#333333');
+assert(!fittings(g).some(a=>a.nickel));
+active.door_pick={missing:{handle:'нет артикула'}};
+assert(incomplete(g));
+assert(!fittings(g).some(a=>a.label.startsWith('Ручка')));
+active.type='door_l';
+assert(swing(g).leaves[1].y<swing(g).top);
+console.log('Studio offer geometry, swing, nickel, snapshot and missing parts OK');

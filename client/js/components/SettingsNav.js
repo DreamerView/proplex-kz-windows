@@ -17,9 +17,10 @@ export const RulesTABS = {
 };
 
 export const RulesTAB_GROUPS = [
-  { t: 'Размеры', k: ['geometry', 'joints', 'glass', 'opening', 'limits', 'beads'] },
-  { t: 'Комплектация и цена', k: ['kit', 'fasteners', 'labor', 'calc'] },
-  { t: 'Производство и старт', k: ['stages', 'defaults'] },
+  { t: 'Размеры и проёмы', k: ['geometry', 'opening', 'limits'] },
+  { t: 'Остекление', k: ['glass', 'beads'] },
+  { t: 'Сборка и производство', k: ['joints', 'kit', 'fasteners', 'stages'] },
+  { t: 'Расчёт и заказ', k: ['calc', 'labor', 'defaults'] },
 ];
 
 export const CatalogTABS = {
@@ -49,7 +50,7 @@ export const CatalogTAB_GROUPS = [
 
 const sections = {
   catalog: { label: 'Материалы и цены', groups: CatalogTAB_GROUPS, tabs: CatalogTABS },
-  rules: { label: 'Правила расчёта', groups: RulesTAB_GROUPS, tabs: RulesTABS },
+  rules: { label: 'Правила конструктора', groups: RulesTAB_GROUPS, tabs: RulesTABS },
 };
 const hints = {
   articles: 'артикул прайс стоимость цена за кг хлыст профиль',
@@ -89,7 +90,7 @@ export default {
   },
   watch: { current: 'reset' },
   template: `
-    <nav class="card rules-nav settings-nav" aria-label="Навигация по настройкам" @keydown.esc.stop="escape">
+    <nav class="card rules-nav settings-nav" :class="{'ab-rules':root==='rules'}" aria-label="Навигация по настройкам" @keydown.esc.stop="escape">
       <button class="settings-toggle" type="button" @click="open = !open" :aria-expanded="open">
         {{ tabs[current].title }} <span>{{ open ? 'Свернуть ↑' : 'Разделы ↓' }}</span>
       </button>
@@ -101,7 +102,7 @@ export default {
           <router-link v-for="key in g.keys" :key="key" :to="'/' + g.root + '/' + key" @click="reset"
             class="rules-nav__a" :class="{ 'is-active': g.root === root && key === current }">
             <span v-if="icons && g.root === root" class="rules-nav__i cat-ico" v-html="icons[key]"></span>
-            <span v-else class="rules-nav__i">{{ g.tabs[key].icon || '›' }}</span>{{ g.tabs[key].title }}
+            <span v-else-if="root!=='rules'" class="rules-nav__i">{{ g.tabs[key].icon || '›' }}</span>{{ g.tabs[key].title }}
           </router-link>
         </div>
       </div>

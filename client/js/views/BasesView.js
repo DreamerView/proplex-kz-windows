@@ -1,3 +1,5 @@
+import { assemblySections, sectionTarget, matchesMaterial } from '../assemblySections.js';
+import { can } from '../auth.js';
 import AluSources from '../components/AluSources.js';
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
@@ -8,7 +10,7 @@ import SettingsForm from '../components/SettingsForm.js';
 import FacadeWorkshop from '../components/FacadeWorkshop.js';
 
 import JointSettings from '../components/JointSettings.js';
-const TABS = { facade: 'Узлы и 3D', params: 'Параметры', joints:'Стыки и прилегания', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Фурнитура', addons: 'Доборы', colors: 'Цвета' };
+const TABS = { facade: 'Узлы и 3D', params: 'Параметры', joints:'Стыки и прилегания', profiles: 'Профили', reinf: 'Армирование', glass: 'Штапики и заполнения', openings: 'Открывания', hardware: 'Доступные наборы', addons: 'Доборы', colors: 'Цвета' };
 /** Все параметры системы — в одном месте, по смыслу (раньше часть была только в «Правилах конструктора» и «Материалах»). */
 const PARAM_GROUPS = [
   { t: 'Профили', hint: 'Высоты профилей из технического каталога системы. Створка — полная высота профиля, вместе с наплавом (у ПВХ обычно 77, а не 57)', f: [
@@ -64,15 +66,43 @@ export default {
   name: 'BasesView',
   components: { JointSettings, AluSources, ProfileSection, SettingsForm, FacadeWorkshop },
   template: `
-    <div class="bases wb-bases" :class="{'wb-dense':dense}">
-      <aside class="card bases__tree">
-        <div class="wb-search"><input type="search" v-model="needle" placeholder="Бренд, система, код…" aria-label="Поиск системы или фурнитуры" @keydown.enter.prevent="openMatch" @keydown.esc="needle=''">
-          <div><button type="button" @click="unfold(true)">Развернуть</button><button type="button" @click="unfold(false)">Свернуть</button>
-          <button type="button" :aria-pressed="dense" @click="switchDensity" title="Плотность строк">{{dense?'Компактно':'Обычно'}}</button></div>
+    <div class="bases wb-bases ab-work" :class="{'wb-dense':dense}">
+      <dialog ref="files" class="ab-files" aria-labelledby="base-file-title">
+        <form method="dialog" class="ab-file-title"><h2 id="base-file-title">Файл базы</h2><button class="btn btn--ghost btn--sm">Закрыть</button></form>
+        <section>
+          <b>Загрузка</b>
+          <p>Выберите файл .pwbase.json. Сначала откроется список изменений для проверки.</p>
+          <button type="button" class="btn btn--sm" @click="$refs.sourceFile.click()">Загрузить базу из файла</button>
+        </section>
+        <section>
+          <b>Выгрузка бренда</b>
+          <label>База<select v-model="fileId">
+            <option value="">Выберите бренд</option>
+            <optgroup v-for="kind in ['profile','hardware']" :key="kind" :label="kind==='profile'?'Профили':'Фурнитура'">
+              <option v-for="b in tree[kind]" :key="b.id" :value="b.id">{{ b.name }}</option>
+            </optgroup>
+          </select></label>
+          <p v-if="fileBrand">{{ fileBrand.kind==='hardware'?'Все каталоги и наборы фурнитуры':'Все профильные системы и их состав' }} · {{ fileBrand.name }}</p>
+          <label class="check"><input type="checkbox" v-model="exportPrices">Включить цены</label>
+          <p v-if="unsaved() || Object.keys(live).length" class="ab-attention">В файл попадут только сохранённые данные.</p>
+          <a v-if="fileBrand" class="btn btn--sm" :href="'/api/bases/' + fileBrand.id + '/export?prices=' + (exportPrices ? 1 : 0)">Выгрузить {{ fileBrand.name }} {{ exportPrices ? 'с ценами' : 'без цен' }}</a>
+        </section>
+      </dialog>
+      <input ref="sourceFile" type="file" accept=".json" hidden @change="pickBaseFile">
+      <aside class="card bases__tree" :class="{'ab-folded': !treeOpen && (sel.sys || brand || hwBrand)}">
+        <button type="button" class="ab-tree-toggle" v-if="sel.sys || brand || hwBrand" :aria-expanded="treeOpen" @click="treeOpen=!treeOpen">{{treeOpen?'Свернуть список':'Сменить систему'}}</button>
+        <button type="button" class="ab-tree-toggle" v-if="!treeOpen && (sel.sys || brand || hwBrand)" @click="openFiles">Файл</button>
+        <div class="wb-search">
+          <div class="ab-head"><button type="button" class="ab-file" @click="openFiles" aria-haspopup="dialog">Файл</button>
+            <button type="button" v-if="sel.sys || brand || hwBrand" @click="showList">К списку</button>
+            <button type="button" @click="switchDensity" :aria-pressed="dense" title="Плотность строк">{{dense?'Компактно':'Обычно'}}</button></div>
+          <input type="search" v-model="needle" placeholder="Бренд, система, код…" aria-label="Поиск системы или фурнитуры" @keydown.enter.prevent="openMatch" @keydown.esc="needle=''">
+          <div class="ab-material" aria-label="Фильтр профилей" role="group">
+            <button type="button" v-for="[id,name] in [['','Все'],['pvc','ПВХ'],['alu','Алюминий']]" :key="id" :aria-pressed="material===id" @click="material=id">{{name}}</button>
+          </div>
+          <div v-if="found.profile.length"><button type="button" @click="unfold(true)">Развернуть</button><button type="button" @click="unfold(false)">Свернуть</button></div>
         </div>
-        <label class="btn btn--xs bases__import" title="Файл базы (.pwbase.json), выгруженный из Proplex Windows: профильная или фурнитурная база бренда">⬆ Загрузить базу из файла
-          <input type="file" accept=".json" hidden @change="pickBaseFile"></label>
-        <div class="bases__hd"><b>Профильные базы</b><button class="btn btn--ghost btn--xs" title="Новый профильный бренд" @click="addBrand('profile')">＋ бренд</button></div>
+        <div class="bases__hd"><b>Бренды профиля</b><button class="btn btn--ghost btn--xs" title="Новый профильный бренд" @click="addBrand('profile')">＋ бренд</button></div>
         <div v-for="b in found.profile" :key="'p' + b.id" class="bt-brand">
           <div class="wb-branch"><button type="button" :aria-label="'Ветка '+b.name" :aria-expanded="!!open[b.id] || !!needle" @click="needle='';open[b.id]=!open[b.id]">{{ open[b.id] || needle ? '▾' : '▸' }}</button>
           <button class="bt-brand__name" :class="{ 'is-active': sel.brand === b.id }" @click="pickBrand(b)">
@@ -85,11 +115,14 @@ export default {
         <div v-if="found.no_brand?.systems.length" class="bt-brand"><span class="muted small">Без бренда</span>
           <button v-for="s in found.no_brand.systems" :key="s.id" class="bt-sys" :class="{ 'is-active': sel.sys === s.id }" @click="pickSys(s.id)">{{ s.name }}</button></div>
 
-        <div class="bases__hd bases__hd--hw"><b>Фурнитурные базы</b><button class="btn btn--ghost btn--xs" title="Новый фурнитурный бренд" @click="addBrand('hardware')">＋ бренд</button></div>
+        <details class="ab-bindings" :open="sel.hw!==null || !!needle">
+          <summary>Подключение фурнитуры</summary>
+          <div class="bases__hd bases__hd--hw"><b>Бренды</b><button class="btn btn--ghost btn--xs" title="Новый фурнитурный бренд" @click="addBrand('hardware')">＋ бренд</button></div>
         <div v-for="b in found.hardware" :key="'h' + b.id" class="bt-brand">
-          <button class="bt-brand__name" :class="{ 'is-active': sel.hw === b.id }" @click="pickHw(b.id)">◇ {{ b.name }} <small class="muted">{{ b.sets.length }} наб.</small></button>
+          <button class="bt-brand__name" :class="{ 'is-active': sel.hw === b.id }" @click="pickHw(b.id)">{{ b.name }} <small class="muted">{{ b.sets.length }} наб.</small></button>
         </div>
-        <div v-if="found.no_brand?.sets.length" class="bt-brand"><button class="bt-brand__name" :class="{ 'is-active': sel.hw === 0 }" @click="pickHw(0)">◇ Без бренда <small class="muted">{{ found.no_brand.sets.length }}</small></button></div>
+        <div v-if="found.no_brand?.sets.length" class="bt-brand"><button class="bt-brand__name" :class="{ 'is-active': sel.hw === 0 }" @click="pickHw(0)">Без бренда <small class="muted">{{ found.no_brand.sets.length }}</small></button></div>
+        </details>
         <p v-if="needle && !found.profile.length && !found.hardware.length && !found.no_brand.systems.length && !found.no_brand.sets.length" role="status">Ничего не найдено</p>
       </aside>
 
@@ -138,9 +171,9 @@ export default {
           </div>
         </div>
       </div>
-      <div v-if="imp" class="modal-back" @click.self="imp = null">
+      <div v-if="imp" class="modal-back" @click.self="!imp.busy && (imp = null)">
         <div class="pw-modal bases__imp">
-          <div class="pim__head"><h3 class="card__title">Загрузка базы «{{ imp.res?.brand || imp.name }}»</h3><button class="doc-chip__x" @click="imp = null">✕</button></div>
+          <div class="pim__head"><h3 class="card__title">Загрузка базы «{{ imp.res?.brand || imp.name }}»</h3><button class="doc-chip__x" :disabled="imp.busy" @click="imp = null">✕</button></div>
           <p v-if="imp.error" class="alert alert--error">{{ imp.error }}</p>
           <template v-if="imp.res && !imp.done">
             <p class="small">{{ imp.res.kind === 'hardware' ? 'Фурнитурная' : 'Профильная' }} база{{ imp.res.brand_new ? ' — новый бренд' : ' — бренд уже есть, данные обновятся' }}.
@@ -160,14 +193,14 @@ export default {
             <label v-if="imp.res.with_prices" class="check"><input type="checkbox" v-model="imp.prices"> взять цены из файла (иначе — цены остаются ваши, у новых позиций — 0)</label>
             <p v-else class="muted small">Файл без цен: цены остаются ваши, у новых позиций — 0.</p>
             <p class="muted small">Перед загрузкой автоматически создаётся резервная копия базы («Обновления и копии»).</p>
-            <div class="btn-row"><button class="btn" :disabled="imp.busy" @click="applyImport">{{ imp.busy ? 'Загружаем…' : 'Загрузить' }}</button><button class="btn btn--ghost" @click="imp = null">Отмена</button></div>
+            <div class="btn-row"><button class="btn" :disabled="imp.busy" @click="applyImport">{{ imp.busy ? 'Загружаем…' : 'Загрузить' }}</button><button class="btn btn--ghost" :disabled="imp.busy" @click="imp = null">Отмена</button></div>
           </template>
           <template v-else-if="imp.done">
             <p>✓ База загружена. Резервная копия до загрузки: <b>{{ imp.done.backup }}</b>.</p>
             <ul v-if="imp.done.notes.length" class="warnings"><li v-for="n in imp.done.notes.slice(0, 20)" :key="n">⚠ {{ n }}</li></ul>
             <div class="btn-row"><button class="btn" @click="imp = null">Готово</button></div>
           </template>
-          <p v-else class="muted">Читаем файл…</p>
+          <p v-else-if="!imp.error" class="muted" role="status">Читаем файл…</p>
         </div>
       </div>
 
@@ -184,10 +217,7 @@ export default {
             <label>Сайт<input :value="brand.site" @change="saveBrand({ site: $event.target.value })"></label>
             <label>Примечание<input :value="brand.note" @change="saveBrand({ note: $event.target.value })"></label>
           </div>
-          <div class="bases__export">
-            <a class="btn btn--sm" :href="'/api/bases/' + brand.id + '/export?prices=' + (exportPrices ? 1 : 0)" title="Файл для другой установки: системы, профили, армирование, штапики, правила, открывания, подключённая фурнитура, доборы бренда">⬇ Выгрузить базу «{{ brand.name }}»</a>
-            <label class="check check--sm"><input type="checkbox" v-model="exportPrices"> с ценами</label>
-          </div>
+            <button type="button" class="btn btn--sm btn--ghost" @click="openFiles">Файл базы «{{ brand.name }}»</button>
           <template v-if="brand.kind === 'profile'">
             <h3 class="cx-h">Системы бренда</h3>
             <table class="table table--dense"><thead><tr><th>Система</th><th>Вид</th><th class="r">Глубина</th><th class="r">Профилей</th><th class="r">Штапиков</th><th class="r">Армирование</th><th class="r">Фурнитура</th><th></th></tr></thead>
@@ -199,14 +229,13 @@ export default {
 
         <!-- Фурнитурный бренд: наборы и к каким системам подключены -->
         <div v-if="sel.hw !== null && hwBrand" class="card">
-          <div class="card__head"><h2 class="card__title">🔩 {{ hwBrand.name }}</h2>
-            <span v-if="hwBrand.id" class="bases__export"><a class="btn btn--sm" :href="'/api/bases/' + hwBrand.id + '/export?prices=' + (exportPrices ? 1 : 0)" title="Файл для другой установки: каталоги номенклатуры и наборы с составом">⬇ Выгрузить базу</a>
-              <label class="check check--sm"><input type="checkbox" v-model="exportPrices"> с ценами</label></span>
-            <router-link to="/catalog/hardware" class="btn btn--ghost btn--xs">Наборы и состав → «Материалы и цены»</router-link></div>
-          <p class="muted small">Фурнитурная база — отдельно от профилей. Набор подключается к системам галочками: в конструкторе у системы будут только подключённые наборы.</p>
+            <div class="card__head"><h2 class="card__title">{{ hwBrand.name }} · подключение к системам</h2>
+              <button v-if="hwBrand.id" class="btn btn--sm btn--ghost" @click="openFiles">Файл базы</button>
+              <router-link v-if="can('catalog')" to="/catalog/hardware" class="btn btn--ghost btn--xs">Каталог и цены</router-link></div>
+            <p class="ab-note">Галочки сразу меняют доступность набора в отмеченных системах. Состав деталей открывается отдельно.</p>
           <div v-for="h in hwBrand.sets" :key="h.id" class="hw-set">
             <div class="hw-set__head"><b>{{ h.name }}</b> <span class="muted small">{{ h.kind === 'door' ? 'дверной' : 'оконный' }} · деталей в составе {{ h.items }}</span>
-              <router-link :to="'/hw-kits/' + h.id" class="btn btn--ghost btn--xs">⚙ комплектация</router-link>
+              <router-link v-if="can('catalog')" :to="'/hw-kits/' + h.id" class="btn btn--ghost btn--xs">Настроить состав</router-link>
               <span class="pill" :class="+h.systems ? 'pill--green' : 'pill--gray'">систем: {{ hwSys[h.id]?.length ?? h.systems }}</span></div>
             <div class="hw-set__systems">
               <template v-for="b in tree.profile.filter((x) => x.systems.some((s) => (s.kind === 'door') === (h.kind === 'door')))" :key="h.id + 'b' + b.id">
@@ -227,23 +256,31 @@ export default {
           <div class="card bases__syshead">
             <div>
               <span class="muted small">{{ base.system.brand || 'без бренда' }} ›</span>
-              <h2 class="card__title">{{ base.system.name }} <small class="muted">{{ base.system.kind === 'door' ? 'дверная' : base.system.kind === 'facade' ? 'фасад (стойки и ригели)' : 'оконная' }}{{ base.system.material === 'alu' ? ' · алюминий' + (base.system.thermal === 'warm' ? ', тёплая серия' : base.system.thermal === 'cold' ? ', холодная серия' : '') : '' }} · {{ base.system.depth_mm }} мм</small>
+              <h2 class="card__title">{{ base.system.name }} <small class="muted">{{ base.system.kind === 'door' ? 'дверная' : base.system.kind === 'facade' ? 'фасад (стойки и ригели)' : 'оконная' }}{{ base.system.material === 'alu' ? ' · алюминий' + (base.system.thermal === 'warm' ? ', тёплая серия' : base.system.thermal === 'cold' ? ', холодная серия' : '') : ' · ПВХ' }} · {{ base.system.depth_mm }} мм</small>
                 <span v-if="base.system.data_status === 'est'" class="pill pill--amber" title="Данные системы не подтверждены поставщиком — расчёт ориентировочный. Отметка — на вкладке «Параметры»">данные не подтверждены</span></h2>
             </div>
-            <div class="btn-row btn-row--tight">
-              <label class="check check--sm"><input type="checkbox" :checked="!!+base.system.active" @change="saveSys({ active: $event.target.checked })"> включена</label>
-              <select :value="base.system.brand_id || ''" title="Бренд системы" @change="saveSys({ brand_id: $event.target.value ? +$event.target.value : null })">
-                <option value="">— без бренда —</option><option v-for="b in tree.profile" :key="b.id" :value="b.id">{{ b.name }}</option></select>
-              <button class="btn btn--xs" title="Пройти настройку системы по шагам: что заполнено, чего не хватает и где это поправить" @click="wiz = 0">🧭 Мастер системы<small v-if="wizBad" class="muted"> · {{ wizBad }}</small></button>
-              <button class="btn btn--ghost btn--xs" title="Новая система — копия этой: профили, армирование, штапики, правила, доступы" @click="copySys">⧉ Копия системы</button>
+              <div class="btn-row btn-row--tight">
+              <button class="btn btn--xs" title="Пройти настройку системы по шагам: что заполнено, чего не хватает и где это поправить" @click="wiz = 0">Мастер системы<small v-if="wizBad" class="ab-warn"> · {{ wizBad }}</small></button>
+              <button class="btn btn--ghost btn--xs" title="Новая система — копия этой: профили, армирование, штапики, правила, доступы" @click="copySys">Копия системы</button>
+              </div>
             </div>
-          </div>
-          <select class="bases-switch" aria-label="Раздел профильной системы" v-model="tab">
-            <option v-for="(t,k) in systemTabs" :key="k" :value="k">{{ t }} {{ dirty[k] ? '• не сохранено' : '' }}</option>
-          </select>
-          <div class="seg bases__tabs">
-            <button v-for="(t, k) in systemTabs" :key="k" type="button" :class="{ 'is-active': tab === k }" @click="tab = k">{{ t }}<strong v-if="dirty[k]" title="Не сохранено"> •</strong><small v-if="badge(k)" class="muted"> {{ badge(k) }}</small></button>
-          </div>
+            <nav class="ab-nav" aria-label="Разделы профильной системы">
+              <div class="ab-major">
+                <button v-for="g in sections" :key="g.id" type="button" :aria-pressed="group.id===g.id"
+                  :title="g.keys.map(k=>systemTabs[k]).join(' · ')" @click="selectGroup(g)">{{ g.title }}
+                  <span v-if="g.pending.length" class="ab-mark" :title="'Не сохранено — '+g.pending.map(k=>systemTabs[k]).join(', ')">{{g.pending.length}}</span>
+                </button>
+              </div>
+              <div class="ab-minor">
+                <button v-for="k in group.keys" :key="k" type="button" :aria-pressed="tab===k" @click="tab=k">
+                  {{systemTabs[k]}} <small v-if="badge(k)">{{badge(k)}}</small><span v-if="dirty[k]" class="ab-mark">Не сохранено</span>
+                </button>
+              </div>
+            </nav>
+            <div v-if="outstanding.length" class="ab-pending" role="status">
+              Не сохранено
+              <button type="button" v-for="k in outstanding" :key="k" @click="tab=k">{{systemTabs[k]}}</button>
+            </div>
 
           <section class="card">
             <template v-if="tab === 'facade' && facade">
@@ -258,7 +295,13 @@ export default {
             <!-- Параметры -->
             <joint-settings v-if="tab==='joints'" :key="base.system.id" :base="base" :sys="effSys" :labels="CONN" :live="live" :hint="sharedPh" @edit="editParam" @flush="flushParams" @save="saveSys"/>
             <template v-if="tab === 'params'">
+              <details class="ab-info" :key="base.system.id" :open="!!+base.system.needs_source">
+                <summary>Карточка системы и источник данных <span v-if="!+base.system.active" class="ab-attention"> · система выключена</span></summary>
               <div class="bases__namerow">
+                <label class="bases__name">Бренд
+              <select :value="base.system.brand_id || ''" title="Бренд системы" @change="saveSys({ brand_id: $event.target.value ? +$event.target.value : null })">
+                <option value="">— без бренда —</option><option v-for="b in tree.profile" :key="b.id" :value="b.id">{{ b.name }}</option></select></label>
+              <label class="check check--sm"><input type="checkbox" :checked="!!+base.system.active" @change="saveSys({ active: $event.target.checked })"> включена</label>
                 <label class="bases__name">Название системы<input :value="base.system.name" @change="saveSys({ name: $event.target.value.trim() || base.system.name })"></label>
                 <label class="bases__name">Вид системы<select :value="base.system.kind" @change="saveSys({ kind: $event.target.value })"><option value="window">оконная</option><option value="door">дверная</option><option value="facade">фасад (стойки и ригели)</option></select></label>
                 <label class="bases__name" title="Алюминий: углы на закладных уголках (без сварки), без армирования, профиль можно считать по массе">Материал<select :value="base.system.material || 'pvc'" @change="saveSys({ material: $event.target.value })"><option value="pvc">ПВХ</option><option value="alu">алюминий</option></select></label>
@@ -278,16 +321,19 @@ export default {
                 <label class="bases__name">Источник данных<input :value="base.system.data_source || ''" placeholder="каталог, редакция, дата" @change="saveSys({ data_source: $event.target.value.trim() || null })"></label>
                 <label v-if="base.system.data_status === 'est'" class="bases__name">Что не подтверждено<input :value="base.system.data_note || ''" placeholder="нахлёсты, вычеты, цены…" @change="saveSys({ data_note: $event.target.value.trim() || null })"></label>
               </div>
-              <!-- Одна строка: поиск параметра, общие правила, история правок -->
+              </details>
               <div class="bases__ptools">
+                <select v-if="!term" v-model="section" aria-label="Группа параметров">
+                  <option value="">Все параметры</option>
+                  <option v-for="name in paramSections" :key="name" :value="name">{{name}}</option>
+                </select>
                 <input type="search" v-model="term" placeholder="Найти параметр или размер" aria-label="Поиск параметра системы">
                 <span v-if="!groups.length" role="status">Совпадений нет</span>
-                <button v-if="term" type="button" class="link-btn" @click="term = ''">Все параметры</button>
-                <button type="button" class="btn btn--xs" title="Общие значения для всех систем — одним местом" @click="sharedOpen = base.system.material === 'alu' ? 'alu' : 'pvc'">⚙ Общие правила всех систем</button>
-                <span class="bases__pnote">Пустое поле — общее значение (серым)<template v-if="inherited.length"> · у этой системы общих: {{ inherited.length }}</template></span>
+                <button v-if="term" type="button" class="link-btn" @click="term = ''">Очистить поиск</button>
+                <button type="button" class="btn btn--xs" title="Общие значения для всех систем — одним местом" @click="sharedOpen = base.system.material === 'alu' ? 'alu' : 'pvc'">Общие правила</button>
                 <router-link to="/history">История правок</router-link>
               </div>
-            <div v-if="dense && !term" class="wb-switch"><button type="button" v-for="name in ['Все',...paramSections]" :key="name" :aria-pressed="(section || 'Все')===name" @click="section=name==='Все'?'':name">{{name}}</button></div>
+              <p class="ab-note">Параметры сохраняются автоматически для этой системы. Серым показаны общие значения.</p>
               <div class="bases__pwrap">
               <div class="bases__pform">
               <div v-for="g in shownGroups" :key="g.t" class="bases__pgrp">
@@ -313,7 +359,7 @@ export default {
                 <p class="muted small">Щёлкните в поле — размер подсветится на рисунке. Значения — из технического каталога системы.</p>
               </aside>
               </div>
-              <p class="muted small">Сравнить и поправить сразу все системы — таблицей в <router-link to="/rules/geometry">«Правила конструктора → Геометрия»</router-link>.</p>
+              <p v-if="can('rules')" class="muted small">Сравнить и поправить сразу все системы — таблицей в <router-link to="/rules/geometry">«Правила конструктора → Геометрия»</router-link>.</p>
             </template>
 
             <!-- Профили -->
@@ -360,12 +406,12 @@ export default {
 
             <!-- Фурнитура -->
             <template v-if="tab === 'hardware'">
-              <p class="muted small">Наборы из фурнитурных баз, подключённые к системе, и набор по умолчанию. В конструкторе — только подключённые.</p>
-              <table class="table table--dense"><thead><tr><th>Подкл.</th><th>По умолч.</th><th>Набор</th><th>Бренд</th></tr></thead>
+              <p class="ab-note">Выберите наборы для этой системы и отметьте один по умолчанию. Изменения применятся после сохранения.</p>
+              <table class="table table--dense ab-sets"><thead><tr><th>Доступен</th><th>По умолчанию</th><th>Набор</th><th>Бренд</th><th v-if="can('catalog')">Детали</th></tr></thead>
                 <tbody><tr v-for="h in hwForSys" :key="h.id" :class="{ muted: !+h.active }">
-                  <td><input type="checkbox" :checked="h.on" @change="h.on = $event.target.checked; if (!h.on) h.is_default = 0; dirty.hardware = true"></td>
-                  <td><input type="radio" name="hwdef" :checked="!!h.is_default" :disabled="!h.on" @change="setDefaultHw(h)"></td>
-                  <td>{{ h.name }}</td><td class="small muted">{{ h.brand || '—' }}</td></tr></tbody></table>
+                  <td><input type="checkbox" :aria-label="'Доступен — '+h.name" :checked="h.on" @change="h.on = $event.target.checked; if (!h.on) h.is_default = 0; dirty.hardware = true"></td>
+                  <td><input type="radio" :aria-label="'По умолчанию — '+h.name" name="hwdef" :checked="!!h.is_default" :disabled="!h.on" @change="setDefaultHw(h)"></td>
+                  <td>{{ h.name }}</td><td class="small muted">{{ h.brand || '—' }}</td><td v-if="can('catalog')"><router-link :to="'/hw-kits/'+h.id">Состав</router-link></td></tr></tbody></table>
               <button v-if="dirty.hardware" class="btn btn--sm" @click="saveAccess({ hardware: base.hardware.map((h) => ({ id: h.id, on: h.on, default: !!h.is_default })) })">Сохранить фурнитуру</button>
             </template>
 
@@ -388,7 +434,30 @@ export default {
             </template>
           </section>
         </template>
-        <div v-if="!sel.sys && !brand && sel.hw === null" class="card muted">Выберите бренд или систему слева. Всё, что относится к системе — профили, армирование, штапики, заполнения, открывания, фурнитура, доборы, цвета, — собрано в её карточке.</div>
+          <section v-if="!sel.sys && !brand && sel.hw===null" class="card ab-home">
+            <h2 class="card__title">Выберите профильную систему</h2>
+            <p v-if="loadingTree" role="status">Загружаем базы…</p>
+            <template v-else-if="!error">
+              <p v-if="!systemRows.length" class="muted">Системы не найдены. Попробуйте другой запрос или материал.</p>
+              <div v-else class="table-wrap">
+                <table class="table table--dense">
+                  <thead><tr><th>Система</th><th>Материал</th><th>Тип</th><th>Глубина</th></tr></thead>
+                  <tbody><tr v-for="s in systemRows" :key="s.id" @click="pickSys(s.id)">
+                    <td><button type="button" class="link-btn" @click.stop="pickSys(s.id)">{{s.name}}</button>
+                      <small v-if="!+s.active"> · выключена</small><small v-if="s.data_status==='est'" class="ab-attention"> · не подтверждена</small></td>
+                    <td>{{s.material==='alu'?'Алюминий':s.material==='pvc'?'ПВХ':'—'}}</td>
+                    <td>{{s.kind==='door'?'Дверь':s.kind==='facade'?'Фасад':'Окно'}}</td>
+                    <td>{{s.depth_mm ? s.depth_mm+' мм' : '—'}}</td>
+                  </tr></tbody>
+                </table>
+              </div>
+              <div v-if="needle && found.hardware.length" class="ab-links">
+                Подключение фурнитуры
+                <button class="link-btn" type="button" v-for="b in found.hardware" :key="b.id" @click="pickHw(b.id)">{{b.name}}</button>
+              </div>
+            </template>
+          </section>
+          <p v-if="sel.sys && !base && !error" class="card" role="status">Загружаем систему…</p>
       </section>
     </div>
   `,
@@ -401,6 +470,15 @@ export default {
     const tab = ref('params');
     const term = ref('');
     const needle=ref(''), dense=ref(true), section=ref('');
+    const treeOpen = ref(false);
+    async function showList() {
+      if (!await switchBase()) return;
+      Object.assign(sel, { brand:null, sys:null, hw:null });
+      treeOpen.value = false;
+      router.replace({ query:{} });
+    }
+    watch(() => [sel.sys,sel.brand,sel.hw], () => { treeOpen.value = false; });
+    const files = ref(null), fileId = ref(''), material = ref(''), loadingTree = ref(true);
     try{dense.value=localStorage.getItem('bases.compact')!=='no'}catch{}
     function switchDensity(){dense.value=!dense.value;try{localStorage.setItem('bases.compact',dense.value?'yes':'no')}catch{}}
     const normalizeSearch=value=>value.toLowerCase().replace(/ё/g,'е')
@@ -412,11 +490,12 @@ export default {
     const found=computed(()=>{
       const words=normalizeSearch(needle.value).split(/\s+/);
       const fits=(brand,s={})=>{const text=normalizeSearch([brand,s.name,s.code,s.depth_mm,s.kind==='door'?'дверь':s.kind==='facade'?'фасад':'',s.material==='alu'?'алюминий':s.material==='pvc'?'пвх':''].join(' '));return words.every(w=>text.includes(w))};
-      const profile=tree.value.profile.map(b=>({...b,systems:b.systems.filter(s=>fits(b.name,s))})).filter(b=>b.systems.length||fits(b.name));
+      const profile=tree.value.profile.map(b=>({...b,systems:b.systems.filter(s=>matchesMaterial(s,material.value)&&fits(b.name,s))})).filter(b=>b.systems.length||(!material.value&&fits(b.name)));
       const hardware=tree.value.hardware.filter(b=>fits(b.name)||(b.sets||[]).some(h=>fits(b.name,h)));
       const bare=tree.value.no_brand||{};
-      return {profile,hardware,no_brand:{systems:(bare.systems||[]).filter(s=>fits('без бренда',s)),sets:(bare.sets||[]).filter(s=>fits('без бренда',s))}};
+      return {profile,hardware,no_brand:{systems:(bare.systems||[]).filter(s=>matchesMaterial(s,material.value)&&fits('без бренда',s)),sets:(bare.sets||[]).filter(s=>fits('без бренда',s))}};
     });
+    const systemRows = computed(() => [...found.value.profile.flatMap(b=>b.systems),...found.value.no_brand.systems]);
     function unfold(on){if(!on)needle.value='';for(const b of tree.value.profile)open[b.id]=on}
     function openMatch(){const r=found.value,s=r.profile.find(b=>b.systems.length)?.systems[0]||r.no_brand.systems[0];if(s)pickSys(s.id);else if(r.hardware.length)pickHw(r.hardware[0].id);else if(r.no_brand.sets.length)pickHw(0)}
     const aluminum = computed(() => base.value?.system?.material === 'alu');
@@ -439,24 +518,47 @@ export default {
     });
     watch(() => base.value?.system?.id, () => { term.value = ''; section.value=''; });
     const paramSections=computed(()=>groups.value.map(g=>g.t));
-    const shownGroups=computed(()=>!dense.value||term.value||!paramSections.value.includes(section.value)?groups.value:groups.value.filter(g=>g.t===section.value));
+    const shownGroups=computed(()=>term.value||!paramSections.value.includes(section.value)?groups.value:groups.value.filter(g=>g.t===section.value));
     watch([systemTabs,tab],()=>{if(base.value&&!systemTabs.value[tab.value])tab.value='params'});
     const error = ref(''), msg = ref('');
     const dirty = reactive({});
+    const sections = computed(() => assemblySections(systemTabs.value,dirty));
+    const group = computed(() => sections.value.find(g => g.keys.includes(tab.value)) || sections.value[0]);
+    const outstanding = computed(() => sections.value.flatMap(g => g.pending));
+    const remembered = {};
+    watch([tab,group], ([k,g]) => { if (g.keys.includes(k)) remembered[g.id] = k; }, { immediate:true });
+    function selectGroup(g) { tab.value = sectionTarget(g,remembered[g.id]); }
     const hwSys = ref({});
     const hwBusy = reactive({});
     const exportPrices = ref(true);
     // ----- Загрузка базы из файла: предпросмотр → загрузить -----
     const imp = ref(null);
+    const fileBrand = computed(() => brands.value.find(b => b.id === fileId.value));
+    function openFiles() {
+      fileId.value = sel.sys ? (base.value?.system.brand_id || '') : (sel.hw || sel.brand || '');
+      files.value.showModal();
+    }
     async function pickBaseFile(ev) {
       const file = ev.target.files?.[0];
       ev.target.value = '';
       if (!file) return;
-      imp.value = { name: file.name, text: await file.text(), prices: true, res: null, done: null, error: '', busy: false };
-      try { imp.value.res = (await api.importBase({ file: imp.value.text })).data; imp.value.prices = !!imp.value.res.with_prices; } catch (e) { imp.value.error = e.message; }
+      files.value.close();
+      imp.value = { name:file.name, text:'', prices:true, res:null, done:null, error:'', busy:false };
+      const preview = imp.value;
+      try {
+        preview.text = await file.text();
+        if (imp.value !== preview) return;
+        preview.res = (await api.importBase({ file: preview.text })).data;
+        preview.prices = !!preview.res.with_prices;
+      } catch (e) { preview.error = e.message; }
     }
     async function applyImport() {
       const m = imp.value;
+      if (m.busy || !m.res) return;
+      if (unsaved() || writing || Object.keys(live).length) {
+        m.error = 'Сначала сохраните изменения системы и повторите загрузку.';
+        return;
+      }
       if (!confirm('Загрузить базу «' + m.res.brand + '»? Перед загрузкой будет создана резервная копия.')) return;
       m.busy = true; m.error = '';
       try { m.done = (await api.importBase({ file: m.text, prices: m.prices, apply: true })).data; await loadTree(); } catch (e) { m.error = e.message; } finally { m.busy = false; }
@@ -480,7 +582,7 @@ export default {
         const map = {};
         for (const b of tree.value.profile) for (const s of b.systems) map[s.id] = s;
         hwSys.value = hwSys.value || {};
-      } catch (e) { fail(e); }
+      } catch (e) { fail(e); } finally { if (seq === treeSeq) loadingTree.value = false; }
     }
     let generation = 0;
     let writes = Promise.resolve(true);
@@ -584,7 +686,7 @@ export default {
         for (const k of Object.keys(next)) {
           if (k !== 'system' && !dirty[k]) card[k] = next[k];
         }
-        if (['brand_id', 'active', 'name', 'kind', 'data_status'].some((k) => k in data)) await loadTree();
+        if (['brand_id', 'active', 'name', 'kind', 'material', 'data_status'].some((k) => k in data)) await loadTree();
         flash('Сохранено');
         return true;
       });
@@ -838,7 +940,8 @@ export default {
       for (const f of Object.keys(SHARED)) if ((o[f] === null || o[f] === '' || o[f] === undefined) && sharedVal(f)?.v != null) o[f] = sharedVal(f).v;
       return o;
     });
-    return { needle,dense,switchDensity,section,found,unfold,openMatch,paramSections,shownGroups,facade, facadeParts, limitField, groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
+    return { treeOpen,showList,files,fileId,fileBrand,openFiles,unsaved,sections,group,outstanding,selectGroup,systemRows,material,loadingTree,can,
+      needle,dense,switchDensity,section,found,unfold,openMatch,paramSections,shownGroups,facade, facadeParts, limitField, groups, term, systemTabs, sharedOpen, sharedSkip, closeShared, sharedPh, inherited, effSys, ruleStep, sectionParts, hl, live, editParam, flushParams, exportPrices, imp, pickBaseFile, applyImport, TABS, CONN, tree, open, sel, base, tab, error, msg, dirty, hwBusy, hwSys, brand, hwBrand, hwForSys, shortName, pickBrand, pickSys, pickHw, toggleHwSys,
       PARAM_GROUPS, saveSys, saveAccess, setDefaultHw, saveBrand, addBrand, copySys, badge, money, wiz, wizSteps, wizBad };
   },
 };

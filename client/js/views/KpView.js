@@ -49,28 +49,28 @@ export default {
             <img v-if="c.company_logo && !logoFailed" ref="logoImage" class="kp__brand-image"
                  :src="c.company_logo" alt="Логотип компании" @error="logoFailed=true">
             <div v-else-if="c.company_name" class="kp__logo">{{ (c.company_name || 'P').replace(/[^A-Za-zА-Яа-яЁё]/g, '').charAt(0) }}</div>
-            <div>
+            <div class="kp__identity">
               <h1 v-if="c.company_name">{{ c.company_name }}</h1>
-              <p v-if="c.company_address">{{ c.company_address }}</p>
-              <p>{{ [c.company_phone,c.company_email].filter(Boolean).join(' · ') }}
+              <div v-if="c.company_phone || c.company_email || site" class="kp__contacts">
+                <span v-if="c.company_phone">{{ c.company_phone }}</span>
+                <span v-if="c.company_email">{{ c.company_email }}</span>
                 <a v-if="site" :href="site" target="_blank" rel="noopener noreferrer">{{ c.company_site }}</a>
-              </p>
-              <p v-if="c.company_bin || c.company_inn">{{c.company_bin?'БИН / ИИН '+c.company_bin:''}} {{c.company_inn?'ИНН '+c.company_inn:''}}</p>
+              </div>
             </div>
           </div>
           <div class="kp__doc">
             <div class="kp__doc-title" :class="{ 'kp__doc-title--long': docTitle.length > 30 }">{{ docTitle }}</div>
-            <div>{{ o.number ? '№ ' + o.number + ' ' : '' }}от {{ date(kp.date) }}</div>
-            <div class="muted">действительно до {{ date(kp.valid_until) }}</div>
+            <div class="kp__dates">
+              <span>{{ o.number ? '№ ' + o.number + ' ' : '' }}от {{ date(kp.date) }}</span>
+              <span>Действительно до {{ date(kp.valid_until) }}</span>
+            </div>
           </div>
         </header>
 
         <p v-if="kp.expired" class="kp__expired">Срок действия предложения истёк {{ date(kp.valid_until) }}. Цены могли измениться — уточните их у менеджера<template v-if="c.company_phone">: {{ c.company_phone }}</template>.</p>
 
         <section class="kp__to">
-          <div><span class="kp__label">Заказчик</span><b>{{ o.client?.name || 'Частное лицо' }}</b>
-            <span v-if="o.client?.contact_person">, {{ o.client.contact_person }}</span>
-            <span v-if="o.client?.phone"> · {{ o.client.phone }}</span></div>
+          <div><span class="kp__label">Заказчик</span><b>{{ o.client?.name || 'Частное лицо' }}</b></div>
           <div v-if="o.object_address"><span class="kp__label">Объект</span>{{ o.object_address }}</div>
         </section>
 
@@ -95,16 +95,17 @@ export default {
             <small v-if="!it.snapshot?.geometry?.item" class="muted">вид изнутри</small>
           </div>
           <div class="kp-item__info">
-            <h3>{{ it.name }}</h3>
+            <h3>{{ it.name }} <small v-if="singleUnit">· 1 шт.</small></h3>
             <dl class="specs specs--kp">
               <template v-for="(label, k) in DESC" :key="k"><template v-if="it.snapshot?.description?.[k] && k !== 'lam' && k !== 'splits' && (k !== 'opening' || !it.snapshot?.geometry || it.snapshot.geometry.item) && (k !== 'weight' || kp?.show_weight) && (k !== 'thermal' || kp?.show_thermal)"><dt>{{ label }}</dt><dd>{{ it.snapshot.description[k] }}</dd></template></template>
               <template v-if="showDims&&panesOf(it)"><dt>На 1 шт., мм</dt><dd>{{panesOf(it)}}</dd></template>
             </dl>
           </div>
-          <div class="kp-item__price">
-            <div v-if="showUnit" class="muted">{{ it.quantity }} шт × {{ money(it.total_price / it.quantity) }}</div>
-            <div v-else class="muted">{{ it.quantity }} шт</div>
-            <b>{{ money(it.total_price) }}</b>
+          <div v-if="!singleUnit || showParts && it.snapshot?.totals?.breakdown" class="kp-item__price">
+            <div v-if="!singleUnit" class="kp__item-sum">
+              <span>{{ it.quantity }} шт.<template v-if="showUnit && +it.quantity > 1"> × {{ money(it.total_price / it.quantity) }}</template></span>
+              <b>{{ money(it.total_price) }}</b>
+            </div>
             <template v-if="showParts && it.snapshot?.totals?.breakdown">
               <small v-for="(label, key) in SECTIONS" :key="key" v-show="it.snapshot.totals.breakdown[key]?.price_total > 0" class="muted kp-part">
                 {{ label }}: {{ money(it.snapshot.totals.breakdown[key].price_total) }}</small>
@@ -115,12 +116,12 @@ export default {
         </template>
         <section class="kp__totals">
           <table><tbody>
-            <tr><td>Изделия ({{ o.items_qty }} шт)</td><td>{{ money(o.items_sum) }}</td></tr>
+            <tr v-if="!simpleTotal"><td>Изделия ({{ o.items_qty }} шт.)</td><td>{{ money(o.items_sum) }}</td></tr>
             <tr v-if="o.discount > 0"><td>Скидка {{ +o.discount_pct }}%</td><td>− {{ money(totalRows.disc) }}</td></tr>
             <tr v-if="+o.extra_price > 0"><td>{{ o.extra_note || 'Дополнительные услуги' }}</td><td>{{ money(o.extra_price) }}</td></tr>
             <!-- Доп. расходы «в цене клиенту» (доставка, резерв на риски…) — строками: строки складываются в «Итого» -->
             <tr v-for="(x, i) in totalRows.costs" :key="'c' + i"><td>{{ x.name }}</td><td>{{ money(x.sum) }}</td></tr>
-            <tr class="kp__grand"><td>Итого к оплате</td><td>{{ money(o.total) }}</td></tr>
+            <tr class="kp__grand"><th scope="row">Итого к оплате</th><td>{{ money(o.total) }}</td></tr>
             <tr v-if="installSum > 0" class="kp__sub"><td>в т.ч. монтаж</td><td>{{ money(installSum * (1 - o.discount_pct / 100)) }}</td></tr>
           </tbody></table>
           <p class="kp__words">{{ amountInWords(o.total) }}</p>
@@ -149,30 +150,34 @@ export default {
             <ul class="kp-list"><li v-for="(x, i) in exclusions" :key="i">{{ x }}</li></ul></section>
         </template>
 
-        <section v-if="lead&&c.kp_lead_time || payment&&c.kp_payment_terms&&!sched.length || guarantee&&c.kp_warranty&&!isObj || c.company_bank" class="kp__terms kp__terms--lines" aria-label="Условия предложения">
+        <section v-if="lead&&c.kp_lead_time || payment&&c.kp_payment_terms&&!sched.length || guarantee&&c.kp_warranty&&!isObj" class="kp__terms kp__terms--lines" aria-label="Условия предложения">
           <div v-if="lead&&c.kp_lead_time"><h4>Изготовление</h4><p>{{ leadLine(c.kp_lead_time,payment) }}<template v-if="hasLam && +c.lam_lead_days > 0"> + {{ c.lam_lead_days }} дн. на ламинацию профиля</template></p></div>
           <!-- у объекта оплата — графиком, гарантия — своим разделом выше -->
           <div v-if="payment && c.kp_payment_terms && !sched.length"><h4>Оплата</h4><p>{{ c.kp_payment_terms }}</p></div>
           <div v-if="guarantee && c.kp_warranty && !isObj"><h4>Гарантия</h4><p>{{ c.kp_warranty }}</p></div>
-          <div v-if="c.company_bank"><h4>Реквизиты</h4><p class="pre">{{ c.company_bank }}</p></div>
         </section>
 
         <footer class="kp__foot">
           <p v-if="c.kp_footer">{{ c.kp_footer }}</p>
-          <!-- Две подписи: исполнитель и согласие заказчика — подписанное КП можно приложить к договору -->
           <div class="kp__sign">
-            <div class="kp__sign-col">
-              <span class="kp__sign-cap">Исполнитель</span>
-              <b>{{ c.company_name }}</b>
-              <div>Менеджер: {{ o.manager || '________________' }}<template v-if="c.company_phone"> · {{ c.company_phone }}</template></div>
+            <section class="kp__sign-col">
+              <h4 class="kp__sign-cap">Поставщик</h4>
+              <b v-if="c.company_name">{{ c.company_name }}</b>
+              <div v-if="c.company_bin || c.company_inn">{{c.company_bin?'БИН / ИИН '+c.company_bin:''}} {{c.company_inn?'ИНН '+c.company_inn:''}}</div>
+              <div v-if="c.company_address">{{ c.company_address }}</div>
+              <div v-if="c.company_bank" class="pre">{{ c.company_bank }}</div>
+              <div v-if="o.manager">Менеджер {{ o.manager }}</div>
               <div class="kp__line"><span>Подпись</span><i></i></div>
-            </div>
-            <div class="kp__sign-col">
-              <span class="kp__sign-cap">С предложением согласен</span>
-              <b>{{ o.client?.name && o.client.name !== 'Частное лицо' ? o.client.name : 'Заказчик' }}</b>
+            </section>
+            <section class="kp__sign-col">
+              <h4 class="kp__sign-cap">Заказчик</h4>
+              <b>{{ o.client?.name || 'Частное лицо' }}</b>
+              <div v-if="o.client?.contact_person">{{ o.client.contact_person }}</div>
+              <div v-if="o.client?.phone">{{ o.client.phone }}</div>
+              <div>С предложением согласен</div>
+              <div class="kp__line kp__date-line"><span>Дата</span><i></i></div>
               <div class="kp__line"><span>Подпись</span><i></i></div>
-              <div class="kp__line"><span>Дата</span><i></i></div>
-            </div>
+            </section>
           </div>
         </footer>
       </article>
@@ -327,6 +332,14 @@ export default {
       return { costs, disc };
     });
 
+    // Скрываем только повтор суммы. Скидки, расходы и разбивка остаются в КП.
+    const simpleTotal = computed(() => {
+      const x = o.value;
+      return x.items.length === 1 && !+x.discount && !+x.extra_price && !totalRows.value.costs.length
+        && +x.items[0].total_price === +x.items_sum && +x.items_sum === +x.total;
+    });
+    const singleUnit = computed(() => simpleTotal.value && +o.value.items[0].quantity === 1);
+
     /**
      * КП по несохранённому быстрому расчёту (/calc/kp): изделие, цену и описание быстрый расчёт кладёт в память браузера
      * (kp.draft) и открывает эту страницу; шапка (реквизиты, сроки) — с сервера. Заказа и номера нет, заказчик — «Частное лицо».
@@ -374,7 +387,7 @@ export default {
         error.value = e.message;
       }
     });
-    return { logoImage,logoFailed,panesOf,lead,payment,guarantee,copyStatus,copyOffer,can,site,leadLine,showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, studio,canPhoto,canStage,print,
+    return { simpleTotal,singleUnit,logoImage,logoFailed,panesOf,lead,payment,guarantee,copyStatus,copyOffer,can,site,leadLine,showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, studio,canPhoto,canStage,print,
       isObj, docTitle, intro, stages, sched, warranty, risks, exclusions, totalRows, pctText };
   },
 };

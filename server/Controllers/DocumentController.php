@@ -75,7 +75,12 @@ final class DocumentController
         // остальное (скидка, прочие расходы «в цене») распределяется по изделиям, как раньше
         $own = array_values(array_filter($order['costs'] ?? [], fn($c) => (int)$c['billable'] === 1 && $c['pct'] === null && in_array($c['kind'], ['kit', 'change_fee'], true)));
         $ownSum = round(array_sum(array_map(fn($c) => (float)$c['sum'], $own)), 2);
-        $k = (float)$order['items_sum'] > 0 ? ($total - (float)$order['extra_price'] - $ownSum) / (float)$order['items_sum'] : 1;
+        // Не распределяем округление по изделиям при нулевой цене или если вышла бы отрицательная цена.
+        $rounding = (float)($order['rounding'] ?? 0);
+        $itemBudget = $total - (float)$order['extra_price'] - $ownSum;
+        $separate = $rounding != 0.0 && ((float)$order['items_sum'] <= 0 || $itemBudget <= 0);
+        if ($separate) $itemBudget = round($itemBudget - $rounding, 2);
+        $k = (float)$order['items_sum'] > 0 ? $itemBudget / (float)$order['items_sum'] : 1;
 
         // Позиции с учётом скидки (скидка распределяется пропорционально)
         $items = [];
@@ -87,7 +92,7 @@ final class DocumentController
         }
         // Копейки округления — в последнюю строку: сумма строк равна сумме документа
         if ($items && (float)$order['items_sum'] > 0) {
-            $diff = round(($total - (float)$order['extra_price'] - $ownSum) - array_sum(array_column($items, 'sum')), 2);
+            $diff = round($itemBudget - array_sum(array_column($items, 'sum')), 2);
             if ($diff != 0.0 && abs($diff) <= 0.01 * count($items)) {
                 $last = count($items) - 1;
                 $items[$last]['sum'] = round($items[$last]['sum'] + $diff, 2);
@@ -102,6 +107,14 @@ final class DocumentController
             $q = (float)$c['qty'];
             $items[] = ['n' => count($items) + 1, 'name' => (string)$c['name'], 'qty' => $q, 'unit' => ($c['unit'] ?? null) ?: ($c['kind'] === 'kit' ? 'шт' : 'усл.'),
                 'price' => (float)$c['price'], 'sum' => (float)$c['sum'], 'description' => [], 'geometry' => null];
+        }
+        if ($separate) {
+            if ((float)$order['items_sum'] <= 0 && $itemBudget != 0.0) {
+                $items[] = ['n' => count($items) + 1, 'name' => 'Дополнительные расходы', 'qty' => 1, 'unit' => 'усл.',
+                    'price' => $itemBudget, 'sum' => $itemBudget, 'description' => [], 'geometry' => null];
+            }
+            $items[] = ['n' => count($items) + 1, 'name' => 'Округление', 'qty' => 1, 'unit' => 'шт',
+                'price' => $rounding, 'sum' => $rounding, 'description' => [], 'geometry' => null];
         }
         // Объект: предоплата по умолчанию — аванс по графику оплаты объекта
         $prepayPct = max(0.0, min(100.0, (float)($in['prepay_pct'] ?? ObjectController::advancePct($order) ?? $set['prepay_pct'] ?? 70)));

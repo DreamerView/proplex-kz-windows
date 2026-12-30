@@ -1,3 +1,4 @@
+import { projectTotal } from '../orderTotal.js';
 import QuickProfile from '../components/QuickProfile.js';
 import { mountSummary, incompleteReason, kitNotice } from '../quickFlow.js';
 import {reportLinks,reportKey} from '../reportLinks.js';
@@ -226,10 +227,10 @@ export default {
         </div>
         <div v-if="!emptyOrder" class="qc-price">
           <button v-if="!emptyOrder" class="qc-amount" :class="{'qc-incomplete': priceProblem || problemIndex>=0}" type="button" popovertarget="quickPrice" :disabled="!result" title="Цена изделия, монтаж, наценка и разбивка">
-            <b>{{busy || stale ? 'Пересчёт…' : result ? num(sumAll,2)+' ₸' : '—'}} ⌄</b>
+            <b>{{busy || stale ? 'Пересчёт…' : result ? (quote && !multiTotal ? money(quote.total) : num(sumAll,2)+' ₸') : '—'}} ⌄</b>
             <small v-if="priceProblem || problemIndex>=0" role="status">Расчёт неполный</small>
-            <small v-else-if="multiTotal">Всего · {{multiTotal.wait || multiTotal.miss ? 'Пересчёт…' : num(multiTotal.sum,2)+' ₸'}}</small>
-            <small v-else>Изделие · {{qtyNow}} шт.</small>
+            <small v-else-if="multiTotal">Всего · {{multiTotal.wait || multiTotal.miss ? 'Пересчёт…' : (quote ? money(quote.total) : num(multiTotal.sum,2)+' ₸')}}</small>
+            <small v-else>{{quote ? 'К оплате' : 'Изделие'}} · {{qtyNow}} шт.</small>
           </button>
         </div>
         </teleport>
@@ -1820,7 +1821,10 @@ export default {
         <div v-if="result" ref="pricePanel" class="price-card" :class="{ 'is-stale': stale }" :aria-busy="stale ? 'true' : 'false'">
           <!-- Крупно — итог за все штуки (так он ляжет в заказ), мелко под ним — за 1 шт -->
           <strong>{{ strip[prodIdx]?.name || 'Выбранное изделие' }} · {{qtyNow}} шт.</strong>
-          <div v-if="multiTotal" class="qf-total">Весь расчёт · {{multiTotal.n}} поз. · {{multiTotal.qty}} шт.
+          <div v-if="quote" class="qf-total">К оплате за расчёт<b>{{money(quote.total)}}</b></div>
+          <div v-if="quote?.discount" class="price-card__unit">Скидка −{{num(quote.discount,2)}} ₸</div>
+          <div v-if="quote?.rounding" class="price-card__unit">Округление {{quote.rounding > 0 ? "+" : ""}}{{num(quote.rounding,2)}} ₸</div>
+          <div v-if="multiTotal" class="qf-total">{{quote ? 'Изделия' : 'Весь расчёт'}} · {{multiTotal.n}} поз. · {{multiTotal.qty}} шт.
             <b>{{multiTotal.wait || multiTotal.miss ? 'Пересчёт…' : num(multiTotal.sum,2)+' ₸'}}</b>
           </div>
           <button v-if="problemIndex>=0" type="button" class="noprice-alert" @click="pricePanel.parentElement.hidePopover();switchProd(problemIndex)">Проверить · {{strip[problemIndex]?.name}}</button>
@@ -9164,7 +9168,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     // КП по экрану: у дилера — своя страница (/dealer/kp) и свой ключ в памяти браузера; клиент — его клиент, наценка — его
     const KP_KEY = scoped(dealer ? 'kp.dealer' : 'kp.draft');
     const KP_URL = dealer ? '/dealer/kp' : '/calc/kp';
-    const kpExtra = () => (dealer ? { client: dealOrder.value?.client_name || dealEnd.value || '', markup_pct: dealerMk.value, order_number: dealOrder.value?.number || '' } : objDraft());
+    const kpExtra = () => (dealer ? { client: dealOrder.value?.client_name || dealEnd.value || '', markup_pct: dealerMk.value, order_number: dealOrder.value?.number || '' } : { ...objDraft(), round_100: useHundreds.value });
     /** Позиция КП по ответу расчёта: название, количество, сумма и эскиз с описанием. */
     function kpItem(name, r) {
       const tt = r.totals || {};
@@ -9278,7 +9282,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
         const created = (await capi.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data;
         // Повтор сохранения после сбоя записи изделия — в тот же заказ.
         meta.order_id = created.id;
-        orders.value = [{ id: created.id, number: created.number, status: created.status || dealStatus.value, is_object: created.is_object ?? (objNew.value ? 1 : 0), discount_pct: created.discount_pct ?? 0, client_id: created.client_id ?? dealClient.value?.id ?? null, client_name: created.client?.name || dealClient.value?.name || '', client_phone: created.client?.phone || dealClient.value?.phone || '' }, ...orders.value];
+        orders.value = [{ id: created.id, number: created.number, status: created.status || dealStatus.value, is_object: created.is_object ?? (objNew.value ? 1 : 0), round_100: created.round_100, discount_pct: created.discount_pct ?? 0, client_id: created.client_id ?? dealClient.value?.id ?? null, client_name: created.client?.name || dealClient.value?.name || '', client_phone: created.client?.phone || dealClient.value?.phone || '' }, ...orders.value];
         return created.id;
       }
       if (target) {
@@ -9689,6 +9693,14 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       });
       const n = prods.value.length;
       return { n, nWord: nWord(n), qty, sum: Math.round(sum * 100) / 100, miss, wait };
+    });
+    // Старые заказы и дилерские цены сохраняют свой порядок расчёта.
+    const useHundreds = computed(() => !dealer && (dealOrder.value ? !!+dealOrder.value.round_100 : !orderId.value && (!meta.order_id || meta.order_id === 'new')));
+    const quote = computed(() => {
+      const all = multiTotal.value;
+      // В открытом заказе редактор видит только выбранные позиции. Итог с услугами считает CRM.
+      if (dealOrder.value || !useHundreds.value || !result.value || busy.value || stale.value || priceProblem.value || problemIndex.value >= 0 || all?.wait || all?.miss) return null;
+      return projectTotal(all ? all.sum : sumAll.value, objDraft().discount_pct);
     });
     /** Ответ на запрос изделия, которое уже не на экране, — в его карточку (если с тех пор его не меняли). */
     function cacheRes(p, r, body, mk) {
@@ -10198,7 +10210,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
           const o = (await capi.createOrder({ status: dealStatus.value, ...(objNew.value ? { is_object: 1 } : {}), ...(dealClient.value ? { client_id: dealClient.value.id, object_address: dealClient.value.address || '' } : {}) })).data;
           target = o.id;
           // заказ уже есть: сбой на изделии — повторное «Сохранить» допишет в него же, второй заказ не создаётся
-          orders.value = [{ id: o.id, number: o.number, status: o.status || dealStatus.value, is_object: o.is_object ?? (objNew.value ? 1 : 0), discount_pct: o.discount_pct ?? 0, client_id: o.client_id ?? dealClient.value?.id ?? null,
+          orders.value = [{ id: o.id, number: o.number, status: o.status || dealStatus.value, is_object: o.is_object ?? (objNew.value ? 1 : 0), round_100: o.round_100, discount_pct: o.discount_pct ?? 0, client_id: o.client_id ?? dealClient.value?.id ?? null,
             client_name: o.client?.name || o.client_name || dealClient.value?.name || '', client_phone: o.client?.phone || dealClient.value?.phone || '' }, ...orders.value];
           meta.order_id = o.id;
         } else {
@@ -10542,7 +10554,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       canUndo, canRedo, undo, redo, mirrorAll, openMode, openCells, cycleOpen, toggleOpen, myTemplates, saveOwn, applyOwn, removeOwn,
       select, applyTemplate, setSize, doSplit, doMerge, doorPair, setLeafWidth, changeCardQty, onMoveBars, onResizeSash, selShtulp, shtulpToMullion, shopBlank, shopBlankPrint, printShopBlank, blankPending,blankMissing,blankError,loadBlank,retryBlank,photoIndex,materialAliases,doorHwShown,
       mayOpenWorkOrder, workOrderReadOnly, workOrderId, openWorkOrder, save: () => save(false), saveAsNew: () => save(true),
-      ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, saveStep, adding, switchProd, addProd, dupProd, removeProd,
+      ITEM_NAMES, rowHold, prods, prodIdx, strip, stripOn, stripList, multiSave, multiTotal, quote, saveStep, adding, switchProd, addProd, dupProd, removeProd,
     };
   },
 };

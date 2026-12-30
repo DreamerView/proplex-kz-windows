@@ -302,6 +302,7 @@ final class OrderArchive
         if ((float)$o['discount'] > 0) $sum[] = ['Скидка ' . rtrim(rtrim(number_format((float)$o['discount_pct'], 2, ',', ''), '0'), ','), '− ' . self::money((float)$o['discount'], $cur)];
         if ((float)$o['extra_price'] != 0) $sum[] = ['Дополнительно' . (!empty($o['extra_note']) ? ' (' . $o['extra_note'] . ')' : ''), self::money((float)$o['extra_price'], $cur)];
         if ((float)($o['costs_bill'] ?? 0) != 0) $sum[] = ['Расходы в цене', self::money((float)$o['costs_bill'], $cur)];
+        if (!empty($o['rounding'])) $sum[] = ['Округление', self::money((float)$o['rounding'], $cur)];
         $sum[] = ['Итого', self::money((float)$o['total'], $cur)];
         $sum[] = ['Оплачено', self::money((float)$o['paid'], $cur)];
         $sum[] = ['Остаток к оплате', self::money((float)$o['debt'], $cur)];

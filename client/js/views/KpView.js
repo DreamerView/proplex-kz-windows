@@ -1,3 +1,4 @@
+import { projectTotal } from '../orderTotal.js';
 import StudioCard from '../components/StudioCard.js';
 import {canStage,loadStudio} from '../studioOffer.js';
 import {panesOf,offerCompany,website,leadLine,stripThanks,terms} from '../offerLayout.js';
@@ -116,11 +117,12 @@ export default {
         </template>
         <section class="kp__totals">
           <table><tbody>
-            <tr v-if="!simpleTotal"><td>Изделия ({{ o.items_qty }} шт.)</td><td>{{ money(o.items_sum) }}</td></tr>
+            <tr v-if="!simpleTotal || totalRows.rounding"><td>Изделия ({{ o.items_qty }} шт.)</td><td>{{ money(o.items_sum) }}</td></tr>
             <tr v-if="o.discount > 0"><td>Скидка {{ +o.discount_pct }}%</td><td>− {{ money(totalRows.disc) }}</td></tr>
             <tr v-if="+o.extra_price > 0"><td>{{ o.extra_note || 'Дополнительные услуги' }}</td><td>{{ money(o.extra_price) }}</td></tr>
             <!-- Доп. расходы «в цене клиенту» (доставка, резерв на риски…) — строками: строки складываются в «Итого» -->
             <tr v-for="(x, i) in totalRows.costs" :key="'c' + i"><td>{{ x.name }}</td><td>{{ money(x.sum) }}</td></tr>
+            <tr v-if="totalRows.rounding"><td>Округление</td><td>{{ totalRows.rounding > 0 ? '+' : '−' }} {{ money(Math.abs(totalRows.rounding)) }}</td></tr>
             <tr class="kp__grand"><th scope="row">Итого к оплате</th><td>{{ money(o.total) }}</td></tr>
             <tr v-if="installSum > 0" class="kp__sub"><td>в т.ч. монтаж</td><td>{{ money(installSum * (1 - o.discount_pct / 100)) }}</td></tr>
           </tbody></table>
@@ -322,21 +324,27 @@ export default {
       const rd = (v) => Math.round(+v || 0);
       const costs = (x?.costs || []).filter((r) => +r.billable && rd(r.sum) !== 0)
         .map((r) => ({ name: r.name, sum: rd(r.sum), calc: (r.pct != null && r.pct !== '') || !!+r.calc }));
-      if (!costs.length) return { costs, disc: x?.discount };
+      // Строки КП показаны в целых тенге. Не относим округление к скидке или монтажу.
+      const before = rd(+x?.total - (+x?.rounding || 0));
+      const rounding = rd(x?.total) - before;
+      if (!costs.length) {
+        const shown = rd(x?.items_sum) - rd(x?.discount) + rd(x?.extra_price);
+        return { costs, disc: x?.discount, rounding: x?.rounding ? rd(x.total) - shown : 0 };
+      }
       let disc = x.discount > 0 ? rd(x.discount) : 0;
-      const diff = rd(x.total) - (rd(x.items_sum) - disc + (+x.extra_price > 0 ? rd(x.extra_price) : 0) + costs.reduce((a, r) => a + r.sum, 0));
+      const diff = before - (rd(x.items_sum) - disc + (+x.extra_price > 0 ? rd(x.extra_price) : 0) + costs.reduce((a, r) => a + r.sum, 0));
       if (diff) {
         const i = costs.map((r) => r.calc).lastIndexOf(true);
         if (i >= 0) costs[i].sum += diff; else if (disc) disc -= diff; else costs[costs.length - 1].sum += diff;
       }
-      return { costs, disc };
+      return { costs, disc, rounding };
     });
 
     // Скрываем только повтор суммы. Скидки, расходы и разбивка остаются в КП.
     const simpleTotal = computed(() => {
       const x = o.value;
       return x.items.length === 1 && !+x.discount && !+x.extra_price && !totalRows.value.costs.length
-        && +x.items[0].total_price === +x.items_sum && +x.items_sum === +x.total;
+        && +x.items[0].total_price === +x.items_sum && Math.abs(+x.items_sum + (+x.rounding || 0) - +x.total) < 0.005;
     });
     const singleUnit = computed(() => simpleTotal.value && +o.value.items[0].quantity === 1);
 
@@ -359,9 +367,9 @@ export default {
       // Сохраняют в объект — КП объекта: его разделы и скидка (своя у выбранного заказа или скидка объектов из настроек)
       const obj = !!d.is_object;
       const pct = obj ? Math.max(0, Math.min(100, +d.discount_pct || 0)) : 0;
-      const discount = Math.round(total * pct) / 100;
+      const quote = projectTotal(total, pct, !!+d.round_100);
       return { ...head, draft: true, order: { id: 0, number: '', client: { name: d.client || 'Частное лицо' }, object_address: d.address || '', manager: d.manager || '',
-        items, items_qty: qty, items_sum: total, discount, discount_pct: pct, extra_price: 0, extra_note: '', total: Math.round((total - discount) * 100) / 100,
+        items, items_qty: qty, items_sum: total, ...quote, discount_pct: pct, extra_price: 0, extra_note: '',
         is_object: obj ? 1 : 0, pay_schedule: d.pay_schedule || '', obj_warranty: obj ? d.obj_warranty || '' : '', obj_risks: obj ? d.obj_risks || '' : '', costs: [] } };
     }
 

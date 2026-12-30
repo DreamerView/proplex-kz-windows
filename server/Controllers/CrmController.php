@@ -254,8 +254,10 @@ final class CrmController
         $oc = Database::table('order_costs');
         $in = implode(',', array_fill(0, count($clientIds), '?'));
         $stmt = Database::pdo()->prepare("SELECT y.client_id, SUM(y.total) total, SUM(y.total - y.paid) debt FROM (
-                SELECT x.client_id, x.paid, ROUND(x.base + ROUND(x.base * x.bill_pct / 100, 2), 2) total FROM (
-                    SELECT o.client_id, COALESCE(pay.paid, 0) paid, COALESCE(oc.bill_pct, 0) bill_pct,
+                SELECT z.client_id, z.paid,
+                    CASE WHEN z.round_100 = 1 AND z.amount >= 50 THEN ROUND(z.amount / 100.0, 0) * 100 ELSE z.amount END total
+                FROM (SELECT x.client_id, x.paid, x.round_100, ROUND(x.base + ROUND(x.base * x.bill_pct / 100, 2), 2) amount FROM (
+                    SELECT o.client_id, o.round_100, COALESCE(pay.paid, 0) paid, COALESCE(oc.bill_pct, 0) bill_pct,
                         COALESCE(i.items_sum, 0) - ROUND(COALESCE(i.items_sum, 0) * o.discount_pct / 100, 2) + o.extra_price + COALESCE(oc.bill_fix, 0) base
                     FROM $o o
                     LEFT JOIN (SELECT order_id, SUM(CASE WHEN billable = 1 AND pct IS NULL THEN qty * price ELSE 0 END) bill_fix,
@@ -264,7 +266,7 @@ final class CrmController
                     LEFT JOIN (SELECT order_id, SUM(total_price) items_sum FROM $c WHERE order_id IS NOT NULL GROUP BY order_id) i ON i.order_id = o.id
                     LEFT JOIN (SELECT order_id, SUM(amount) paid FROM $p GROUP BY order_id) pay ON pay.order_id = o.id
                     WHERE o.client_id IN ($in) AND o.status <> 'lost' AND NOT " . self::DEALER_DRAFT . "
-                ) x
+                ) x) z
             ) y GROUP BY y.client_id");
         $stmt->execute($clientIds);
         $out = [];
@@ -384,7 +386,11 @@ final class CrmController
         // Доп. расходы «в цене клиенту»: суммой и процентом от суммы заказа
         $base = $items - $discount + (float)$o['extra_price'] + (float)($o['bill_fix'] ?? 0);
         $billPct = round($base * (float)($o['bill_pct'] ?? 0) / 100, 2);
-        $total = round($base + $billPct, 2);
+        $amount = round($base + $billPct, 2);
+        // Один раз после скидки и всех доплат. Не обнуляем положительную сумму меньше 50 ₸.
+        // Та же формула в clientSums и client/js/orderTotal.js.
+        $total = !empty($o['round_100']) && $amount >= 50 ? round($amount, -2, PHP_ROUND_HALF_UP) : $amount;
+        $o['rounding'] = round($total - $amount, 2);
         // Наши расходы (не в цене): суммой и процентом; налог — с выручки
         $own = round((float)($o['own_fix'] ?? 0) + $total * (float)($o['own_pct'] ?? 0) / 100, 2);
         $taxPct = $o['tax_pct'] !== null && $o['tax_pct'] !== '' ? (float)$o['tax_pct'] : (float)(self::setting('tax_pct') ?? 0);
@@ -585,6 +591,7 @@ final class CrmController
             return ['data'=>\App\Project67::create((string)$in['project67'])];
         }
         $d = self::cleanOrder($in);
+        $d['round_100'] = 1;
         // Новый объект без своей скидки — скидка объектов из настроек (если задана)
         if (!empty($d['is_object']) && empty($d['discount_pct']) && ($objDisc = ObjectController::num('obj_discount_pct')) !== null && $objDisc > 0 && $objDisc <= 100) {
             $d['discount_pct'] = round($objDisc, 2);
@@ -756,6 +763,7 @@ final class CrmController
         $s->execute([$src]);
         $d = $s->fetch() ?: throw new HttpException('Заказ не найден', 404);
         $srcNumber = $d['number'];
+        $d['round_100'] = 1; // копия — новый заказ
         $pdo->beginTransaction();
         try {
             $d['number'] = \App\Orders::draftKey();
@@ -970,7 +978,7 @@ final class CrmController
         try { $kp = self::kp($r, ['id' => $id])['data']; } finally { self::$publicView = false; }
         $o = $kp['order'];
         $part = fn($b) => ['price_total' => $b['price_total'] ?? null];
-        $kp['order'] = array_intersect_key($o, array_flip(['id', 'number', 'object_address', 'manager', 'items_qty', 'items_sum', 'discount', 'discount_pct', 'extra_price', 'extra_note', 'total',
+        $kp['order'] = array_intersect_key($o, array_flip(['id', 'number', 'object_address', 'manager', 'items_qty', 'items_sum', 'discount', 'discount_pct', 'extra_price', 'extra_note', 'total', 'rounding',
                 'is_object', 'pay_schedule', 'obj_warranty', 'obj_risks']))
             // Расходы «в цене клиенту» — строками в итогах КП (только название и сумма; наши расходы клиенту не видны)
             + ['costs' => array_values(array_map(fn($c) => ['name' => (string)$c['name'], 'sum' => (float)$c['sum'], 'billable' => 1, 'calc' => $c['pct'] !== null ? 1 : 0],

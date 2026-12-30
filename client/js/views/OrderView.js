@@ -370,6 +370,7 @@ export default {
               <input v-if="+o.extra_price > 0" class="ov-in ov-in--line" v-val="o.extra_note" placeholder="что входит: доставка, демонтаж…" :disabled="!canTerms" @change="patch({ extra_note: $event.target.value })">
               <div v-if="kitSum > 0" class="ov-row"><span>Комплектация</span><span>+ {{ money(kitSum) }}</span></div>
               <div v-if="o.costs_bill - kitSum > 0.004" class="ov-row"><span>Доп. расходы в цене</span><span>+ {{ money(o.costs_bill - kitSum) }}</span></div>
+              <div v-if="o.rounding" class="ov-row" title="До ближайших 100 ₸ после скидки и доплат"><span>Округление</span><span>{{ o.rounding > 0 ? '+' : '−' }} {{ num(Math.abs(o.rounding), 2) }} ₸</span></div>
             </div>
             <div class="ov-bar" :title="'Оплачено ' + num(paidPct, 0) + '%'"><i :style="{ width: paidPct + '%' }"></i></div>
             <div class="ov-paid">

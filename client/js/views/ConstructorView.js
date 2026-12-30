@@ -179,9 +179,28 @@ export default {
         <button class="btn btn--ghost" @click="blankKind='';blankW=blankH=null;newDialog.showModal()">Сетка или стеклопакет</button>
         </div>
       </section>
-      <!-- Контекст заказа и сохранение -->
+      <!-- Верхняя панель быстрого расчёта -->
       <teleport to="#topbar-slot" v-if="topReady">
-        <div class="qc-business qc-business--left" role="group" aria-label="Клиент и заказ">
+        <div v-if="!emptyOrder" class="tpl-bar quick-nav">
+          <div v-if="hasAlu" class="quick-material" role="group" aria-label="Материал изделия">
+            <button v-for="m in materials" :aria-label="m.name" :key="m.id" type="button" :aria-pressed="!c.item && isAluSystem === m.alu"
+              :disabled="orderLocked" :title="'Переключить на ' + m.name + ' с сохранением размеров'" @click="switchMaterial(m.alu)">
+              <span class="q-icon" v-html="quickIcons[m.id]"></span>{{ m.alu ? 'AL' : m.name }}
+            </button>
+          </div>
+          <button v-if="vis.tpl" type="button" class="quick-templates" aria-label="Шаблоны" @click="showTemplates(isAluSystem)" title="Каталоги готовых схем ПВХ и алюминия">
+            <span class="q-icon" v-html="quickIcons.grid"></span><span>Шаблоны</span>
+          </button>
+          <template v-if="vis.tpl && myTemplates.length">
+            <i class="tpl-bar__sep" title="Мои шаблоны"></i>
+            <div v-for="t in myTemplates" :key="t.id" class="tpl-btn tpl-btn--own" :title="'Мой шаблон: ' + t.name">
+              <button type="button" class="tpl-btn__main" @click="applyOwn(t)"><tpl-icon :tpl="t.tpl" :catalog="catalog"/><span>{{ t.name }}</span></button>
+              <button type="button" class="tpl-btn__del" title="Удалить шаблон" @click="removeOwn(t)">×</button>
+            </div>
+          </template>
+        </div>
+        <div class="qc-business qc-business--left" role="group" aria-label="Изделие, клиент и заказ">
+          <label v-if="!emptyOrder" class="qc-product"><span class="q-icon" v-html="quickIcons.product"></span><input maxlength="160" class="qc-item-name" v-model.trim="meta.name" :placeholder="strip[prodIdx]?.name || 'Изделие'" aria-label="Название изделия" :title="meta.name || 'Название изделия'" :disabled="orderLocked"></label>
           <button v-if="!dealer && !orderLocked" type="button" class="qc-contact" :title="currentClient ? [currentClient.name, currentClient.phone].filter(Boolean).join(' · ') : 'Найти или добавить контрагента'" @click="openDeal('client')">
               <span class="q-icon" v-html="quickIcons.contact"></span>
               <span><b>{{ currentClient?.name || 'Клиент' }}</b></span><span class="qc-caret" aria-hidden="true"></span>
@@ -204,13 +223,14 @@ export default {
             </div>
             <span v-if="objMode && meta.order_id !== 'new'" class="deal-box__tag">Объект</span>
           <span v-if="objNew && meta.order_id==='new'" class="deal-box__tag">Объект</span>
-          <div class="qf-save" v-if="!emptyOrder">
-            <span role="status" :title="saveMsg || destination">{{ saving ? 'Сохранение…' : saveMsg && !saveOk ? 'Проверить сохранение' : orderLocked && !multiSave ? 'Только чтение' : saveMsg && saveOk ? 'Сохранено' : calcId && !draftRestored ? 'В работе' : 'Черновик' }}</span>
-            <button class="btn btn--sm" @click="save()" :disabled="!result || saving || (orderLocked && !multiSave)"
-                    :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? (dealer ? 'Заказ уже отправлен' : 'Заказ закрыт замком — снимите замок в заказе') : 'Сохранить изделие · '+destination+(!orderId && meta.order_id ? ' и открыть заказ' : '')">{{saving ? 'Сохраняю…' : multiSave ? 'Сохранить все ('+prods.length+') и открыть заказ' : saveOpensOrder ? 'Сохранить и открыть заказ' : 'Сохранить'}}</button>
-          </div>
-
-
+        </div>
+        <div v-if="!emptyOrder" class="qc-price">
+          <button v-if="!emptyOrder" class="qc-amount" :class="{'qc-incomplete': priceProblem || problemIndex>=0}" type="button" popovertarget="quickPrice" :disabled="!result" title="Цена изделия, монтаж, наценка и разбивка">
+            <b>{{busy || stale ? 'Пересчёт…' : result ? num(sumAll,2)+' ₸' : '—'}} ⌄</b>
+            <small v-if="priceProblem || problemIndex>=0" role="status">Расчёт неполный</small>
+            <small v-else-if="multiTotal">Всего · {{multiTotal.wait || multiTotal.miss ? 'Пересчёт…' : num(multiTotal.sum,2)+' ₸'}}</small>
+            <small v-else>Изделие · {{qtyNow}} шт.</small>
+          </button>
         </div>
         </teleport>
       <!-- Рецепт изделия: строка сверху — размер, форма, система, стеклопакет, фурнитура; редкое — в чипах с окошками -->
@@ -218,26 +238,7 @@ export default {
       <teleport to="#topbar-slot" :disabled="!barTop">
       <header v-if="!emptyOrder" class="ctor-bar quick-fields" aria-label="Параметры изделия" :style="rowHold.bar && !barTop ? { minHeight: rowHold.bar + 'px' } : null">
         <div class="ctor-bar__main">
-          <div v-if="!emptyOrder" class="tpl-bar quick-nav">
-          <div v-if="hasAlu" class="quick-material" role="group" aria-label="Материал изделия">
-            <button v-for="m in materials" :aria-label="m.name" :key="m.id" type="button" :aria-pressed="!c.item && isAluSystem === m.alu"
-              :disabled="orderLocked" :title="'Переключить на ' + m.name + ' с сохранением размеров'" @click="switchMaterial(m.alu)">
-              <span class="q-icon" v-html="quickIcons[m.id]"></span>{{ m.alu ? 'AL' : m.name }}
-            </button>
-          </div>
-          <button v-if="vis.tpl" type="button" class="quick-templates" aria-label="Шаблоны" @click="showTemplates(isAluSystem)" title="Каталоги готовых схем ПВХ и алюминия">
-            <span class="q-icon" v-html="quickIcons.grid"></span><span>Шаблоны</span>
-          </button>
-          <template v-if="vis.tpl && myTemplates.length">
-            <i class="tpl-bar__sep" title="Мои шаблоны"></i>
-            <div v-for="t in myTemplates" :key="t.id" class="tpl-btn tpl-btn--own" :title="'Мой шаблон: ' + t.name">
-              <button type="button" class="tpl-btn__main" @click="applyOwn(t)"><tpl-icon :tpl="t.tpl" :catalog="catalog"/><span>{{ t.name }}</span></button>
-              <button type="button" class="tpl-btn__del" title="Удалить шаблон" @click="removeOwn(t)">×</button>
-            </div>
-          </template>
-        </div>
-
-          <button type="button" v-if="isFacadeSystem || c.item || (!barTop && c.size_mode==='opening')" class="tool fg-open qc-size" @click="showPanel('size')" :title="(isFacadeSystem ? 'Построить фасад' : 'Изменить размеры') + ' · ' + c.width + '×' + c.height + ' мм'">{{ isFacadeSystem ? 'Фасад' : c.size_mode==='opening' && !c.item ? 'Проём' : 'Размеры' }} ✎</button>
+          <button type="button" v-if="isFacadeSystem || c.item || !barTop" class="tool fg-open qc-size" @click="showPanel('size')" :title="(isFacadeSystem ? 'Построить фасад' : 'Изменить размеры') + ' · ' + c.width + '×' + c.height + ' мм'">{{ isFacadeSystem ? 'Фасад' : c.size_mode==='opening' && !c.item ? 'Проём' : 'Размеры' }} ✎</button>
         <!-- Кнопки форм убраны: фигурные изделия — из каталога «Нестандартные»; здесь — только размеры выбранной фигуры -->
         <div v-if="!c.item && ['trapezoid', 'triangle', 'arch'].includes(c.shape?.type)" class="shape-row">
           <template v-if="c.shape?.type === 'trapezoid'">
@@ -284,7 +285,7 @@ export default {
             <select :value="doorHwShown" @change="c.door_hardware_id = +$event.target.value">
               <option v-for="h in hwFor('door')" :key="h.id" :value="h.id">{{ h.name }}</option>
             </select><i v-if="hwFlag(c.door_hardware_id)" :style="hwFlag(c.door_hardware_id).style" :title="'Фурнитура: ' + hwFlag(c.door_hardware_id).title"></i></label>
-          <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap">Заполнение</span>
+          <div v-if="c.item !== 'mosq'" class="qc-glazing" :title="c.item ? 'Стеклопакет или панель' : 'Стеклопакет изделия (отдельной ячейке можно задать свой)'"><span class="qc-cap">{{ c.item ? 'Заполнение' : 'Стеклопакет' }}</span>
             <fill-select :value="c.glass_id" :glass="c.item ? glassList : glassList.filter((x) => x.kind !== 'panel')" :inherit="false" :range="c.item ? null : glassRange(null)" @pick="(v) => v && (c.glass_id = v)"/></div>
 
           <template v-if="isDoorSystem && !c.item">
@@ -300,8 +301,7 @@ export default {
             <label class="check check--sm bar-check"><input type="checkbox" v-model="c.extras.closer"> Доводчик</label>
           </template>
         </div>
-        <button v-if="!c.item" type="button" class="qf-options" :aria-expanded="optionsOpen" aria-controls="qf-params" @click="optionsOpen=!optionsOpen; if(!optionsOpen) pop=''" title="Цвет, армирование, доборы, опции, монтаж и уплотнители">Параметры</button>
-        <div id="qf-params" class="ctor-bar__chips qc-ribbon" :class="{'qf-closed':!optionsOpen && !['color','glass','addons','extras','mount','sealInfo'].includes(pop)}">
+        <div class="ctor-bar__chips qc-ribbon">
           <!-- Параметры изделия (без подписи): вкладка — название и что выбрано; щелчок — окошко с настройками -->
           <div v-if="!c.item" class="ctor-bar__grp ctor-bar__grp--params" role="group" aria-label="Параметры изделия">
           <div class="bar-drop" :class="{ 'is-open': pop === 'color', 'is-flip': popFlip && pop === 'color' }" @click.stop>
@@ -574,17 +574,7 @@ export default {
 
       <!-- Центр: чертёж -->
       <section class="stage">
-        <div class="qf-caption" v-if="!emptyOrder && !fullView">
-          <button v-if="stripOn && !fullView" class="qf-items" ref="itemListTrigger" type="button" title="Список изделий, количество и добавление" aria-controls="qf-items-list" :aria-expanded="itemsOpen" @click="itemsOpen=!itemsOpen">Изделия · {{strip.length}}</button>
-          <label v-if="!emptyOrder" class="qc-product"><span class="q-icon" v-html="quickIcons.product"></span><input maxlength="160" class="qc-item-name" v-model.trim="meta.name" :placeholder="strip[prodIdx]?.name || 'Изделие'" aria-label="Название изделия" :title="meta.name || 'Название изделия'" :disabled="orderLocked"></label><button type="button" class="qf-dim" aria-label="Изменить размеры изделия" title="Изменить размеры изделия" @click="showPanel('size')">{{c.width}} × {{c.height}} мм</button><nav v-if="!c.item" class="qc-views qc-view-dock" @focusin="toolFocus" @focusout="focusHint=null" aria-label="Вид изделия">
-            <button type="button" title="Вернуться к чертежу изделия" :aria-pressed="!free3d&&!photo" @click="chooseView(false);if(free3d)exit3d()">Чертёж</button>
-            <button type="button" :aria-pressed="free3d" :aria-busy="turnWait" title="Осмотреть изделие в объёме" @click="chooseView(false);if(!free3d)enter3d()">3D</button>
-            <button type="button" :aria-pressed="photo" @click="chooseView(true)" title="Окно в интерьере">Живой</button>
-                    <button type="button" class="qc-expand" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
-        </nav><div v-if="!c.item" class="qc-sides-switch" role="group" aria-label="Сторона просмотра">
-            <button type="button" :aria-pressed="view === 'in'" @click="photo ? (view = 'in') : turn('in')" aria-label="Изнутри" title="Изнутри"><span class="q-icon" v-html="quickIcons.inside"></span><span>Изнутри</span></button>
-            <button type="button" :aria-pressed="view === 'out'" @click="photo ? (view = 'out') : turn('out')" aria-label="Снаружи" title="Снаружи"><span class="q-icon" v-html="quickIcons.outside"></span><span>Снаружи</span></button>
-          </div></div>
+          <button v-if="stripOn && !emptyOrder && !fullView" class="qf-items" ref="itemListTrigger" type="button" title="Список изделий, количество и добавление" aria-controls="qf-items-list" :aria-expanded="itemsOpen" @click="itemsOpen=!itemsOpen">Изделия · {{strip.length}}</button>
         <dialog ref="hardwareOptions" class="hw-options" aria-label="Настройки фурнитуры" @click.self="$refs.hardwareOptions.close()" @keydown.stop>
           <section>
             <header><b>Настройки фурнитуры</b><button type="button" class="btn btn--ghost" @click="$refs.hardwareOptions.close()">Готово</button></header>
@@ -1626,34 +1616,21 @@ export default {
       </section>
 
       <!-- Вид, команды, свойства выбранного элемента и сохранение -->
-      <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips, 'qc-compact-tools': toolPrefs.compact }">
-        <header v-if="!c.item" class="qf-selection" aria-live="polite">
-          <template v-if="selMullion"><div class="cell-head"><b>{{isFacadeSystem ? (selMullion.m.dir==='v'?'Стойка':'Ригель') : (selMullion.m.dir==='v'?'Импост вертикальный':'Импост горизонтальный')}}</b><span class="muted small">L = {{ selMullion.m.len }} мм</span></div></template>
-          <template v-else-if="selCell && selNode"><template v-if="multiSel">
-            <div class="cell-head">
-              <b>Выбрано ячеек: {{ multiSel.n }}</b>
-              <button type="button" class="many-tgl" :class="{ 'is-on': manyMode }" @click="manyMode = !manyMode"
-                      title="Щелчок по ячейке добавляет или убирает её (то же — Ctrl/Shift+щелчок)">⊞ несколько</button>
-            </div>
-            <div class="multi-chips">
-              <button v-for="x in multiSel.list" :key="x.path" type="button" class="multi-chip" :title="'Убрать ' + x.label + ' из выбранных'" @click="select(x.path, { add: true })">{{ x.label }}<i aria-hidden="true">✕</i></button>
-              <button type="button" class="link-btn link-btn--muted" title="Оставить одну ячейку" @click="multi = []; manyMode = false">сбросить</button>
-            </div>
-            <p class="muted small sel-note">Всё ниже меняется во всех выбранных ячейках.</p>
-          </template>
-          <template v-else>
-            <div class="cell-head">
-              <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : selCell.void ? 'Свободный проём' : 'Глухая часть' }}</b>
-              <span class="cell-head__r">
-                <span class="muted small" title="Световой проём ячейки, мм">Проём · {{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }} мм</span>
-                <button type="button" class="many-tgl" :class="{ 'is-on': manyMode }" @click="manyMode = !manyMode"
-                        title="Выбрать несколько ячеек: щелчок по ячейке добавляет или убирает её (то же — Ctrl/Shift+щелчок). Изменения — во всех выбранных">⊞ несколько</button>
-              </span>
-            </div>
-            <p v-if="cellDims" class="muted small cell-dims">{{ cellDims }}</p>
-          </template></template>
-          <div v-else class="cell-head"><b>{{ selected==='*' ? 'Всё изделие' : 'Выбранная часть' }}</b><span v-if="selected==='*'">{{c.width}} × {{c.height}} мм</span></div>
-        </header>
+      <aside class="panel panel--compact ctor-side" :class="{ 'panel--notips': !vis.tips, 'qc-compact-tools': toolPrefs.iconsOnly }">
+        <nav v-if="!c.item" class="qc-views qc-view-dock" @focusin="toolFocus" @focusout="focusHint=null" aria-label="Вид изделия">
+            <button type="button" title="Вернуться к чертежу изделия" :aria-pressed="!free3d&&!photo" @click="chooseView(false);if(free3d)exit3d()">Чертёж</button>
+            <button type="button" :aria-pressed="free3d" :aria-busy="turnWait" title="Осмотреть изделие в объёме" @click="chooseView(false);if(!free3d)enter3d()">3D</button>
+            <button type="button" :aria-pressed="photo" @click="chooseView(true)" title="Окно в интерьере">Живой</button>
+                    <button type="button" class="qc-expand" :title="fullView ? 'Свернуть (Esc)' : 'Изделие на весь экран'" @click.stop="fullView = !fullView" :aria-label="fullView ? 'Свернуть' : 'На весь экран'"><span class="q-icon" v-html="fullView ? quickIcons.close : quickIcons.full"></span></button>
+        </nav>
+        <div class="qc-sides" @focusin="toolFocus" @focusout="focusHint=null">
+          <div v-if="!c.item" class="qc-sides-switch" role="group" aria-label="Сторона просмотра">
+            <button type="button" :aria-pressed="view === 'in'" @click="photo ? (view = 'in') : turn('in')" aria-label="Изнутри" title="Изнутри"><span class="q-icon" v-html="quickIcons.inside"></span><span>Изнутри</span></button>
+            <button type="button" :aria-pressed="view === 'out'" @click="photo ? (view = 'out') : turn('out')" aria-label="Снаружи" title="Снаружи"><span class="q-icon" v-html="quickIcons.outside"></span><span>Снаружи</span></button>
+          </div>
+            <button type="button" :disabled="!canUndo||orderLocked" @click="undo" title="Отменить · Ctrl+Z" aria-label="Отменить"><i v-html="quickIcons.undo"></i></button>
+            <button type="button" :disabled="!canRedo||orderLocked" @click="redo" title="Повторить · Ctrl+Y" aria-label="Повторить"><i style="transform:scaleX(-1)" v-html="quickIcons.undo"></i></button>
+        </div>
         <section v-if="photo && stripOn && !c.item && result && !orderLocked && filmRows.length" class="wp-finish" aria-label="Отделка окна">
             <div class="wp-finish__title"><strong>Отделка окна</strong><button type="button" title="Все настройки цвета" aria-label="Настройки цвета" @click.stop="pop=pop==='color'?'':'color'"><i v-html="quickIcons.settings"></i></button></div>
             <div class="wp-finish__side" role="group" aria-label="Сторона ламинации">
@@ -1671,20 +1648,50 @@ export default {
             </template>
           </section>
         <section v-if="!c.item" class="qc-tools" @focusin="toolFocus" @focusout="focusHint=null">
-          <h3 class="qf-group">Действия с выбором</h3>
           <div role="group" aria-label="Действия с выбранной частью" class="qc-primary-grid">
             <button v-for="q in quickSet.main" :key="q.name" type="button"
               :title="q.tip" :aria-label="q.name" :aria-disabled="!!q.reason" :aria-pressed="q.on" @click.stop="useTool(q)">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{q.name}}</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{q.label}}</span>
             </button>
           </div>
           <div v-if="quickSet.pinned.length && drawer!=='more'" class="qc-pinned" role="group" aria-label="Закреплённые инструменты">
             <button v-for="q in quickSet.pinned" :key="q.name" type="button" :title="q.tip" :aria-label="q.name" :aria-disabled="!!q.reason" :aria-pressed="q.on" @click.stop="useTool(q)">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{q.name}}</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{q.label}}</span>
             </button>
           </div>
           <div v-if="sideNote" class="qc-side-note" role="status">{{sideNote}}</div>
         </section>
+          <div class="qc-piece-actions qc-object-row" v-if="!c.item || stripOn" @focusin="toolFocus" @focusout="focusHint=null">
+          <button type="button" class="qc-fill-every" aria-label="Все заполнения" v-if="!orderLocked && !c.item" :aria-pressed="!!batch" @click="allFills" title="Выбрать заполнения всех ячеек изделия"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M8 2v12M2 8h12M4 6l2-2M10 6l2-2M4 12l2-2M10 12l2-2"/></svg>Все СП</button>
+                <button type="button" v-if="stripOn" :disabled="orderLocked||saving||adding" class="qc-copy" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(prodIdx)"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M5 13H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1"/></svg>Копия</button>
+            <button v-if="!c.item" type="button" :disabled="orderLocked||saving||adding" aria-label="Зеркало" title="Отразить изделие по горизонтали" @click="mirrorAll()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2V6M12 10V14M12 18V22M8 4L2 19H8ZM16 4L22 19H16Z"/></svg>Зеркало</button>
+          </div>
+          <teleport :to="fullView?'#qc-canvas':'body'" :disabled="!fullView">
+            <div v-if="!c.item" class="fg-tools no-print" role="group" aria-label="Инструменты чертежа" @focusin="toolFocus" @focusout="focusHint=null" @click.stop @pointerdown.stop>
+            <button  type="button" :disabled="drawOff || cutting || !c.root.split" :aria-pressed="areaStart!==false"
+              title="Область · нажмите на две противоположные угловые ячейки" aria-label="Выделить область стеклопакетов" @click="togglePaneArea">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><path d="M6 11V6h5m2 12h5v-5"/></svg>
+            </button>
+            <button  type="button" :disabled="drawOff || cutting || !c.root.split || areaStart!==false" :title="'Выровнять ширину СП · '+(multi.length>1?'выбрано '+multi.length:'всё изделие')+' · вертикальные импосты'" @click="applyGlassTool('v')" aria-label="Выровнять ширину стеклопакетов"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg></button>
+            <button  type="button" :disabled="drawOff || cutting || !c.root.split || areaStart!==false" :title="'Выровнять высоту СП · '+(multi.length>1?'выбрано '+multi.length:'всё изделие')+' · горизонтальные импосты'" @click="applyGlassTool('h')" aria-label="Выровнять высоту стеклопакетов"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(90 12 12)" d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg></button>
+            <button type="button" :disabled="drawOff" :aria-pressed="cutting" @click="scissors" :title="cutting?'Отменить деление':'Ножницы · разделить контур через соединитель'" :aria-label="cutting?'Отменить деление':'Ножницы · разделить контур'"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.2 8.2 21 21M8.2 15.8 21 3"/></svg></button>
+            <button type="button" :disabled="drawOff || cutting" title="Быстрые инструменты · 5 действий" aria-label="Быстрые инструменты" @click="fastOpt.note='';fastBox.showModal()"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></svg></button>
+            <button v-if="!cutting && (areaStart!==false || multi.length>1)" class="qc-reset-area" type="button" @click="resetPaneArea" aria-label="Сбросить область">
+              {{areaStart===null?'Первый угол':areaStart!==false?'Второй угол':'СП · '+multi.length}} ×
+            </button>
+            <template v-if="isFacadeSystem && fullView && !cutting && !drawOff">
+            <button type="button" @click="showPanel('size')" title="Размеры и сетка фасада" aria-label="Размеры и сетка фасада"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18"/></svg></button>
+            <button type="button" v-if="c.root.split && !c.root.join" class="fg-axis" title="Изменить положение стойки или ригеля" @click="editAxis" aria-label="Оси · переместить или объединить"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h7m-3-3 3 3-3 3m16-3h-7m3-3-3 3 3 3M4 4h16M4 20h16"/></svg></button>
+            <template v-if="targets.length && !error && !stale && !busy">
+              <button type="button" v-if="!hasVoid" @click="quickGrid('v')" title="Разделить выбранные поля пополам по ширине" aria-label="Добавить вертикальную стойку"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM12 4v16"/></svg></button>
+              <button type="button" v-if="!hasVoid" @click="quickGrid('h')" title="Разделить выбранные поля пополам по высоте" aria-label="Добавить горизонтальный ригель"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM3 12h18"/></svg></button>
+              <button type="button" @click="quickGrid('void')" title="Пустое поле под отдельное окно или дверь" aria-label="Переключить проём и стекло"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V3h14v18"/><path v-if="hasVoid" d="M8 14l7-7m-4 10 5-5"/><path v-else d="M9 12h6m-3-3v6"/></svg></button>
+            </template>
+            <small v-else-if="error||stale||busy" role="status">{{error?'Проверьте расчёт':'Расчёт…'}}</small>
+            </template>
+            <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal" :style="cutting?{pointerEvents:'none'}:null">{{toolBusy?'Проверяю…':toolNote||(cutting?'Сверху — рез ↕ · сбоку — рез ↔':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
+          </div>
+          </teleport>
           <div class="qc-drawers" @keydown.esc.stop="closeDrawer">
           <div class="qc-fold-buttons">
             <button v-if="!c.item" type="button" aria-controls="qc-additional" :aria-expanded="drawer==='more'" @click="foldTools('more')">Ещё</button>
@@ -1706,7 +1713,7 @@ export default {
               <button v-for="q in quickSet.extra" :key="q.name" type="button" :title="pinMode?q.name:q.tip" :aria-label="(pinMode?'Закрепление · ':'')+q.name"
                  :disabled="pinMode&&toolPrefs.pins.length>=3&&!toolPrefs.pins.includes(q.name)"
                  :aria-disabled="pinMode?(toolPrefs.pins.length>=3&&!toolPrefs.pins.includes(q.name)):!!q.reason" :aria-pressed="pinMode?toolPrefs.pins.includes(q.name):q.on" @click.stop="pinMode?pinTool(q.name):useTool(q)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{toolPrefs.pins.includes(q.name)?'★ ':''}}{{q.name}}</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="q.d"/></svg><span>{{toolPrefs.pins.includes(q.name)?'★ ':''}}{{q.label}}</span>
               </button>
             </div>
           </section>
@@ -1721,6 +1728,7 @@ export default {
           </template>
           <span v-if="refreshMsg" class="refresh-msg">{{ refreshMsg }}</span>
         <div id="qc-settings" v-show="drawer==='view' || pop==='vis'" class="stage__bar qc-view-settings show-tools" @focusin="toolFocus" @focusout="focusHint=null">
+            <button v-if="!c.item" class="tool qc-density" type="button" :aria-pressed="toolPrefs.iconsOnly" aria-label="Компактные инструменты" :title="toolPrefs.iconsOnly?'Вернуть подписи инструментов':'Инструменты в одну строку'" @click="toolPrefs.iconsOnly=!toolPrefs.iconsOnly">Без подписей</button>
           <template v-if="!c.item">
           <button type="button" class="tool stage__locks" aria-label="Прижимы" :aria-pressed="showLocks" :class="{ 'is-active': showLocks }" @click="showLocks = !showLocks" :title="(showLocks ? 'Скрыть' : 'Показать') + ' прижимы — синие точки запорных цапф фурнитуры'"><span class="lock-dot"></span>{{ lockCount || '' }}</button>
           <!-- Для цеха: водоотводные / компенсационные отверстия и подкладки — на чертеже, в «3D», «Живом» и в задании цеху.
@@ -1771,6 +1779,33 @@ export default {
           </span>
         </div>
         </div>
+        <header v-if="!c.item" class="qf-selection" aria-live="polite">
+          <template v-if="selMullion"><div class="cell-head"><b>{{isFacadeSystem ? (selMullion.m.dir==='v'?'Стойка':'Ригель') : (selMullion.m.dir==='v'?'Импост вертикальный':'Импост горизонтальный')}}</b><span class="muted small">L = {{ selMullion.m.len }} мм</span></div></template>
+          <template v-else-if="selCell && selNode"><template v-if="multiSel">
+            <div class="cell-head">
+              <b>Выбрано ячеек: {{ multiSel.n }}</b>
+              <button type="button" class="many-tgl" :class="{ 'is-on': manyMode }" @click="manyMode = !manyMode"
+                      title="Щелчок по ячейке добавляет или убирает её (то же — Ctrl/Shift+щелчок)">⊞ несколько</button>
+            </div>
+            <div class="multi-chips">
+              <button v-for="x in multiSel.list" :key="x.path" type="button" class="multi-chip" :title="'Убрать ' + x.label + ' из выбранных'" @click="select(x.path, { add: true })">{{ x.label }}<i aria-hidden="true">✕</i></button>
+              <button type="button" class="link-btn link-btn--muted" title="Оставить одну ячейку" @click="multi = []; manyMode = false">сбросить</button>
+            </div>
+            <p class="muted small sel-note">Всё ниже меняется во всех выбранных ячейках.</p>
+          </template>
+          <template v-else>
+            <div class="cell-head">
+              <b>{{ selCell.sash ? (isDoor(selCell.type) ? 'Дверь Д' : 'Створка С') + selCell.sash.n : selCell.void ? 'Свободный проём' : 'Глухая часть' }}</b>
+              <span class="cell-head__r">
+                <span class="muted small" title="Световой проём ячейки, мм">{{ Math.round(selCell.light.w) }}×{{ Math.round(selCell.light.h) }} мм</span>
+                <button type="button" class="many-tgl" :class="{ 'is-on': manyMode }" @click="manyMode = !manyMode"
+                        title="Выбрать несколько ячеек: щелчок по ячейке добавляет или убирает её (то же — Ctrl/Shift+щелчок). Изменения — во всех выбранных">⊞ несколько</button>
+              </span>
+            </div>
+            <p v-if="cellDims" class="muted small cell-dims">{{ cellDims }}</p>
+          </template></template>
+          <div v-else class="cell-head"><b>{{ selected==='*' ? 'Всё изделие' : 'Выбранная часть' }}</b><span v-if="selected==='*'">{{c.width}} × {{c.height}} мм</span></div>
+        </header>
         <!-- Заказ под замком: изделие можно смотреть и прикидывать, но не сохранять -->
           <div v-if="orderLocked" class="ctor-lock" role="status" :title="lockTitle">
             <ico n="lock" class="ctor-lock__ico"/>
@@ -2117,9 +2152,8 @@ export default {
           <div v-if="sashBase==='awning'" class="awning-info">Низ наружу · ручка внизу изнутри · 2 боковые ножницы.
             <a href="https://ftt.roto-frank.com/int-en/products/details/roto-fs-kempton/" target="_blank" rel="noopener">Roto FS Kempton ↗</a>
           </div>
-          <h3 class="qf-group">Открывание</h3>
           <div class="sash-pick" :class="{ 'sash-pick--many': openKinds.length > 5 }" title="Тип открывания">
-            <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" @click="setSashAll(o.base)">
+            <button v-for="o in openKinds" :key="o.base" type="button" class="sash-pick__btn" :class="{ 'is-active': sashBase === o.base }" :title="o.title" :aria-label="o.label" @click="setSashAll(o.base)">
               <svg viewBox="0 0 30 36" class="sash-ico"><rect x="2" y="2" width="26" height="32" rx="1.5"/><path :d="o.icon(sashSide)"/></svg>
               <span>{{ o.label }}</span>
             </button>
@@ -2194,48 +2228,6 @@ export default {
           </details>
         </template>
         <p v-else class="muted small">Выберите ячейку, импост или раму на чертеже.</p>
-
-
-          <h3 class="qf-group" v-if="!c.item">Чертёж</h3>
-        <teleport :to="fullView?'#qc-canvas':'body'" :disabled="!fullView">
-            <div v-if="!c.item" class="fg-tools no-print" role="group" aria-label="Инструменты чертежа" @focusin="toolFocus" @focusout="focusHint=null" @click.stop @pointerdown.stop>
-            <button  type="button" :disabled="drawOff || cutting || !c.root.split" :aria-pressed="areaStart!==false"
-              title="Область · нажмите на две противоположные угловые ячейки" aria-label="Выделить область стеклопакетов" @click="togglePaneArea">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><path d="M6 11V6h5m2 12h5v-5"/></svg>
-            <span class="qf-action">Область</span></button>
-            <button  type="button" :disabled="drawOff || cutting || !c.root.split || areaStart!==false" :title="'Выровнять ширину СП · '+(multi.length>1?'выбрано '+multi.length:'всё изделие')+' · вертикальные импосты'" @click="applyGlassTool('v')" aria-label="Выровнять ширину стеклопакетов"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg><span class="qf-action">По ширине</span></button>
-            <button  type="button" :disabled="drawOff || cutting || !c.root.split || areaStart!==false" :title="'Выровнять высоту СП · '+(multi.length>1?'выбрано '+multi.length:'всё изделие')+' · горизонтальные импосты'" @click="applyGlassTool('h')" aria-label="Выровнять высоту стеклопакетов"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(90 12 12)" d="M3 4v16M21 4v16M6 12h12M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg><span class="qf-action">По высоте</span></button>
-            <button type="button" :disabled="drawOff" :aria-pressed="cutting" @click="scissors" :title="cutting?'Отменить деление':'Ножницы · разделить контур через соединитель'" :aria-label="cutting?'Отменить деление':'Ножницы · разделить контур'"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.2 8.2 21 21M8.2 15.8 21 3"/></svg><span class="qf-action">Разделить</span></button>
-            <button type="button" :disabled="drawOff || cutting" title="Быстрые инструменты · 5 действий" aria-label="Быстрые инструменты" @click="fastOpt.note='';fastBox.showModal()"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-13h-8z"/></svg><span class="qf-action">Быстрые действия</span></button>
-            <button v-if="!cutting && (areaStart!==false || multi.length>1)" class="qc-reset-area" type="button" @click="resetPaneArea" aria-label="Сбросить область">
-              {{areaStart===null?'Первый угол':areaStart!==false?'Второй угол':'СП · '+multi.length}} ×
-            </button>
-            <template v-if="isFacadeSystem && fullView && !cutting && !drawOff">
-            <button type="button" @click="showPanel('size')" title="Размеры и сетка фасада" aria-label="Размеры и сетка фасада"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18"/></svg></button>
-            <button type="button" v-if="c.root.split && !c.root.join" class="fg-axis" title="Изменить положение стойки или ригеля" @click="editAxis" aria-label="Оси · переместить или объединить"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h7m-3-3 3 3-3 3m16-3h-7m3-3-3 3 3 3M4 4h16M4 20h16"/></svg></button>
-            <template v-if="targets.length && !error && !stale && !busy">
-              <button type="button" v-if="!hasVoid" @click="quickGrid('v')" title="Разделить выбранные поля пополам по ширине" aria-label="Добавить вертикальную стойку"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM12 4v16"/></svg></button>
-              <button type="button" v-if="!hasVoid" @click="quickGrid('h')" title="Разделить выбранные поля пополам по высоте" aria-label="Добавить горизонтальный ригель"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3zM3 12h18"/></svg></button>
-              <button type="button" @click="quickGrid('void')" title="Пустое поле под отдельное окно или дверь" aria-label="Переключить проём и стекло"><svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V3h14v18"/><path v-if="hasVoid" d="M8 14l7-7m-4 10 5-5"/><path v-else d="M9 12h6m-3-3v6"/></svg></button>
-            </template>
-            <small v-else-if="error||stale||busy" role="status">{{error?'Проверьте расчёт':'Расчёт…'}}</small>
-            </template>
-            <small role="status" v-if="cutting||toolBusy||toolNote" style="max-width:340px;white-space:normal" :style="cutting?{pointerEvents:'none'}:null">{{toolBusy?'Проверяю…':toolNote||(cutting?'Сверху — рез ↕ · сбоку — рез ↔':'')}} <button v-if="!toolBusy&&!cutting" type="button" aria-label="Скрыть" @click="toolNote=''">×</button></small>
-          </div>
-          </teleport>
-        <h3 class="qf-group">Всё изделие</h3>
-        <div class="qc-piece-actions qc-object-row" v-if="!c.item || stripOn" @focusin="toolFocus" @focusout="focusHint=null">
-          <button type="button" class="qc-fill-every" aria-label="Все заполнения" v-if="!orderLocked && !c.item" :aria-pressed="!!batch" @click="allFills" title="Выбрать заполнения всех ячеек изделия"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M8 2v12M2 8h12M4 6l2-2M10 6l2-2M4 12l2-2M10 12l2-2"/></svg>Все заполнения</button>
-                <button type="button" v-if="stripOn" :disabled="orderLocked||saving||adding" class="qc-copy" title="Копия изделия — ещё одна карточка с теми же настройками" aria-label="Копия изделия" @click.stop="dupProd(prodIdx)"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="7" y="7" width="11" height="11" rx="2"/><path d="M5 13H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1"/></svg>Копировать</button>
-            <button v-if="!c.item" type="button" :disabled="orderLocked||saving||adding" aria-label="Зеркало" title="Отразить изделие по горизонтали" @click="mirrorAll()"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2V6M12 10V14M12 18V22M8 4L2 19H8ZM16 4L22 19H16Z"/></svg>Отразить</button>
-          </div>
-        <div class="qc-sides" @focusin="toolFocus" @focusout="focusHint=null">
-          <button v-if="!c.item" class="qc-density" type="button" :aria-pressed="toolPrefs.compact" aria-label="Компактные инструменты" :title="toolPrefs.compact?'Увеличить отступы':'Уменьшить отступы'" @click="toolPrefs.compact=!toolPrefs.compact">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5H21M3 19H21M3 9H8V15H3ZM10 9H14V15H10ZM16 9H21V15H16Z"/></svg>
-            <span class="qf-action">Плотность</span></button>
-            <button type="button" :disabled="!canUndo||orderLocked" @click="undo" title="Отменить · Ctrl+Z" aria-label="Отменить"><i v-html="quickIcons.undo"></i><span class="qf-action">Отменить</span></button>
-            <button type="button" :disabled="!canRedo||orderLocked" @click="redo" title="Повторить · Ctrl+Y" aria-label="Повторить"><i style="transform:scaleX(-1)" v-html="quickIcons.undo"></i><span class="qf-action">Повторить</span></button>
-        </div>
         <div class="qc-reports" role="group" aria-label="Быстрые отчёты" v-if="reportButtons.length">
             <button v-for="r in reportButtons" :key="r.key" type="button" :title="r.title" :aria-keyshortcuts="'Alt+'+r.digit"
               :disabled="busy||stale||!!error" @click.stop="openReportLink(r)">{{r.label}}</button>
@@ -2302,30 +2294,26 @@ export default {
             <button v-if="calcId && !multiSave" class="link-btn" @click="saveAsNew" :disabled="saving" title="Сохранить как новый расчёт, этот не меняется">Сохранить копией</button>
           </div>
           <p v-if="saveMsg" class="alert" :class="saveOk ? 'alert--ok' : 'alert--error'">{{ saveMsg }}</p>
-          </footer>
-      </aside>
-      <footer class="qf-checkout no-print" v-if="!emptyOrder && !fullView"><div v-if="!emptyOrder" class="qc-price">
-          <button v-if="!emptyOrder" class="qc-amount" :class="{'qc-incomplete': priceProblem || problemIndex>=0}" type="button" popovertarget="quickPrice" :disabled="!result" title="Цена изделия, монтаж, наценка и разбивка">
-          <b>{{multiTotal ? 'Изделие №'+(prodIdx+1) : 'Итог за изделие'}} · {{qtyNow}} шт. · {{busy || stale ? 'Пересчёт…' : result ? num(sumAll,2)+' ₸' : '—'}}</b>
-          <span v-if="multiTotal">Весь расчёт · {{multiTotal.n}} поз. · {{multiTotal.wait || multiTotal.miss ? 'Пересчёт…' : num(multiTotal.sum,2)+' ₸'}}</span>
-          <span v-if="priceProblem || problemIndex>=0" role="status">Расчёт неполный</span>
-        </button>
-        </div><div class="qc-doc-row" @focusin="toolFocus" @focusout="focusHint=null">
-            <button v-if="!dealer" type="button" class="btn btn--sm btn--ghost" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">В шаблоны</button>
+          <div class="qc-doc-row" @focusin="toolFocus" @focusout="focusHint=null">
+            <button v-if="!dealer" type="button" class="tool tool--ico" aria-label="В шаблоны" @click="saveOwn" :disabled="!result" title="Сохранить конструкцию как свой шаблон — появится в шаблонах в шапке">☆</button>
             <button type="button" class="btn btn--sm btn--ghost" @click="openKp" :disabled="!result" :title="kpTitle" aria-label="КП · предварительный просмотр">КП</button>
               <button type="button" v-if="result && specTabs.length" class="btn btn--sm btn--ghost qc-list-spec" aria-label="Спецификация" :class="{'is-active':!!tab,'is-warn':!!result.no_price?.length}"
                 title="Спецификация, фурнитура, раскрой, стеклопакеты, нагрузки и тепло" @click="pop='';tab=specTabs.find(t=>t.k==='bom')?.k || specTabs[0].k">
                 <span class="stage-spec__ico" v-html="SPEC_ICONS.bom"></span> Состав
               </button>
-            <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" aria-label="Чертёж на печать" title="Чертёж на печать — отдельно от КП, без цен: виды с размерами, сечения профилей, система, цвет, заполнение, фурнитура. Несколько изделий расчёта — все на одном чертеже, компактно"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7V2H15V7M5 14H2V7H18V14H15M5 11H15V18H5Z"/></svg>Печать</button>
+            <button v-if="isAluSystem && !dealer" type="button" class="btn btn--sm btn--ghost" @click="openDrawing" :disabled="!result" aria-label="Чертёж на печать" title="Чертёж на печать — отдельно от КП, без цен: виды с размерами, сечения профилей, система, цвет, заполнение, фурнитура. Несколько изделий расчёта — все на одном чертеже, компактно"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 7V2H15V7M5 14H2V7H18V14H15M5 11H15V18H5Z"/></svg></button>
               <button type="button" v-if="result && specTabs.some(s=>s.k==='engineering')" class="btn btn--sm btn--ghost qc-review" aria-label="Проверка изделия" title="Лист проверки изделия · нагрузки, фурнитура, соединения" @click="openReview">
                 <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 4H4v14h12V4h-3M7 2h6v4H7zM6.5 11l2.5 2.5 5-5"/></svg>
-              Проверка</button>
-              <button v-if="result && specTabs.some(s=>s.k==='cuts')" type="button" class="btn btn--sm btn--ghost" @click="pop='';tab='cuts'" title="Раскрой профиля и деталей">Раскрой</button>
+              </button>
+              <button v-if="result && specTabs.some(s=>s.k==='cuts')" type="button" class="btn btn--sm btn--ghost" @click="pop='';tab='cuts'">Раскрой</button>
           </div>
             <div class="qc-commit-actions" @focusin="toolFocus" @focusout="focusHint=null">
-            <button v-if="mayOpenWorkOrder && (workOrderReadOnly || !saveOpensOrder)" type="button" class="btn btn--sm btn--ghost qc-open-order" @click="openWorkOrder" :disabled="saving || (!workOrderReadOnly && (!result || busy || stale)) || (workOrderReadOnly && !workOrderId)" :title="workOrderReadOnly ? 'Открыть заказ без изменений' : multiSave ? 'Сохранить все изделия и открыть заказ' : 'Сохранить изделие в выбранном или новом заказе и открыть его'">{{ workOrderReadOnly ? 'Открыть заказ' : 'Сохранить и открыть заказ' }}</button>
-            </div></footer>
+            <button v-if="mayOpenWorkOrder" type="button" class="btn btn--sm btn--ghost qc-open-order" @click="openWorkOrder" :disabled="saving || (!workOrderReadOnly && (!result || busy || stale)) || (workOrderReadOnly && !workOrderId)" :title="workOrderReadOnly ? 'Открыть заказ без изменений' : multiSave ? 'Сохранить все изделия и открыть заказ' : 'Сохранить и открыть заказ'"><ico n="arrow"/> В заказ</button>
+            <button class="btn btn--sm" @click="save()" :disabled="!result || saving || (orderLocked && !multiSave)"
+                    :title="multiSave ? 'Сохранить все изделия расчёта (' + prods.length + ') в ' + (meta.order_id && meta.order_id !== 'new' ? 'выбранный заказ' : 'новый заказ') : orderLocked ? (dealer ? 'Заказ уже отправлен' : 'Заказ закрыт замком — снимите замок в заказе') : 'Сохранить изделие · '+destination+(!orderId && meta.order_id ? ' и открыть заказ' : '')">{{saving ? 'Сохраняю…' : multiSave ? 'Сохранить все' : 'Сохранить'}}</button>
+            </div>
+        </footer>
+      </aside>
 
       <!-- Уплотнитель: протянутый в профиль или отдельная резина — под прижим (притвор) и под стеклопакет -->
       <teleport to="body">
@@ -4159,7 +4147,7 @@ export default {
       const rows=profileGroups.value.flatMap(g=>g.list.flatMap(s=>profileAxes(s).map(axis=>{
         const dim=' · '+s.depth_mm+' мм'+(axis?' · паз '+axis:'');
         return {value:String(s.id)+(axis?':'+axis:''),code:s.code,group:s.brand || g.label,
-          label:s.name+dim, short:(shortProfiles[s.code]||s.name)+dim};
+          label:s.name+dim, short:(shortProfiles[s.code]||s.name.replace(/^(?:ПРОПЛЕКС|PROPLEX)[ -]+(?=.)/i,''))+dim};
       })));
       if(isAluSystem.value)for(const p of checkProfiles.value)rows.push({
         value:'check:'+p.code,code:p.code,group:'Алюминий · проверка без цены',label:p.name+' · проверка',check:true
@@ -10411,7 +10399,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
       let v;
       try{v=JSON.parse(localStorage.getItem(toolKey))}catch{}
       const pins=Array.isArray(v?.pins)?v.pins.filter(k=>typeof k==='string'):[];
-      return {compact:v?.compact!==false,pins:[...new Set(pins)].slice(0,3)};
+      return {iconsOnly:v?.iconsOnly===true,pins:[...new Set(pins)].slice(0,3)};
     })());
     const pinMode=ref(false);
     watch(drawer,()=>{pinMode.value=false});
@@ -10526,7 +10514,7 @@ await nextTick();document.querySelector('.qc-glazing .fsel__btn')?.click();retur
     const mountInfo = computed(() => mountSummary(result.value));
     const problemIndex = computed(() => multiSave.value ? prods.value.findIndex((p,i) =>
       i !== prodIdx.value && problemFor(p.res)) : -1);
-    return { saveOpensOrder:computed(()=>multiSave.value || (!orderId.value && !!meta.order_id)), turnWait, turnFailed, itemsOpen:ref(false), profileRows, profileKey:scoped("ctor.profiles"), closeDrawer, optionsOpen:ref(false), priceProblem, mountInfo, problemIndex, costTrials,cities,site,siteReady,useSite,smartShift, smartSets, trySets, smartIssues, smartGlass, tryGlass, techGlazing, trials, smartBusy, smartError, applyTrial, passportOrder:computed(()=>orderInfo.value?.number||calcOrder.value?.number||''),reportButtons,openReportLink,toolPrefs,pinMode,pinTool,costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewPart,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
+    return { turnWait, turnFailed, itemsOpen:ref(false), profileRows, profileKey:scoped("ctor.profiles"), closeDrawer, priceProblem, mountInfo, problemIndex, costTrials,cities,site,siteReady,useSite,smartShift, smartSets, trySets, smartIssues, smartGlass, tryGlass, techGlazing, trials, smartBusy, smartError, applyTrial, passportOrder:computed(()=>orderInfo.value?.number||calcOrder.value?.number||''),reportButtons,openReportLink,toolPrefs,pinMode,pinTool,costReview,priceFilter,priceRows,locateCost,openReview,reviewStart,showWindBar,previewPart,previewHardware,productDesk,productSets,selectProductSet,deskSystem,liveGeo,liveCaption,loadLiveViews,finishSide,trialColor,filmRows,currentFinish,trialFilm,pickFinishSide,applyFinish,chooseView,gardenLink,quickSet,drawer,sideNote,foldTools,useTool,hardwareDisabledAll,hwChoiceNote,doorPairLabel,doorPick,pullMode,setDoorPair,setDoorLength,setDoorCloser,hardwareSummary,hardwareChoices,hardwareMixed,hardwareValue,pickHardware,aluKitChoices,pickKit,doorChoices,pickDoor,slideChoices,pickSlide,handleColorChoices,pickHandleColor,optionChoices,optionValue,pickOption,paramChoices,pickParam,materialCardRow,canOpenMaterialCard,openMaterialCard,materialCardSaved,persistentPhoto,displaySku,hwStruct,hwStructBox,hwStructCells,hwStructEdited,pickHwStruct,openHwStruct,emptyOrder,startClean,creating,recentIds,drawOff,workFill,displayTotals,focusHint,toolFocus,sketchFields,areaStart,togglePaneArea,resetPaneArea,pickPane,pickMullions,nodeSku,openNode,techCards,showCorners,referenceFor,tech,trying,compareTech,proposals,useTech,techMsg,fastBox,fastOpt,fast,fastApply,pickStrip,cutting,toolBusy,toolOff,toolNote,cutBox,cutState,cutOptions,cutPlan,applyGlassTool,aimCut,scissors,pointOnFrame,axisMessage,fitCtx,ctxProfile,ctxLevels,ctxInner,ctxCross,reviewChoices,expandedChecks,reviewPick,issueCards,dialogRows,reviewAxes,reviewAxis,reviewGrid,hardwareOptions,openHardware,settingsFor, checkRows,facNum,facInfo,facScope,applyFacChoice,funke70,curSystem,barTypes,barWidths,barVariants,barCurrent,changeBar,barError, materialPhotos, newDialog,blankKind,blankW,blankH,blankSubmit,newTemplate,batch,fillTargets,selectedGlass,batchGlass,batchOpt,batchPick,allFills, showMissingPrice, productChoices, showProduct, wasteMixed, wasteOn, wasteLocked, setWaste, wasteTotals, pinLabel, hardwareBySku, issueSku, priceJump, manualRef,needsReview,padReview,padHint,reviewCountFor,bomReview,reviewRefs,markedPart,issueHelp, issueAction, fixIssue, seriesNote, editor, quickPrices, pricesOpen, pricesDirty, closePrices, hasNet, changeNet, allNets, profileAxes, profileValue, scopeSrc, shopOrder, openMaterials, compactQty, buyQty, priceSum, sketchOpen, createSketch, purchase, specScope, scopeOpts, scopeNow, scopeMiss, scopeQty, scopeCost, cutMoney, beadFor, inFit, openKp, openDrawing, kpTitle, hwView, dlgSize, dlgGrip, dlgReset, fixGroups, mountFix, setFix, mountDlg, SEAM_LAYERS, setInstall, openMount, setMount, mountWall, mountSeam, setSeamLayer, TAPE_WIDTHS, tapeFree, tapeDef, tapePick, setTapeW, svcOn, toggleSvc, setSvc, svcAutoQty, svcSum, mountRows, mountShort, ITEM_KINDS, setItem, popFlip, SPEC_ICONS, bomGroups, jointRows, cutView, showCutOrder, cutPairOwn, cutPairNow, setCutPair, cutColor, cutKerf, cutTrim, fillGroups, fillTotals, qtyN, slotIcon, kitIcon, kitSlotName, lastGood, restoreGood, SPEC_TABS, vis, pop, specTabs, photo, shtulpOf, setShtulp, setShtulpActive, applySplit, addPart, equalizeParts, splitRows, isEven, equalizeInner, setMullionLevel, levelOf, sashHwId, sashHwParams, hwParamAuto, hwParamNow, setHwParam,
       canCost: computed(() => can('cost')), canCatalog: computed(() => can('catalog')),
       orderLocked, lockOrderId, lockTitle, calcOrder, savedItem,
       // дилер: режим, клиент нового черновика, адреса его раздела, цена для клиента (за все штуки)

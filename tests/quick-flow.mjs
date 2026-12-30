@@ -16,14 +16,28 @@ assert.match(view,/Весь расчёт/);
 
 assert.equal(view.match(/@click="save\(\)"/g).length,1);
 assert.equal(view.match(/@click="openWorkOrder"/g).length,1);
-assert.ok(view.indexOf('class="qc-business') < view.indexOf('class="quick-material'));
+
+// Controls use the classic OV order, with the active object's settings below the tools.
+function ordered(markers) {
+  let prev=-1;
+  for (const marker of markers) {
+    const i=view.indexOf(marker,prev+1);
+    assert.ok(i>prev,'Missing or misplaced '+marker);
+    prev=i;
+  }
+}
+ordered(['class="quick-material"', 'class="quick-templates"', 'class="qc-item-name"', 'class="qc-contact"',
+  'class="qc-destination"', 'class="qc-price"', 'popovertarget="quickPrice"', '</teleport>',
+  '<quick-profile ', 'class="qc-glazing"', 'class="ctor-bar__chips qc-ribbon"', 'class="stage"']);
+ordered(['class="panel panel--compact ctor-side"', 'class="qc-views qc-view-dock"', 'class="qc-sides-switch"',
+  '@click="undo"', '@click="redo"', 'class="qc-primary-grid"', '{{q.label}}', 'class="qc-piece-actions qc-object-row"',
+  'aria-label="Инструменты чертежа"', 'aria-controls="qc-additional"', 'id="qc-settings"', 'class="tool qc-density"',
+  'class="qf-selection"', 'class="sash-pick"', 'class="qc-commit"', '@click="saveOwn"', '@click="openKp"',
+  'qc-list-spec', '@click="openReview"', '>Раскрой</button>', '@click="openWorkOrder"', '@click="save()"', '</aside>']);
+assert.doesNotMatch(view,/qf-options|qf-checkout|qf-closed/);
+assert.match(view,/iconsOnly:v\?\.iconsOnly===true/);
+assert.match(view,/qc-incomplete.*priceProblem.*problemIndex/);
 assert.match(view,/Сохранить и открыть заказ/);
-
-assert.ok(view.indexOf('class="qf-selection"')<view.indexOf('class="qc-primary-grid"'));
-assert.ok(view.indexOf('class="qc-views qc-view-dock"')<view.indexOf('class="panel panel--compact ctor-side"'));
-assert.match(view,/class="qc-views qc-view-dock"/);
-assert.match(view,/aria-controls="qc-additional"/);
-
 import {profileSections} from '../client/js/quickFlow.js';
 const rows=['1:9','1:13','2','check:CS'].map((value,i)=>({value,label:i<2?'ПРОПЛЕКС-Basis 58 мм паз '+value.slice(2):'CS45',group:i<2?'PROPLEX':'Другое'}));
 assert.deepEqual(profileSections(rows,'Basis 13').flatMap(g=>g.rows),[rows[1]]);
@@ -52,5 +66,6 @@ assert.match(assembly,/Детали и артикулы/);
 assert.match(view,/num\(multiTotal.sum,2\)/);
 assert.match(view,/num\(sumAll,2\)/);
 assert.match(view,/Монтаж выключен. В сумму входят только откосы/);
-assert.match(view,/workOrderReadOnly \|\| !saveOpensOrder/);
+assert.match(view,/v-if="mayOpenWorkOrder".*openWorkOrder.*workOrderReadOnly/);
+assert.match(view,/if \(saving.value \|\| !mayOpenWorkOrder.value\) return;/);
 console.log('Quick flow, profiles and hardware status OK');

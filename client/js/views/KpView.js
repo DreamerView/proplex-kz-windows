@@ -46,7 +46,9 @@ export default {
       <article class="kp kp--offer" :class="{ 'kp--compact': compact }">
         <header class="kp__head">
           <div class="kp__company">
-            <div v-if="c.company_name" class="kp__logo">{{ (c.company_name || 'P').replace(/[^A-Za-zА-Яа-яЁё]/g, '').charAt(0) }}</div>
+            <img v-if="c.company_logo && !logoFailed" ref="logoImage" class="kp__brand-image"
+                 :src="c.company_logo" alt="Логотип компании" @error="logoFailed=true">
+            <div v-else-if="c.company_name" class="kp__logo">{{ (c.company_name || 'P').replace(/[^A-Za-zА-Яа-яЁё]/g, '').charAt(0) }}</div>
             <div>
               <h1 v-if="c.company_name">{{ c.company_name }}</h1>
               <p v-if="c.company_address">{{ c.company_address }}</p>
@@ -186,11 +188,18 @@ export default {
     const pref = (() => { try { return JSON.parse(localStorage.getItem(PREF)) || {}; } catch { return {}; } })();
     const studio=ref(false);
     const canPhoto=computed(()=>kp.value?.order?.items?.some(it=>canStage(it.snapshot?.geometry)));
+    const logoImage=ref(null), logoFailed=ref(false);
     async function print(){
       if(studio.value && canPhoto.value){
         await loadStudio();
         await nextTick();
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      }
+      // Обычная печать и ?print=1 должны дождаться изображения в шапке.
+      await nextTick();
+      if (logoImage.value?.decode) {
+        try { await logoImage.value.decode(); }
+        catch { logoFailed.value=true; await nextTick(); }
       }
       window.print();
     }
@@ -365,7 +374,7 @@ export default {
         error.value = e.message;
       }
     });
-    return { panesOf,lead,payment,guarantee,copyStatus,copyOffer,can,site,leadLine,showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, studio,canPhoto,canStage,print,
+    return { logoImage,logoFailed,panesOf,lead,payment,guarantee,copyStatus,copyOffer,can,site,leadLine,showSum, compact, savePrefs, sumSet, sizeOf, areaSum, bigDraw, kpBig, kp, o, c, error, showUnit, showDims, showParts, installSum, hasLam, SECTIONS, hasInstall, money, date, amountInWords, DESC, studio,canPhoto,canStage,print,
       isObj, docTitle, intro, stages, sched, warranty, risks, exclusions, totalRows, pctText };
   },
 };

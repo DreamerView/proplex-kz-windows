@@ -18,7 +18,7 @@ export default {
 
     <div v-if="tab === 'requisites'" class="adm-folds">
       <details v-if="auth.user?.role==='admin' && auth.user.id" class="card adm-fold brand-fold">
-        <summary><b>Название и логотип</b><small class="muted">На экране входа и в меню компании</small></summary>
+        <summary><b>Название и логотип</b><small class="muted">Логотип на экране входа, в меню и в КП</small></summary>
         <form class="identity-editor" @submit.prevent="saveIdentity">
           <div class="identity-preview"><img v-if="picture" :src="picture" alt="Логотип компании"><b v-else>{{(shortName || auth.brand.fallback || 'P').slice(0,1)}}</b></div>
           <div class="identity-controls">
@@ -29,7 +29,7 @@ export default {
               <button v-if="picture" type="button" class="link-btn" @click="picture='';brandMsg=''" :disabled="brandBusy">Убрать</button>
               <button class="btn btn--sm" :disabled="brandBusy">Сохранить</button>
             </div>
-            <span class="small muted">PNG, JPG или WebP до 5 МБ. Реквизиты и документы останутся без изменений.</span>
+            <span class="small muted">PNG, JPG или WebP до 5 МБ. После сохранения логотип появится и в КП по ссылке. Название в КП берётся из реквизитов.</span>
             <span role="status" v-if="brandMsg">{{brandMsg}}</span>
           </div>
         </form>

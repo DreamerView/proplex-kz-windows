@@ -915,6 +915,9 @@ final class CrmController
     {
         $set = Database::pdo()->query('SELECT skey, value FROM ' . Database::table('settings') . " WHERE grp IN ('company', 'kp') OR skey = 'lam_lead_days'")
             ->fetchAll(\PDO::FETCH_KEY_PAIR);
+        // Включаем только изображение текущей компании. У клиента по ссылке нет сеанса.
+        $logo = SystemController::brand()['logo'];
+        $set['company_logo'] = is_string($logo) && str_starts_with($logo, 'data:image/png;base64,') ? $logo : '';
         $date = date('Y-m-d');
         $days = (int)($set['kp_validity_days'] ?? 14);
         if ($obj && ($objDays = ObjectController::num('obj_kp_validity_days')) !== null && $objDays >= 1) $days = (int)$objDays;

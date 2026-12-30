@@ -22,7 +22,7 @@ final class SystemController
     }
 
     /** Public sign-in identity, scoped to this installation. Never expose company requisites. */
-    private static function brand(): array
+    public static function brand(): array
     {
         $file=BASE_PATH.'/storage/identity.json';
         $cfg=is_file($file) ? json_decode((string)@file_get_contents($file),true) : [];

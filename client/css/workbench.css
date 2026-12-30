@@ -293,6 +293,8 @@ dialog.wb-fit::backdrop{background:#0a23454f}
 .kp--offer .kp__company a{color:#124a84;text-decoration:underline}
 .kp--offer .kp__company p,.kp--offer .muted,.kp--offer .specs dt{color:#242c36}
 .kp--offer .kp__logo{width:34px;height:34px;flex-shrink:0}
+.kp--offer .kp__brand-image{display:block;flex:none;width:auto;height:auto;max-width:min(126px,36%);max-height:56px;object-fit:contain;align-self:center}
+.kp--offer .kp__company>div:last-child{min-width:0}
 .kp--offer .kp__doc{line-height:1.22;font-size:12px}
 .kp--offer .kp__doc-title{font-size:15px;letter-spacing:0}
 .kp--offer .kp__to{padding:4px 8px;font-size:12px}
